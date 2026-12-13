@@ -26,7 +26,14 @@
         inherit (pkgs) lib;
 
         craneLib = crane.mkLib pkgs;
-        src = craneLib.cleanCargoSource ./.;
+        sqlFilter = path: _type:
+          (builtins.match ".*\\.sql$" path != null)
+          || (builtins.match ".*/\\.sqlx(/.*)?$" path != null);
+        src = lib.cleanSourceWith {
+          src = ./.;
+          filter = path: type:
+            (sqlFilter path type) || (craneLib.filterCargoSources path type);
+        };
 
         commonArgs = {
           inherit src;
@@ -61,6 +68,7 @@
               ./Cargo.toml
               ./Cargo.lock
               ./.sqlx
+              (lib.fileset.maybeMissing (crate + "/migrations"))
               (craneLib.fileset.commonCargoSources ./crates/contexta-common)
               (craneLib.fileset.commonCargoSources ./crates/contexta-hack)
               (craneLib.fileset.commonCargoSources crate)
