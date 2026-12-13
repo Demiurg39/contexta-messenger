@@ -1,5 +1,6 @@
 //! Contexta backend server library.
 
+pub mod ai;
 pub mod auth;
 pub mod chats;
 pub mod config;

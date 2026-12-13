@@ -1,0 +1,537 @@
+//! OpenAI-compatible HTTP client (targeted at OpenRouter) with Matryoshka truncation,
+//! L2 normalization, defensive JSON fence stripping, and graceful 429/5xx error handling.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
+use reqwest::multipart::{Form, Part};
+use reqwest::StatusCode;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::ai::traits::{AiError, EmbeddingProvider, LlmProvider, TranscriptionProvider};
+use crate::ai::EMBEDDING_DIM;
+use crate::config::AiConfig;
+
+/// Truncates a Matryoshka embedding vector to [`EMBEDDING_DIM`] and L2-normalizes it to unit length.
+///
+/// Returns [`AiError::InvalidDimension`] if `raw.len() < EMBEDDING_DIM`, or
+/// [`AiError::InvalidResponse`] if the vector norm is zero or non-finite.
+pub fn normalize_embedding(mut raw: Vec<f32>) -> Result<Vec<f32>, AiError> {
+    if raw.len() < EMBEDDING_DIM {
+        return Err(AiError::InvalidDimension {
+            expected: EMBEDDING_DIM,
+            actual: raw.len(),
+        });
+    }
+    raw.truncate(EMBEDDING_DIM);
+
+    let sum_sq: f64 = raw
+        .iter()
+        .map(|&v| {
+            let f = f64::from(v);
+            f * f
+        })
+        .sum();
+    let norm = sum_sq.sqrt();
+    if !norm.is_finite() || norm <= f64::EPSILON {
+        return Err(AiError::InvalidResponse(
+            "embedding vector has zero or non-finite norm".to_owned(),
+        ));
+    }
+
+    for v in &mut raw {
+        *v = (f64::from(*v) / norm) as f32;
+    }
+
+    Ok(raw)
+}
+
+/// Defensively strips markdown code fences (such as ```` ```json ... ``` ````) around LLM JSON output.
+pub fn strip_json_fences(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some(after_start) = trimmed.strip_prefix("```") {
+        let body = match after_start.find('\n') {
+            Some(newline_idx) => &after_start[newline_idx + 1..],
+            None => after_start,
+        };
+        let stripped = body.trim_end();
+        let without_end = stripped.strip_suffix("```").unwrap_or(stripped);
+        return without_end.trim();
+    }
+
+    // Also handle prose followed by a fenced block.
+    if let Some(start_idx) = trimmed.find("```") {
+        let after_start = &trimmed[start_idx + 3..];
+        let body = match after_start.find('\n') {
+            Some(newline_idx) => &after_start[newline_idx + 1..],
+            None => after_start,
+        };
+        if let Some(end_idx) = body.rfind("```") {
+            return body[..end_idx].trim();
+        }
+    }
+
+    trimmed
+}
+
+/// OpenAI-compatible HTTP client targeting OpenRouter (`X-Title: Contexta`).
+#[derive(Debug, Clone)]
+pub struct OpenAiCompatibleProvider {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: String,
+    chat_model: String,
+    embedding_model: String,
+    transcription_model: String,
+}
+
+impl OpenAiCompatibleProvider {
+    /// Creates a new [`OpenAiCompatibleProvider`] from [`AiConfig`].
+    pub fn new(config: &AiConfig) -> Result<Self, AiError> {
+        let api_key = config
+            .api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+            .ok_or(AiError::Disabled)?
+            .to_owned();
+
+        let mut default_headers = HeaderMap::new();
+        default_headers.insert("X-Title", HeaderValue::from_static("Contexta"));
+
+        let client = reqwest::Client::builder()
+            .default_headers(default_headers)
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(45))
+            .build()
+            .map_err(|err| AiError::Upstream(format!("failed to build HTTP client: {err}")))?;
+
+        Ok(Self {
+            client,
+            base_url: config.base_url.trim_end_matches('/').to_owned(),
+            api_key,
+            chat_model: config.chat_model.clone(),
+            embedding_model: config.embedding_model.clone(),
+            transcription_model: config.transcription_model.clone(),
+        })
+    }
+
+    fn endpoint(&self, suffix: &str) -> String {
+        format!("{}/{}", self.base_url, suffix.trim_start_matches('/'))
+    }
+
+    async fn map_error_response(resp: reqwest::Response) -> AiError {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        let summary = if body.trim().is_empty() {
+            status
+                .canonical_reason()
+                .unwrap_or("upstream error")
+                .to_owned()
+        } else {
+            body.chars().take(300).collect()
+        };
+
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            AiError::RateLimited(summary)
+        } else {
+            AiError::Upstream(format!("HTTP {}: {summary}", status.as_u16()))
+        }
+    }
+
+    async fn chat_completion(
+        &self,
+        system: &str,
+        user: &str,
+        json_mode: bool,
+    ) -> Result<String, AiError> {
+        #[derive(Serialize)]
+        struct ChatMessage<'a> {
+            role: &'a str,
+            content: &'a str,
+        }
+
+        #[derive(Serialize)]
+        struct ResponseFormat<'a> {
+            #[serde(rename = "type")]
+            kind: &'a str,
+        }
+
+        #[derive(Serialize)]
+        struct ChatRequest<'a> {
+            model: &'a str,
+            messages: [ChatMessage<'a>; 2],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            response_format: Option<ResponseFormat<'a>>,
+        }
+
+        #[derive(Deserialize)]
+        struct ChatResponse {
+            choices: Vec<ChatChoice>,
+        }
+
+        #[derive(Deserialize)]
+        struct ChatChoice {
+            message: ChatChoiceMessage,
+        }
+
+        #[derive(Deserialize)]
+        struct ChatChoiceMessage {
+            content: Option<String>,
+        }
+
+        let payload = ChatRequest {
+            model: &self.chat_model,
+            messages: [
+                ChatMessage {
+                    role: "system",
+                    content: system,
+                },
+                ChatMessage {
+                    role: "user",
+                    content: user,
+                },
+            ],
+            response_format: json_mode.then_some(ResponseFormat {
+                kind: "json_object",
+            }),
+        };
+
+        let resp = self
+            .client
+            .post(self.endpoint("chat/completions"))
+            .header(AUTHORIZATION, format!("Bearer {}", self.api_key))
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|err| AiError::Upstream(err.to_string()))?;
+
+        if !resp.status().is_success() {
+            return Err(Self::map_error_response(resp).await);
+        }
+
+        let parsed: ChatResponse = resp
+            .json()
+            .await
+            .map_err(|err| AiError::InvalidResponse(format!("invalid chat response: {err}")))?;
+
+        let content = parsed
+            .choices
+            .into_iter()
+            .next()
+            .and_then(|c| c.message.content)
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| AiError::InvalidResponse("empty chat completion content".to_owned()))?;
+
+        Ok(content)
+    }
+}
+
+#[async_trait]
+impl EmbeddingProvider for OpenAiCompatibleProvider {
+    async fn embed(&self, text: &str) -> Result<Vec<f32>, AiError> {
+        #[derive(Serialize)]
+        struct EmbedRequest<'a> {
+            model: &'a str,
+            input: &'a str,
+            dimensions: usize,
+        }
+
+        #[derive(Deserialize)]
+        struct EmbedResponse {
+            data: Vec<EmbedData>,
+        }
+
+        #[derive(Deserialize)]
+        struct EmbedData {
+            embedding: Vec<f32>,
+        }
+
+        let resp = self
+            .client
+            .post(self.endpoint("embeddings"))
+            .header(AUTHORIZATION, format!("Bearer {}", self.api_key))
+            .json(&EmbedRequest {
+                model: &self.embedding_model,
+                input: text,
+                dimensions: EMBEDDING_DIM,
+            })
+            .send()
+            .await
+            .map_err(|err| AiError::Upstream(err.to_string()))?;
+
+        if !resp.status().is_success() {
+            return Err(Self::map_error_response(resp).await);
+        }
+
+        let parsed: EmbedResponse = resp.json().await.map_err(|err| {
+            AiError::InvalidResponse(format!("invalid embeddings response: {err}"))
+        })?;
+
+        let raw = parsed
+            .data
+            .into_iter()
+            .next()
+            .map(|d| d.embedding)
+            .ok_or_else(|| AiError::InvalidResponse("missing embedding data entry".to_owned()))?;
+
+        normalize_embedding(raw)
+    }
+}
+
+#[async_trait]
+impl LlmProvider for OpenAiCompatibleProvider {
+    async fn complete_json(&self, system: &str, user: &str) -> Result<Value, AiError> {
+        let raw = self.chat_completion(system, user, true).await?;
+        let cleaned = strip_json_fences(&raw);
+        serde_json::from_str::<Value>(cleaned).map_err(|err| {
+            AiError::InvalidResponse(format!("failed to parse LLM JSON output: {err}"))
+        })
+    }
+
+    async fn complete_text(&self, system: &str, user: &str) -> Result<String, AiError> {
+        self.chat_completion(system, user, false).await
+    }
+}
+
+#[async_trait]
+impl TranscriptionProvider for OpenAiCompatibleProvider {
+    async fn transcribe(
+        &self,
+        audio_bytes: Vec<u8>,
+        filename: &str,
+        mime: &str,
+    ) -> Result<String, AiError> {
+        #[derive(Deserialize)]
+        struct TranscribeResponse {
+            text: String,
+        }
+
+        let file_part = Part::bytes(audio_bytes)
+            .file_name(filename.to_owned())
+            .mime_str(mime)
+            .map_err(|err| AiError::InvalidResponse(format!("invalid audio mime type: {err}")))?;
+
+        let form = Form::new()
+            .part("file", file_part)
+            .text("model", self.transcription_model.clone());
+
+        let resp = self
+            .client
+            .post(self.endpoint("audio/transcriptions"))
+            .header(AUTHORIZATION, format!("Bearer {}", self.api_key))
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|err| AiError::Upstream(err.to_string()))?;
+
+        if !resp.status().is_success() {
+            return Err(Self::map_error_response(resp).await);
+        }
+
+        let parsed: TranscribeResponse = resp.json().await.map_err(|err| {
+            AiError::InvalidResponse(format!("invalid transcription response: {err}"))
+        })?;
+
+        Ok(parsed.text.trim().to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::extract::Multipart;
+    use axum::http::HeaderMap as AxumHeaderMap;
+    use axum::routing::post;
+    use axum::{Json, Router};
+    use serde_json::json;
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    #[test]
+    fn normalize_embedding_truncates_matryoshka_and_unit_normalizes() {
+        let mut raw = vec![0.0f32; 2048];
+        raw[0] = 3.0;
+        raw[1] = 4.0;
+        raw[500] = 999.0; // beyond EMBEDDING_DIM, must be truncated away
+
+        let normalized = normalize_embedding(raw).expect("normalize 2048-dim vector");
+        assert_eq!(normalized.len(), EMBEDDING_DIM);
+        assert!((normalized[0] - 0.6).abs() < 1e-5);
+        assert!((normalized[1] - 0.8).abs() < 1e-5);
+
+        let norm: f32 = normalized.iter().map(|v| v * v).sum::<f32>().sqrt();
+        assert!((norm - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn normalize_embedding_rejects_short_and_zero_vectors() {
+        assert_eq!(
+            normalize_embedding(vec![1.0; EMBEDDING_DIM - 1]),
+            Err(AiError::InvalidDimension {
+                expected: EMBEDDING_DIM,
+                actual: EMBEDDING_DIM - 1,
+            })
+        );
+        assert!(matches!(
+            normalize_embedding(vec![0.0; EMBEDDING_DIM]),
+            Err(AiError::InvalidResponse(_))
+        ));
+    }
+
+    #[test]
+    fn strip_json_fences_handles_markdown_variants() {
+        assert_eq!(
+            strip_json_fences("```json\n{\"ok\": true}\n```"),
+            "{\"ok\": true}"
+        );
+        assert_eq!(strip_json_fences("```\n[1, 2, 3]\n```"), "[1, 2, 3]");
+        assert_eq!(strip_json_fences("  {\"plain\": 42}  "), "{\"plain\": 42}");
+        assert_eq!(
+            strip_json_fences("Here is the JSON:\n```json\n{\"a\":1}\n```"),
+            "{\"a\":1}"
+        );
+    }
+
+    #[tokio::test]
+    async fn openai_provider_handles_embeddings_chat_transcription_and_error_codes() {
+        let app = Router::new()
+            .route(
+                "/embeddings",
+                post(
+                    |headers: AxumHeaderMap, Json(body): Json<Value>| async move {
+                        assert_eq!(
+                            headers.get("X-Title").and_then(|v| v.to_str().ok()),
+                            Some("Contexta")
+                        );
+                        assert_eq!(
+                            headers.get("authorization").and_then(|v| v.to_str().ok()),
+                            Some("Bearer sk-test-key")
+                        );
+                        assert_eq!(body["dimensions"], json!(EMBEDDING_DIM));
+                        let input = body["input"].as_str().unwrap_or_default();
+                        if input == "rate_limit" {
+                            return (
+                                StatusCode::TOO_MANY_REQUESTS,
+                                Json(json!({"error": "slow"})),
+                            );
+                        }
+                        if input == "server_error" {
+                            return (
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                Json(json!({"error": "down"})),
+                            );
+                        }
+                        let mut vec = vec![0.0f32; 1024];
+                        vec[0] = 3.0;
+                        vec[1] = 4.0;
+                        (
+                            StatusCode::OK,
+                            Json(json!({ "data": [{ "embedding": vec }] })),
+                        )
+                    },
+                ),
+            )
+            .route(
+                "/chat/completions",
+                post(
+                    |headers: AxumHeaderMap, Json(body): Json<Value>| async move {
+                        assert_eq!(
+                            headers.get("X-Title").and_then(|v| v.to_str().ok()),
+                            Some("Contexta")
+                        );
+                        let content = if body.get("response_format").is_some() {
+                            "```json\n{\"should_reply\": true, \"reply\": \"On my way!\"}\n```"
+                        } else {
+                            "Concise Topic Title"
+                        };
+                        Json(json!({
+                            "choices": [{
+                                "message": { "content": content }
+                            }]
+                        }))
+                    },
+                ),
+            )
+            .route(
+                "/audio/transcriptions",
+                post(|headers: AxumHeaderMap, mut mp: Multipart| async move {
+                    assert_eq!(
+                        headers.get("X-Title").and_then(|v| v.to_str().ok()),
+                        Some("Contexta")
+                    );
+                    let mut saw_file = false;
+                    let mut saw_model = false;
+                    while let Some(field) = mp.next_field().await.unwrap() {
+                        match field.name() {
+                            Some("file") => {
+                                saw_file = !field.bytes().await.unwrap().is_empty();
+                            }
+                            Some("model") => {
+                                saw_model = field.text().await.unwrap()
+                                    == "fish-audio/transcribe-2-pro:free";
+                            }
+                            _ => {}
+                        }
+                    }
+                    assert!(saw_file && saw_model);
+                    Json(json!({ "text": "  Meeting moved to Friday at 3pm  " }))
+                }),
+            );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let cfg = AiConfig {
+            enabled: true,
+            base_url: format!("http://{addr}"),
+            api_key: Some("sk-test-key".to_owned()),
+            ..AiConfig::default()
+        };
+        let provider = OpenAiCompatibleProvider::new(&cfg).expect("provider");
+
+        // Embeddings (Matryoshka 1024 -> 384 normalized)
+        let emb = provider.embed("hello world").await.expect("embed");
+        assert_eq!(emb.len(), EMBEDDING_DIM);
+        assert!((emb[0] - 0.6).abs() < 1e-5);
+
+        // Rate limit 429 & 503 mapped gracefully
+        assert!(matches!(
+            provider.embed("rate_limit").await,
+            Err(AiError::RateLimited(_))
+        ));
+        assert!(matches!(
+            provider.embed("server_error").await,
+            Err(AiError::Upstream(_))
+        ));
+
+        // Chat completions (JSON with markdown fences + plain text)
+        let json_val = provider
+            .complete_json("system", "user")
+            .await
+            .expect("complete_json");
+        assert_eq!(json_val["should_reply"], json!(true));
+        assert_eq!(json_val["reply"], json!("On my way!"));
+
+        let text = provider
+            .complete_text("system", "user")
+            .await
+            .expect("complete_text");
+        assert_eq!(text, "Concise Topic Title");
+
+        // Audio transcription
+        let transcript = provider
+            .transcribe(b"ogg-bytes".to_vec(), "note.ogg", "audio/ogg")
+            .await
+            .expect("transcribe");
+        assert_eq!(transcript, "Meeting moved to Friday at 3pm");
+
+        server.abort();
+    }
+}
