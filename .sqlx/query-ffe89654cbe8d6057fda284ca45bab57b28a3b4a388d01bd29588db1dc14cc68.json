@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO attachments (chat_id, uploader_id, message_id, storage_key, file_name, mime_type, size_bytes)\n        VALUES ($1, $2, $3, $4, 'clip.ogg', 'audio/ogg', 9)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ffe89654cbe8d6057fda284ca45bab57b28a3b4a388d01bd29588db1dc14cc68"
+}

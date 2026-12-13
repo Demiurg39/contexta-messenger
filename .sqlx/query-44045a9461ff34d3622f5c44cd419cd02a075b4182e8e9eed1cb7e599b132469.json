@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO messages (chat_id, sender_id, kind, attachment_url, attachment_mime, attachment_name, attachment_size)\n        VALUES ($1, $2, 'voice', '/api/v1/attachments/test', 'audio/ogg', 'clip.ogg', 9)\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "44045a9461ff34d3622f5c44cd419cd02a075b4182e8e9eed1cb7e599b132469"
+}

@@ -12,6 +12,12 @@ use crate::storage::StorageError;
 #[derive(Debug)]
 pub struct ApiError(pub ContextaError);
 
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 impl ApiError {
     /// Creates a `400 Bad Request` validation error.
     pub fn validation(msg: impl Into<String>) -> Self {

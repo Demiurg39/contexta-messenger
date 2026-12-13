@@ -1,9 +1,12 @@
 //! Non-blocking bounded background AI worker loop with graceful shutdown.
 
+use contexta_common::MessageKind;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
+use crate::ai::{threading, transcription};
+use crate::messages;
 use crate::state::AppState;
 
 /// Default bounded capacity for the background AI job queue.
@@ -59,19 +62,43 @@ pub fn spawn_ai_worker(
 }
 
 /// Executes a single [`AiJob`] end-to-end without ever panicking or propagating transient AI errors.
-pub async fn process_job(_state: &AppState, job: AiJob) {
+pub async fn process_job(state: &AppState, job: AiJob) {
     match job {
         AiJob::ProcessMessage {
             message_id,
             chat_id,
-            sender_id,
+            sender_id: _,
         } => {
-            tracing::debug!(
-                %message_id,
-                %chat_id,
-                %sender_id,
-                "AI worker dequeued ProcessMessage job"
-            );
+            let msg = match messages::fetch_message_dto(&state.db, message_id).await {
+                Ok(Some(m)) => m,
+                Ok(None) => return,
+                Err(err) => {
+                    tracing::warn!(%message_id, error = %err, "AI worker failed loading message");
+                    return;
+                }
+            };
+
+            // 1. Voice transcription
+            let transcript = if msg.kind == MessageKind::Voice && msg.transcript.is_none() {
+                transcription::transcribe_voice_message(state, message_id, chat_id).await
+            } else {
+                msg.transcript.clone()
+            };
+
+            let effective_text = match (&msg.text, &transcript) {
+                (Some(t), Some(tr)) if !t.trim().is_empty() && !tr.trim().is_empty() => {
+                    Some(format!("{t}\n{tr}"))
+                }
+                (Some(t), _) if !t.trim().is_empty() => Some(t.clone()),
+                (_, Some(tr)) if !tr.trim().is_empty() => Some(tr.clone()),
+                _ => None,
+            };
+
+            // 2. Embeddings & Auto-Threading
+            if let Some(ref content) = effective_text {
+                let _ =
+                    threading::embed_and_assign_thread(state, message_id, chat_id, content).await;
+            }
         }
     }
 }

@@ -149,6 +149,66 @@ pub fn build_attachment_dto(
     })
 }
 
+/// Fetches a single [`MessageDto`] by ID (used by AI workers before broadcasting updates).
+pub async fn fetch_message_dto(
+    db: &sqlx::PgPool,
+    message_id: Uuid,
+) -> Result<Option<MessageDto>, ApiError> {
+    let row = sqlx::query!(
+        r#"
+        SELECT
+            id,
+            chat_id,
+            sender_id,
+            thread_id,
+            reply_to_id,
+            kind,
+            text,
+            transcript,
+            sent_by_twin,
+            delivery_status,
+            attachment_url,
+            attachment_mime,
+            attachment_name,
+            attachment_size,
+            attachment_duration_ms,
+            created_at,
+            edited_at
+        FROM messages
+        WHERE id = $1
+        "#,
+        message_id
+    )
+    .fetch_optional(db)
+    .await?;
+
+    let Some(row) = row else {
+        return Ok(None);
+    };
+
+    Ok(Some(MessageDto {
+        id: row.id,
+        chat_id: row.chat_id,
+        sender_id: row.sender_id,
+        thread_id: row.thread_id,
+        reply_to_id: row.reply_to_id,
+        kind: parse_message_kind(&row.kind)?,
+        text: row.text,
+        transcript: row.transcript,
+        sent_by_twin: row.sent_by_twin,
+        delivery_status: parse_delivery_status(&row.delivery_status)?,
+        attachment: build_attachment_dto(
+            row.attachment_url,
+            row.attachment_mime,
+            row.attachment_name,
+            row.attachment_size,
+            row.attachment_duration_ms,
+        ),
+        created_at: row.created_at,
+        edited_at: row.edited_at,
+    }))
+}
+
 async fn list_messages(
     State(state): State<AppState>,
     auth: AuthUser,
