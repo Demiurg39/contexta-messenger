@@ -80,7 +80,7 @@
 
 4. *(Optional)* Populate the database with demo data (3 users, chats, threads, transcribed voice notes, chat memories, and a sample fraud alert):
    ```bash
-   docker compose exec server seed_demo
+   docker exec server seed_demo
    ```
 
 ### Option 2: Local Development on NixOS (DevShell)
