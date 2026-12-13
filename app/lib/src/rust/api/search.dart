@@ -11,12 +11,10 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
 /// Searches messages globally or within a specific chat using exact (`"..."`) or semantic mode.
-Future<List<SearchResultDto>> search({
-  required String query,
-  UuidValue? chatId,
-}) => RustLib.instance.api.crateApiSearchSearch(query: query, chatId: chatId);
+Future<SearchResponseDto> search({required String query, UuidValue? chatId}) =>
+    RustLib.instance.api.crateApiSearchSearch(query: query, chatId: chatId);
 
-/// Marks an extracted chat memory item (such as a task) as completed or incomplete.
+/// Marks an extracted chat memory item (such as a task) as completed or incomplete and syncs cache.
 Future<MemoryItemDto> toggleMemoryDone({
   required UuidValue memoryId,
   required bool isDone,

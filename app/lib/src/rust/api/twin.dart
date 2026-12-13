@@ -38,3 +38,12 @@ Future<void> dismissFraudAlert({required UuidValue alertId}) =>
 /// Blocks another user and prevents future direct communication.
 Future<void> blockUser({required UuidValue userId}) =>
     RustLib.instance.api.crateApiTwinBlockUser(userId: userId);
+
+/// Registers a push notification device token (FCM / APNs) with the backend.
+Future<void> registerDevice({
+  required String platform,
+  required String token,
+}) => RustLib.instance.api.crateApiTwinRegisterDevice(
+  platform: platform,
+  token: token,
+);

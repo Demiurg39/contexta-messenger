@@ -1,18 +1,13 @@
-use chrono::Utc;
 use contexta_common::{ContextaError, TwinMode, TwinSettingsDto};
 use uuid::Uuid;
 
+use crate::http::ApiClient;
+use crate::runtime::ClientRuntime;
+
 /// Fetches the authenticated user's digital twin settings.
 pub async fn get_twin_settings() -> Result<TwinSettingsDto, ContextaError> {
-    Ok(TwinSettingsDto {
-        enabled: false,
-        mode: TwinMode::Suggest,
-        persona_prompt: "Respond concisely in my tone.".to_owned(),
-        active_from: Some("09:00".to_owned()),
-        active_until: Some("18:00".to_owned()),
-        auto_reply_delay_secs: 30,
-        updated_at: Utc::now(),
-    })
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx).get_twin_settings().await
 }
 
 /// Updates the authenticated user's digital twin configuration.
@@ -30,25 +25,44 @@ pub async fn update_twin_settings(
         ));
     }
 
-    Ok(TwinSettingsDto {
-        enabled,
-        mode,
-        persona_prompt: persona_prompt.trim().to_owned(),
-        active_from,
-        active_until,
-        auto_reply_delay_secs,
-        updated_at: Utc::now(),
-    })
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx)
+        .update_twin_settings(
+            enabled,
+            mode,
+            persona_prompt.trim().to_owned(),
+            active_from,
+            active_until,
+            auto_reply_delay_secs,
+        )
+        .await
 }
 
 /// Dismisses a fraud alert so it is no longer shown as active.
-pub async fn dismiss_fraud_alert(_alert_id: Uuid) -> Result<(), ContextaError> {
-    Ok(())
+pub async fn dismiss_fraud_alert(alert_id: Uuid) -> Result<(), ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx).dismiss_fraud_alert(alert_id).await
 }
 
 /// Blocks another user and prevents future direct communication.
-pub async fn block_user(_user_id: Uuid) -> Result<(), ContextaError> {
-    Ok(())
+pub async fn block_user(user_id: Uuid) -> Result<(), ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx).block_user(user_id).await
+}
+
+/// Registers a push notification device token (FCM / APNs) with the backend.
+pub async fn register_device(platform: String, token: String) -> Result<(), ContextaError> {
+    let trimmed_platform = platform.trim().to_owned();
+    let trimmed_token = token.trim().to_owned();
+    if trimmed_platform.is_empty() || trimmed_token.is_empty() {
+        return Err(ContextaError::Validation(
+            "platform and token cannot be empty".to_owned(),
+        ));
+    }
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx)
+        .register_device(trimmed_platform, trimmed_token)
+        .await
 }
 
 #[cfg(test)]
@@ -56,34 +70,14 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn twin_settings_get_and_update() {
-        let initial = get_twin_settings().await.expect("get_twin_settings");
-        assert_eq!(initial.mode, TwinMode::Suggest);
-
-        let updated = update_twin_settings(
-            true,
-            TwinMode::AutoReply,
-            "  Keep answers brief  ".to_owned(),
-            Some("10:00".to_owned()),
-            Some("17:00".to_owned()),
-            60,
-        )
-        .await
-        .expect("update_twin_settings");
-        assert!(updated.enabled);
-        assert_eq!(updated.mode, TwinMode::AutoReply);
-        assert_eq!(updated.persona_prompt, "Keep answers brief");
-        assert_eq!(updated.auto_reply_delay_secs, 60);
-
+    async fn twin_and_device_validation_rejects_invalid_inputs() {
         assert!(matches!(
             update_twin_settings(true, TwinMode::AutoReply, String::new(), None, None, 3601).await,
             Err(ContextaError::Validation(_))
         ));
-    }
-
-    #[tokio::test]
-    async fn dismiss_fraud_alert_and_block_user_succeed() {
-        assert!(dismiss_fraud_alert(Uuid::new_v4()).await.is_ok());
-        assert!(block_user(Uuid::new_v4()).await.is_ok());
+        assert!(matches!(
+            register_device("".to_owned(), "tok".to_owned()).await,
+            Err(ContextaError::Validation(_))
+        ));
     }
 }

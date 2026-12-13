@@ -9,6 +9,7 @@
 import 'api.dart';
 import 'api/auth.dart';
 import 'api/chats.dart';
+import 'api/client.dart';
 import 'api/events.dart';
 import 'api/messages.dart';
 import 'api/search.dart';
@@ -179,6 +180,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchQueryMode dco_decode_search_query_mode(dynamic raw);
+
+  @protected
+  SearchResponseDto dco_decode_search_response_dto(dynamic raw);
 
   @protected
   SearchResultDto dco_decode_search_result_dto(dynamic raw);
@@ -378,6 +382,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchQueryMode sse_decode_search_query_mode(SseDeserializer deserializer);
+
+  @protected
+  SearchResponseDto sse_decode_search_response_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SearchResultDto sse_decode_search_result_dto(SseDeserializer deserializer);
@@ -622,6 +631,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_search_query_mode(
     SearchQueryMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_response_dto(
+    SearchResponseDto self,
     SseSerializer serializer,
   );
 

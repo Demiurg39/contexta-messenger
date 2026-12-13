@@ -8,7 +8,6 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `SearchResponseDto`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Metadata describing a media, voice, or file attachment.
@@ -398,6 +397,31 @@ enum SearchQueryMode {
   /// unclosed quotes, and plain natural language—resolve to [`SearchQueryMode::Semantic`].
   static Future<ParsedSearchQuery> parse({required String raw}) =>
       RustLib.instance.api.contextaCommonModelsSearchQueryModeParse(raw: raw);
+}
+
+/// Top-level search response wrapping the resolved mode, optional AI summary, and matched hits.
+class SearchResponseDto {
+  final SearchQueryMode mode;
+  final String? aiAnswer;
+  final List<SearchResultDto> results;
+
+  const SearchResponseDto({
+    required this.mode,
+    this.aiAnswer,
+    required this.results,
+  });
+
+  @override
+  int get hashCode => mode.hashCode ^ aiAnswer.hashCode ^ results.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchResponseDto &&
+          runtimeType == other.runtimeType &&
+          mode == other.mode &&
+          aiAnswer == other.aiAnswer &&
+          results == other.results;
 }
 
 /// Single search hit returned by semantic or exact search.

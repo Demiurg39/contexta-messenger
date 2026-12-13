@@ -10,8 +10,7 @@ import '../third_party/contexta_common/models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-/// Fetches a page of messages for a chat, optionally filtered by semantic `thread_id`
-/// and paginated before `before_id`.
+/// Fetches a page of messages for a chat (write-through SQLite cache with offline fallback).
 Future<List<MessageDto>> getMessages({
   required UuidValue chatId,
   UuidValue? threadId,
@@ -24,7 +23,7 @@ Future<List<MessageDto>> getMessages({
   limit: limit,
 );
 
-/// Sends a text message to a chat.
+/// Sends a text message to a chat, storing an optimistic `Sending` record in SQLite until confirmed.
 Future<MessageDto> sendMessage({
   required UuidValue chatId,
   required String text,
@@ -37,7 +36,7 @@ Future<MessageDto> sendMessage({
   threadId: threadId,
 );
 
-/// Sends a recorded voice message to a chat.
+/// Sends a recorded voice message via multipart upload, storing an optimistic `Sending` message locally.
 Future<MessageDto> sendVoice({
   required UuidValue chatId,
   required List<int> audioBytes,
@@ -53,3 +52,28 @@ Future<MessageDto> sendVoice({
   replyToId: replyToId,
   threadId: threadId,
 );
+
+/// Uploads a general file or media attachment to a chat via multipart form data.
+Future<MessageDto> sendAttachment({
+  required UuidValue chatId,
+  required List<int> fileBytes,
+  required String fileName,
+  required String mimeType,
+  String? caption,
+  UuidValue? replyToId,
+  UuidValue? threadId,
+}) => RustLib.instance.api.crateApiMessagesSendAttachment(
+  chatId: chatId,
+  fileBytes: fileBytes,
+  fileName: fileName,
+  mimeType: mimeType,
+  caption: caption,
+  replyToId: replyToId,
+  threadId: threadId,
+);
+
+/// Downloads raw bytes for an authenticated attachment by ID.
+Future<Uint8List> downloadAttachment({required UuidValue attachmentId}) =>
+    RustLib.instance.api.crateApiMessagesDownloadAttachment(
+      attachmentId: attachmentId,
+    );

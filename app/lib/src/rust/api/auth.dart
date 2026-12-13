@@ -16,34 +16,50 @@ import 'package:uuid/uuid.dart';
 Future<void> requestOtp({required String phone}) =>
     RustLib.instance.api.crateApiAuthRequestOtp(phone: phone);
 
-/// Verifies an SMS OTP code and returns the authentication result including `is_new_user`.
+/// Verifies an SMS OTP code, persists the JWT token and profile locally, and returns `AuthResultDto`.
 Future<AuthResultDto> verifyOtp({
   required String phone,
   required String code,
 }) => RustLib.instance.api.crateApiAuthVerifyOtp(phone: phone, code: code);
 
-/// Completes onboarding profile fields for a newly registered user.
+/// Completes onboarding profile fields for a newly registered user and updates the local profile cache.
 Future<UserProfile> completeProfile({
-  required String displayName,
+  required String firstName,
+  String? lastName,
   String? username,
   String? bio,
+  String? birthday,
   String? avatarUrl,
 }) => RustLib.instance.api.crateApiAuthCompleteProfile(
-  displayName: displayName,
+  firstName: firstName,
+  lastName: lastName,
   username: username,
   bio: bio,
+  birthday: birthday,
   avatarUrl: avatarUrl,
 );
 
-/// Updates editable profile fields for the authenticated user.
+/// Updates editable profile fields for the authenticated user and updates the local profile cache.
 Future<UserProfile> updateProfile({
-  String? displayName,
+  String? firstName,
+  String? lastName,
   String? username,
   String? bio,
+  String? birthday,
   String? avatarUrl,
 }) => RustLib.instance.api.crateApiAuthUpdateProfile(
-  displayName: displayName,
+  firstName: firstName,
+  lastName: lastName,
   username: username,
   bio: bio,
+  birthday: birthday,
   avatarUrl: avatarUrl,
 );
+
+/// Fetches the authenticated user's profile (falling back to cached local profile on network error).
+Future<UserProfile> getMyProfile() =>
+    RustLib.instance.api.crateApiAuthGetMyProfile();
+
+/// Looks up another user by E.164 phone number or `@username`.
+Future<UserProfile> lookupUser({required String query}) =>
+    RustLib.instance.api.crateApiAuthLookupUser(query: query);

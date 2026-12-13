@@ -1,6 +1,7 @@
-use chrono::Utc;
 use contexta_common::{AuthResultDto, ContextaError, UserProfile};
-use uuid::Uuid;
+
+use crate::http::ApiClient;
+use crate::runtime::ClientRuntime;
 
 fn validate_phone(phone: &str) -> Result<String, ContextaError> {
     let trimmed = phone.trim();
@@ -18,11 +19,12 @@ fn validate_phone(phone: &str) -> Result<String, ContextaError> {
 
 /// Requests an SMS OTP verification code for the given phone number.
 pub async fn request_otp(phone: String) -> Result<(), ContextaError> {
-    let _ = validate_phone(&phone)?;
-    Ok(())
+    let normalized = validate_phone(&phone)?;
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx).request_otp(&normalized).await
 }
 
-/// Verifies an SMS OTP code and returns the authentication result including `is_new_user`.
+/// Verifies an SMS OTP code, persists the JWT token and profile locally, and returns `AuthResultDto`.
 pub async fn verify_otp(phone: String, code: String) -> Result<AuthResultDto, ContextaError> {
     let normalized_phone = validate_phone(&phone)?;
     let trimmed_code = code.trim();
@@ -32,108 +34,99 @@ pub async fn verify_otp(phone: String, code: String) -> Result<AuthResultDto, Co
         ));
     }
 
-    // Stub behavior: treat codes ending in "0" as returning users to help UI flows test both states.
-    let is_new_user = !trimmed_code.ends_with('0');
+    let ctx = ClientRuntime::global().context().await?;
+    let result = ApiClient::new(ctx.clone())
+        .verify_otp(&normalized_phone, trimmed_code)
+        .await?;
 
-    Ok(AuthResultDto {
-        access_token: format!("stub-jwt-{}", Uuid::new_v4()),
-        is_new_user,
-        user: UserProfile {
-            id: Uuid::new_v4(),
-            phone: normalized_phone,
-            first_name: if is_new_user {
-                None
-            } else {
-                Some("Contexta".to_owned())
-            },
-            last_name: if is_new_user {
-                None
-            } else {
-                Some("User".to_owned())
-            },
-            display_name: if is_new_user {
-                None
-            } else {
-                Some("Contexta User".to_owned())
-            },
-            username: if is_new_user {
-                None
-            } else {
-                Some("contexta_user".to_owned())
-            },
-            bio: None,
-            birthday: None,
-            avatar_url: None,
-            is_profile_complete: !is_new_user,
-            is_online: true,
-            last_seen_at: Some(Utc::now()),
-        },
-    })
+    ctx.set_auth_token(Some(result.access_token.clone())).await;
+    ctx.db.save_profile(result.user.clone()).await?;
+    Ok(result)
 }
 
-/// Completes onboarding profile fields for a newly registered user.
+/// Completes onboarding profile fields for a newly registered user and updates the local profile cache.
 pub async fn complete_profile(
-    display_name: String,
+    first_name: String,
+    last_name: Option<String>,
     username: Option<String>,
     bio: Option<String>,
+    birthday: Option<String>,
     avatar_url: Option<String>,
 ) -> Result<UserProfile, ContextaError> {
-    let trimmed_name = display_name.trim();
-    if trimmed_name.is_empty() {
+    let trimmed_first = first_name.trim().to_owned();
+    if trimmed_first.is_empty() {
         return Err(ContextaError::Validation(
-            "display_name cannot be empty".to_owned(),
+            "first_name cannot be empty".to_owned(),
         ));
     }
 
-    Ok(UserProfile {
-        id: Uuid::new_v4(),
-        phone: "+15550101234".to_owned(),
-        first_name: Some(trimmed_name.to_owned()),
-        last_name: None,
-        display_name: Some(trimmed_name.to_owned()),
-        username: username
-            .map(|u| u.trim().to_owned())
-            .filter(|u| !u.is_empty()),
-        bio: bio.map(|b| b.trim().to_owned()).filter(|b| !b.is_empty()),
-        birthday: None,
-        avatar_url,
-        is_profile_complete: true,
-        is_online: true,
-        last_seen_at: Some(Utc::now()),
-    })
+    let ctx = ClientRuntime::global().context().await?;
+    let profile = ApiClient::new(ctx.clone())
+        .complete_profile(
+            trimmed_first,
+            last_name,
+            username,
+            bio,
+            birthday,
+            avatar_url,
+        )
+        .await?;
+    ctx.db.save_profile(profile.clone()).await?;
+    Ok(profile)
 }
 
-/// Updates editable profile fields for the authenticated user.
+/// Updates editable profile fields for the authenticated user and updates the local profile cache.
 pub async fn update_profile(
-    display_name: Option<String>,
+    first_name: Option<String>,
+    last_name: Option<String>,
     username: Option<String>,
     bio: Option<String>,
+    birthday: Option<String>,
     avatar_url: Option<String>,
 ) -> Result<UserProfile, ContextaError> {
-    if let Some(ref name) = display_name {
+    if let Some(ref name) = first_name {
         if name.trim().is_empty() {
             return Err(ContextaError::Validation(
-                "display_name cannot be blank".to_owned(),
+                "first_name cannot be blank".to_owned(),
             ));
         }
     }
 
-    Ok(UserProfile {
-        id: Uuid::new_v4(),
-        phone: "+15550101234".to_owned(),
-        first_name: display_name.as_ref().map(|n| n.trim().to_owned()),
-        last_name: None,
-        display_name: display_name.map(|n| n.trim().to_owned()),
-        username: username
-            .map(|u| u.trim().to_owned())
-            .filter(|u| !u.is_empty()),
-        bio: bio.map(|b| b.trim().to_owned()).filter(|b| !b.is_empty()),
-        birthday: None,
-        avatar_url,
-        is_profile_complete: true,
-        is_online: true,
-        last_seen_at: Some(Utc::now()),
-    })
+    let ctx = ClientRuntime::global().context().await?;
+    let profile = ApiClient::new(ctx.clone())
+        .update_profile(first_name, last_name, username, bio, birthday, avatar_url)
+        .await?;
+    ctx.db.save_profile(profile.clone()).await?;
+    Ok(profile)
+}
+
+/// Fetches the authenticated user's profile (falling back to cached local profile on network error).
+pub async fn get_my_profile() -> Result<UserProfile, ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    match ApiClient::new(ctx.clone()).get_me().await {
+        Ok(profile) => {
+            ctx.db.save_profile(profile.clone()).await?;
+            Ok(profile)
+        }
+        Err(ContextaError::Network(err)) => ctx
+            .db
+            .load_profile()
+            .await?
+            .ok_or(ContextaError::Network(err)),
+        Err(err) => Err(err),
+    }
+}
+
+/// Looks up another user by E.164 phone number or `@username`.
+pub async fn lookup_user(query: String) -> Result<UserProfile, ContextaError> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Err(ContextaError::Validation(
+            "lookup query cannot be empty".to_owned(),
+        ));
+    }
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx).lookup_user(trimmed).await
 }
 
 #[cfg(test)]
@@ -141,60 +134,25 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn request_otp_validates_phone() {
-        assert!(request_otp("+15550101234".to_owned()).await.is_ok());
+    async fn auth_input_validation_rejects_bad_phone_code_and_name() {
         assert!(matches!(
             request_otp("invalid".to_owned()).await,
             Err(ContextaError::Validation(_))
         ));
-    }
-
-    #[tokio::test]
-    async fn verify_otp_returns_auth_result_with_is_new_user_flag() {
-        let new_user = verify_otp("+15550101234".to_owned(), "123456".to_owned())
-            .await
-            .expect("new user verify");
-        assert!(new_user.is_new_user);
-        assert!(!new_user.user.is_profile_complete);
-        assert!(!new_user.access_token.is_empty());
-
-        let existing = verify_otp("+15550101234".to_owned(), "123450".to_owned())
-            .await
-            .expect("existing user verify");
-        assert!(!existing.is_new_user);
-        assert!(existing.user.is_profile_complete);
-
         assert!(matches!(
             verify_otp("+15550101234".to_owned(), "123".to_owned()).await,
             Err(ContextaError::Validation(_))
         ));
-    }
-
-    #[tokio::test]
-    async fn complete_and_update_profile_validate_display_name() {
-        let completed = complete_profile(
-            "  Alice  ".to_owned(),
-            Some("alice".to_owned()),
-            Some("Rust dev".to_owned()),
-            None,
-        )
-        .await
-        .expect("complete profile");
-        assert_eq!(completed.display_name.as_deref(), Some("Alice"));
-        assert!(completed.is_profile_complete);
-
         assert!(matches!(
-            complete_profile("   ".to_owned(), None, None, None).await,
+            complete_profile("   ".to_owned(), None, None, None, None, None).await,
             Err(ContextaError::Validation(_))
         ));
-
-        let updated = update_profile(Some("Alice B.".to_owned()), None, None, None)
-            .await
-            .expect("update profile");
-        assert_eq!(updated.display_name.as_deref(), Some("Alice B."));
-
         assert!(matches!(
-            update_profile(Some("  ".to_owned()), None, None, None).await,
+            update_profile(Some("  ".to_owned()), None, None, None, None, None).await,
+            Err(ContextaError::Validation(_))
+        ));
+        assert!(matches!(
+            lookup_user("   ".to_owned()).await,
             Err(ContextaError::Validation(_))
         ));
     }

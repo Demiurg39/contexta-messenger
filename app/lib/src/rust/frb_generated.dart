@@ -6,6 +6,7 @@
 import 'api.dart';
 import 'api/auth.dart';
 import 'api/chats.dart';
+import 'api/client.dart';
 import 'api/events.dart';
 import 'api/messages.dart';
 import 'api/search.dart';
@@ -80,7 +81,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1738825981;
+  int get rustContentHash => -18556045;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -92,16 +93,40 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  Future<void> crateApiChatsAddContact({
+    required UuidValue contactUserId,
+    String? nickname,
+  });
+
   Future<void> crateApiTwinBlockUser({required UuidValue userId});
 
+  Future<void> crateApiChatsClearChatHistory({required UuidValue chatId});
+
+  Future<void> crateApiClientClearLocalCache();
+
   Future<UserProfile> crateApiAuthCompleteProfile({
-    required String displayName,
+    required String firstName,
+    String? lastName,
     String? username,
     String? bio,
+    String? birthday,
     String? avatarUrl,
   });
 
+  Future<ChatSummary> crateApiChatsCreateChat({
+    required ChatKind kind,
+    required List<UuidValue> memberIds,
+    String? title,
+    String? description,
+  });
+
+  Future<void> crateApiChatsDeleteChat({required UuidValue chatId});
+
   Future<void> crateApiTwinDismissFraudAlert({required UuidValue alertId});
+
+  Future<Uint8List> crateApiMessagesDownloadAttachment({
+    required UuidValue attachmentId,
+  });
 
   Future<ChatInfoDto> crateApiChatsGetChatInfo({required UuidValue chatId});
 
@@ -114,21 +139,46 @@ abstract class RustLibApi extends BaseApi {
     required int limit,
   });
 
+  Future<UserProfile> crateApiAuthGetMyProfile();
+
   Future<TwinSettingsDto> crateApiTwinGetTwinSettings();
 
   String crateApiSimpleGreet({required String name});
 
   Future<void> crateApiSimpleInitApp();
 
+  Future<void> crateApiClientInitClient({
+    required String serverUrl,
+    required String dbPath,
+    String? authToken,
+  });
+
+  Future<UserProfile> crateApiAuthLookupUser({required String query});
+
+  Future<void> crateApiTwinRegisterDevice({
+    required String platform,
+    required String token,
+  });
+
   Future<void> crateApiAuthRequestOtp({required String phone});
 
-  Future<List<SearchResultDto>> crateApiSearchSearch({
+  Future<SearchResponseDto> crateApiSearchSearch({
     required String query,
     UuidValue? chatId,
   });
 
   Future<ParsedSearchQuery> contextaCommonModelsSearchQueryModeParse({
     required String raw,
+  });
+
+  Future<MessageDto> crateApiMessagesSendAttachment({
+    required UuidValue chatId,
+    required List<int> fileBytes,
+    required String fileName,
+    required String mimeType,
+    String? caption,
+    UuidValue? replyToId,
+    UuidValue? threadId,
   });
 
   Future<MessageDto> crateApiMessagesSendMessage({
@@ -147,6 +197,8 @@ abstract class RustLibApi extends BaseApi {
     UuidValue? threadId,
   });
 
+  Future<void> crateApiClientSetAuthToken({String? token});
+
   Future<void> crateApiChatsSetTwinForChats({
     required List<UuidValue> chatIds,
     required bool enabled,
@@ -160,9 +212,11 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<UserProfile> crateApiAuthUpdateProfile({
-    String? displayName,
+    String? firstName,
+    String? lastName,
     String? username,
     String? bio,
+    String? birthday,
     String? avatarUrl,
   });
 
@@ -190,6 +244,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  Future<void> crateApiChatsAddContact({
+    required UuidValue contactUserId,
+    String? nickname,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(contactUserId, serializer);
+          sse_encode_opt_String(nickname, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiChatsAddContactConstMeta,
+        argValues: [contactUserId, nickname],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiChatsAddContactConstMeta => const TaskConstMeta(
+    debugName: "add_contact",
+    argNames: ["contactUserId", "nickname"],
+  );
+
+  @override
   Future<void> crateApiTwinBlockUser({required UuidValue userId}) {
     return handler.executeNormal(
       NormalTask(
@@ -199,7 +287,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 1,
+            funcId: 2,
             port: port_,
           );
         },
@@ -218,24 +306,86 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "block_user", argNames: ["userId"]);
 
   @override
+  Future<void> crateApiChatsClearChatHistory({required UuidValue chatId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(chatId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiChatsClearChatHistoryConstMeta,
+        argValues: [chatId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiChatsClearChatHistoryConstMeta =>
+      const TaskConstMeta(
+        debugName: "clear_chat_history",
+        argNames: ["chatId"],
+      );
+
+  @override
+  Future<void> crateApiClientClearLocalCache() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiClientClearLocalCacheConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientClearLocalCacheConstMeta =>
+      const TaskConstMeta(debugName: "clear_local_cache", argNames: []);
+
+  @override
   Future<UserProfile> crateApiAuthCompleteProfile({
-    required String displayName,
+    required String firstName,
+    String? lastName,
     String? username,
     String? bio,
+    String? birthday,
     String? avatarUrl,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(displayName, serializer);
+          sse_encode_String(firstName, serializer);
+          sse_encode_opt_String(lastName, serializer);
           sse_encode_opt_String(username, serializer);
           sse_encode_opt_String(bio, serializer);
+          sse_encode_opt_String(birthday, serializer);
           sse_encode_opt_String(avatarUrl, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 2,
+            funcId: 5,
             port: port_,
           );
         },
@@ -244,7 +394,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_contexta_error,
         ),
         constMeta: kCrateApiAuthCompleteProfileConstMeta,
-        argValues: [displayName, username, bio, avatarUrl],
+        argValues: [firstName, lastName, username, bio, birthday, avatarUrl],
         apiImpl: this,
       ),
     );
@@ -253,8 +403,81 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiAuthCompleteProfileConstMeta =>
       const TaskConstMeta(
         debugName: "complete_profile",
-        argNames: ["displayName", "username", "bio", "avatarUrl"],
+        argNames: [
+          "firstName",
+          "lastName",
+          "username",
+          "bio",
+          "birthday",
+          "avatarUrl",
+        ],
       );
+
+  @override
+  Future<ChatSummary> crateApiChatsCreateChat({
+    required ChatKind kind,
+    required List<UuidValue> memberIds,
+    String? title,
+    String? description,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_chat_kind(kind, serializer);
+          sse_encode_list_Uuid(memberIds, serializer);
+          sse_encode_opt_String(title, serializer);
+          sse_encode_opt_String(description, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_chat_summary,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiChatsCreateChatConstMeta,
+        argValues: [kind, memberIds, title, description],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiChatsCreateChatConstMeta => const TaskConstMeta(
+    debugName: "create_chat",
+    argNames: ["kind", "memberIds", "title", "description"],
+  );
+
+  @override
+  Future<void> crateApiChatsDeleteChat({required UuidValue chatId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(chatId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiChatsDeleteChatConstMeta,
+        argValues: [chatId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiChatsDeleteChatConstMeta =>
+      const TaskConstMeta(debugName: "delete_chat", argNames: ["chatId"]);
 
   @override
   Future<void> crateApiTwinDismissFraudAlert({required UuidValue alertId}) {
@@ -266,7 +489,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 8,
             port: port_,
           );
         },
@@ -288,6 +511,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<Uint8List> crateApiMessagesDownloadAttachment({
+    required UuidValue attachmentId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(attachmentId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiMessagesDownloadAttachmentConstMeta,
+        argValues: [attachmentId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMessagesDownloadAttachmentConstMeta =>
+      const TaskConstMeta(
+        debugName: "download_attachment",
+        argNames: ["attachmentId"],
+      );
+
+  @override
   Future<ChatInfoDto> crateApiChatsGetChatInfo({required UuidValue chatId}) {
     return handler.executeNormal(
       NormalTask(
@@ -297,7 +553,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 10,
             port: port_,
           );
         },
@@ -324,7 +580,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 11,
             port: port_,
           );
         },
@@ -360,7 +616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 12,
             port: port_,
           );
         },
@@ -382,6 +638,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<UserProfile> crateApiAuthGetMyProfile() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_user_profile,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiAuthGetMyProfileConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAuthGetMyProfileConstMeta =>
+      const TaskConstMeta(debugName: "get_my_profile", argNames: []);
+
+  @override
   Future<TwinSettingsDto> crateApiTwinGetTwinSettings() {
     return handler.executeNormal(
       NormalTask(
@@ -390,7 +673,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 14,
             port: port_,
           );
         },
@@ -415,7 +698,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(name, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -440,7 +723,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 16,
             port: port_,
           );
         },
@@ -459,6 +742,104 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "init_app", argNames: []);
 
   @override
+  Future<void> crateApiClientInitClient({
+    required String serverUrl,
+    required String dbPath,
+    String? authToken,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(serverUrl, serializer);
+          sse_encode_String(dbPath, serializer);
+          sse_encode_opt_String(authToken, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiClientInitClientConstMeta,
+        argValues: [serverUrl, dbPath, authToken],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientInitClientConstMeta => const TaskConstMeta(
+    debugName: "init_client",
+    argNames: ["serverUrl", "dbPath", "authToken"],
+  );
+
+  @override
+  Future<UserProfile> crateApiAuthLookupUser({required String query}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_user_profile,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiAuthLookupUserConstMeta,
+        argValues: [query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAuthLookupUserConstMeta =>
+      const TaskConstMeta(debugName: "lookup_user", argNames: ["query"]);
+
+  @override
+  Future<void> crateApiTwinRegisterDevice({
+    required String platform,
+    required String token,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(platform, serializer);
+          sse_encode_String(token, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiTwinRegisterDeviceConstMeta,
+        argValues: [platform, token],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTwinRegisterDeviceConstMeta => const TaskConstMeta(
+    debugName: "register_device",
+    argNames: ["platform", "token"],
+  );
+
+  @override
   Future<void> crateApiAuthRequestOtp({required String phone}) {
     return handler.executeNormal(
       NormalTask(
@@ -468,7 +849,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 20,
             port: port_,
           );
         },
@@ -487,7 +868,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "request_otp", argNames: ["phone"]);
 
   @override
-  Future<List<SearchResultDto>> crateApiSearchSearch({
+  Future<SearchResponseDto> crateApiSearchSearch({
     required String query,
     UuidValue? chatId,
   }) {
@@ -500,12 +881,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 21,
             port: port_,
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_search_result_dto,
+          decodeSuccessData: sse_decode_search_response_dto,
           decodeErrorData: sse_decode_contexta_error,
         ),
         constMeta: kCrateApiSearchSearchConstMeta,
@@ -530,7 +911,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 22,
             port: port_,
           );
         },
@@ -552,6 +933,67 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<MessageDto> crateApiMessagesSendAttachment({
+    required UuidValue chatId,
+    required List<int> fileBytes,
+    required String fileName,
+    required String mimeType,
+    String? caption,
+    UuidValue? replyToId,
+    UuidValue? threadId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(chatId, serializer);
+          sse_encode_list_prim_u_8_loose(fileBytes, serializer);
+          sse_encode_String(fileName, serializer);
+          sse_encode_String(mimeType, serializer);
+          sse_encode_opt_String(caption, serializer);
+          sse_encode_opt_Uuid(replyToId, serializer);
+          sse_encode_opt_Uuid(threadId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 23,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_message_dto,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiMessagesSendAttachmentConstMeta,
+        argValues: [
+          chatId,
+          fileBytes,
+          fileName,
+          mimeType,
+          caption,
+          replyToId,
+          threadId,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMessagesSendAttachmentConstMeta =>
+      const TaskConstMeta(
+        debugName: "send_attachment",
+        argNames: [
+          "chatId",
+          "fileBytes",
+          "fileName",
+          "mimeType",
+          "caption",
+          "replyToId",
+          "threadId",
+        ],
+      );
+
+  @override
   Future<MessageDto> crateApiMessagesSendMessage({
     required UuidValue chatId,
     required String text,
@@ -569,7 +1011,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 24,
             port: port_,
           );
         },
@@ -612,7 +1054,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 25,
             port: port_,
           );
         },
@@ -647,6 +1089,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<void> crateApiClientSetAuthToken({String? token}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_String(token, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiClientSetAuthTokenConstMeta,
+        argValues: [token],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientSetAuthTokenConstMeta =>
+      const TaskConstMeta(debugName: "set_auth_token", argNames: ["token"]);
+
+  @override
   Future<void> crateApiChatsSetTwinForChats({
     required List<UuidValue> chatIds,
     required bool enabled,
@@ -660,7 +1130,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 27,
             port: port_,
           );
         },
@@ -693,7 +1163,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 16,
+              funcId: 28,
               port: port_,
             );
           },
@@ -727,7 +1197,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 29,
             port: port_,
           );
         },
@@ -750,23 +1220,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<UserProfile> crateApiAuthUpdateProfile({
-    String? displayName,
+    String? firstName,
+    String? lastName,
     String? username,
     String? bio,
+    String? birthday,
     String? avatarUrl,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_opt_String(displayName, serializer);
+          sse_encode_opt_String(firstName, serializer);
+          sse_encode_opt_String(lastName, serializer);
           sse_encode_opt_String(username, serializer);
           sse_encode_opt_String(bio, serializer);
+          sse_encode_opt_String(birthday, serializer);
           sse_encode_opt_String(avatarUrl, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 30,
             port: port_,
           );
         },
@@ -775,7 +1249,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_contexta_error,
         ),
         constMeta: kCrateApiAuthUpdateProfileConstMeta,
-        argValues: [displayName, username, bio, avatarUrl],
+        argValues: [firstName, lastName, username, bio, birthday, avatarUrl],
         apiImpl: this,
       ),
     );
@@ -783,7 +1257,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiAuthUpdateProfileConstMeta => const TaskConstMeta(
     debugName: "update_profile",
-    argNames: ["displayName", "username", "bio", "avatarUrl"],
+    argNames: [
+      "firstName",
+      "lastName",
+      "username",
+      "bio",
+      "birthday",
+      "avatarUrl",
+    ],
   );
 
   @override
@@ -808,7 +1289,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 31,
             port: port_,
           );
         },
@@ -857,7 +1338,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1279,6 +1760,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SearchQueryMode dco_decode_search_query_mode(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return SearchQueryMode.values[raw as int];
+  }
+
+  @protected
+  SearchResponseDto dco_decode_search_response_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SearchResponseDto(
+      mode: dco_decode_search_query_mode(arr[0]),
+      aiAnswer: dco_decode_opt_String(arr[1]),
+      results: dco_decode_list_search_result_dto(arr[2]),
+    );
   }
 
   @protected
@@ -2011,6 +2505,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SearchResponseDto sse_decode_search_response_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_mode = sse_decode_search_query_mode(deserializer);
+    var var_aiAnswer = sse_decode_opt_String(deserializer);
+    var var_results = sse_decode_list_search_result_dto(deserializer);
+    return SearchResponseDto(
+      mode: var_mode,
+      aiAnswer: var_aiAnswer,
+      results: var_results,
+    );
+  }
+
+  @protected
   SearchResultDto sse_decode_search_result_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_message = sse_decode_message_dto(deserializer);
@@ -2718,6 +3227,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_search_response_dto(
+    SearchResponseDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_search_query_mode(self.mode, serializer);
+    sse_encode_opt_String(self.aiAnswer, serializer);
+    sse_encode_list_search_result_dto(self.results, serializer);
   }
 
   @protected

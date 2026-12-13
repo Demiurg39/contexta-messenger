@@ -10,15 +10,28 @@ import '../third_party/contexta_common/models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-/// Returns the current user's chat list sorted by most recent activity.
+/// Returns the current user's chat list (write-through SQLite cache with offline fallback).
 Future<List<ChatSummary>> getChats() =>
     RustLib.instance.api.crateApiChatsGetChats();
 
-/// Returns detailed chat profile info and dynamic tab lists for a given chat.
+/// Creates a direct or group chat on the server and caches it locally.
+Future<ChatSummary> createChat({
+  required ChatKind kind,
+  required List<UuidValue> memberIds,
+  String? title,
+  String? description,
+}) => RustLib.instance.api.crateApiChatsCreateChat(
+  kind: kind,
+  memberIds: memberIds,
+  title: title,
+  description: description,
+);
+
+/// Returns detailed chat profile info and dynamic tab lists for a given chat, refreshing local cache.
 Future<ChatInfoDto> getChatInfo({required UuidValue chatId}) =>
     RustLib.instance.api.crateApiChatsGetChatInfo(chatId: chatId);
 
-/// Enables or disables the digital twin for the specified list of chat IDs.
+/// Enables or disables the digital twin for the specified list of chat IDs and updates local cache.
 Future<void> setTwinForChats({
   required List<UuidValue> chatIds,
   required bool enabled,
@@ -26,3 +39,18 @@ Future<void> setTwinForChats({
   chatIds: chatIds,
   enabled: enabled,
 );
+
+/// Clears message history for `chat_id` on the server and wipes locally cached messages for it.
+Future<void> clearChatHistory({required UuidValue chatId}) =>
+    RustLib.instance.api.crateApiChatsClearChatHistory(chatId: chatId);
+
+/// Deletes/leaves a chat on the server and removes it from the local SQLite cache.
+Future<void> deleteChat({required UuidValue chatId}) =>
+    RustLib.instance.api.crateApiChatsDeleteChat(chatId: chatId);
+
+/// Adds another user to the caller's contacts.
+Future<void> addContact({required UuidValue contactUserId, String? nickname}) =>
+    RustLib.instance.api.crateApiChatsAddContact(
+      contactUserId: contactUserId,
+      nickname: nickname,
+    );
