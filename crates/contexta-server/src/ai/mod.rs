@@ -1,5 +1,6 @@
 //! Proactive AI engine traits, OpenAI-compatible client, and background worker pipeline.
 
+pub mod memory;
 pub mod openai;
 pub mod providers;
 pub mod threading;

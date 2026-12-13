@@ -1,4 +1,5 @@
-//! Baseline exact/semantic search and chat memory item completion endpoints.
+//! Unified Hybrid Search (PostgreSQL `ILIKE`/`pg_trgm` exact search + `pgvector` HNSW RAG)
+//! and chat memory item completion endpoints.
 
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, patch};
@@ -6,17 +7,25 @@ use axum::{Json, Router};
 use contexta_common::{
     MemoryItemDto, MessageDto, SearchQueryMode, SearchResponseDto, SearchResultDto,
 };
+use pgvector::Vector;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::ai::threading::cosine_similarity_from_distance;
+use crate::ai::traits::AiError;
 use crate::auth::AuthUser;
 use crate::chats;
 use crate::error::ApiError;
 use crate::messages;
 use crate::state::AppState;
 
-/// Maximum number of search hits returned per query.
+/// Maximum number of exact search hits returned per query.
 const SEARCH_RESULT_LIMIT: i64 = 50;
+
+/// Number of nearest-neighbor messages retrieved for semantic RAG synthesis.
+const SEMANTIC_TOP_K: i64 = 10;
+
+const RAG_SYSTEM_PROMPT: &str = "Answer the user's question concisely using ONLY the provided chat messages and memories. Cite specific facts directly from the context and do not invent information.";
 
 /// Query parameters for `GET /api/v1/search`.
 #[derive(Debug, Clone, Deserialize)]
@@ -74,10 +83,192 @@ async fn search_messages(
         let _ = chats::ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
     }
 
-    let ilike_pattern = build_ilike_pattern(&parsed.query);
+    if parsed.mode == SearchQueryMode::Semantic {
+        if let Some(rag_response) =
+            try_semantic_rag_search(&state, auth.user_id, &parsed.query, query.chat_id).await?
+        {
+            return Ok(Json(rag_response));
+        }
+    }
 
-    // Stage 1 baseline: Exact uses ILIKE + pg_trgm similarity; Semantic falls back to text search
-    // with `ai_answer: None` until Stage 3 plugs in pgvector RAG.
+    let results = text_search(
+        &state,
+        auth.user_id,
+        &parsed.query,
+        query.chat_id,
+        parsed.mode,
+    )
+    .await?;
+
+    Ok(Json(SearchResponseDto {
+        mode: parsed.mode,
+        ai_answer: None,
+        citations: Vec::new(),
+        results,
+    }))
+}
+
+async fn try_semantic_rag_search(
+    state: &AppState,
+    user_id: Uuid,
+    query_text: &str,
+    chat_id: Option<Uuid>,
+) -> Result<Option<SearchResponseDto>, ApiError> {
+    let query_vec = match state.ai.embeddings.embed(query_text).await {
+        Ok(vec) => Vector::from(vec),
+        Err(AiError::Disabled) => return Ok(None),
+        Err(err) => {
+            tracing::warn!(error = %err, "semantic search embedding failed; falling back to text search");
+            return Ok(None);
+        }
+    };
+
+    let rows = sqlx::query!(
+        r#"
+        SELECT
+            m.id,
+            m.chat_id,
+            m.sender_id,
+            m.thread_id,
+            m.reply_to_id,
+            m.kind,
+            m.text,
+            m.transcript,
+            m.sent_by_twin,
+            m.delivery_status,
+            m.attachment_url,
+            m.attachment_mime,
+            m.attachment_name,
+            m.attachment_size,
+            m.attachment_duration_ms,
+            m.created_at,
+            m.edited_at,
+            COALESCE(c.title, 'Direct Chat') AS "chat_title!",
+            (m.embedding <=> $2) AS "distance!: f64"
+        FROM messages m
+        INNER JOIN chat_members cm
+            ON cm.chat_id = m.chat_id AND cm.user_id = $1
+        INNER JOIN chats c
+            ON c.id = m.chat_id
+        WHERE m.deleted_at IS NULL
+          AND m.embedding IS NOT NULL
+          AND (cm.history_cleared_at IS NULL OR m.created_at > cm.history_cleared_at)
+          AND ($3::uuid IS NULL OR m.chat_id = $3)
+        ORDER BY m.embedding <=> $2 ASC, m.created_at DESC
+        LIMIT $4
+        "#,
+        user_id,
+        query_vec as Vector,
+        chat_id,
+        SEMANTIC_TOP_K
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut citations = Vec::with_capacity(rows.len());
+    for row in rows {
+        let snippet = row.text.clone().or_else(|| row.transcript.clone());
+        let score = cosine_similarity_from_distance(row.distance);
+        let message = MessageDto {
+            id: row.id,
+            chat_id: row.chat_id,
+            sender_id: row.sender_id,
+            thread_id: row.thread_id,
+            reply_to_id: row.reply_to_id,
+            kind: messages::parse_message_kind(&row.kind)?,
+            text: row.text,
+            transcript: row.transcript,
+            sent_by_twin: row.sent_by_twin,
+            delivery_status: messages::parse_delivery_status(&row.delivery_status)?,
+            attachment: messages::build_attachment_dto(
+                row.attachment_url,
+                row.attachment_mime,
+                row.attachment_name,
+                row.attachment_size,
+                row.attachment_duration_ms,
+            ),
+            created_at: row.created_at,
+            edited_at: row.edited_at,
+        };
+
+        citations.push(SearchResultDto {
+            message,
+            chat_title: row.chat_title,
+            score,
+            mode: SearchQueryMode::Semantic,
+            snippet,
+        });
+    }
+
+    let memory_rows = sqlx::query!(
+        r#"
+        SELECT m.kind, m.content, m.due_at
+        FROM chat_memories m
+        INNER JOIN chat_members cm
+            ON cm.chat_id = m.chat_id AND cm.user_id = $1
+        WHERE ($2::uuid IS NULL OR m.chat_id = $2)
+        ORDER BY m.created_at DESC
+        LIMIT 10
+        "#,
+        user_id,
+        chat_id
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    if citations.is_empty() && memory_rows.is_empty() {
+        return Ok(None);
+    }
+
+    let mut context_lines = Vec::new();
+    for hit in &citations {
+        if let Some(ref snip) = hit.snippet {
+            context_lines.push(format!(
+                "[msg:{} in {}] {}",
+                hit.message.id, hit.chat_title, snip
+            ));
+        }
+    }
+    for mem in &memory_rows {
+        let due = mem
+            .due_at
+            .map(|d| format!(" (due {})", d.format("%Y-%m-%d")))
+            .unwrap_or_default();
+        context_lines.push(format!("[memory:{}] {}{}", mem.kind, mem.content, due));
+    }
+
+    let prompt = format!(
+        "Question: {query_text}\n\nRetrieved context:\n{}",
+        context_lines.join("\n")
+    );
+
+    let ai_answer = match state.ai.llm.complete_text(RAG_SYSTEM_PROMPT, &prompt).await {
+        Ok(answer) if !answer.trim().is_empty() => Some(answer.trim().to_owned()),
+        Ok(_) => None,
+        Err(AiError::Disabled) => None,
+        Err(err) => {
+            tracing::warn!(error = %err, "RAG answer synthesis failed; returning citations only");
+            None
+        }
+    };
+
+    Ok(Some(SearchResponseDto {
+        mode: SearchQueryMode::Semantic,
+        ai_answer,
+        citations: citations.clone(),
+        results: citations,
+    }))
+}
+
+async fn text_search(
+    state: &AppState,
+    user_id: Uuid,
+    query_text: &str,
+    chat_id: Option<Uuid>,
+    mode: SearchQueryMode,
+) -> Result<Vec<SearchResultDto>, ApiError> {
+    let ilike_pattern = build_ilike_pattern(query_text);
+
     let rows = sqlx::query!(
         r#"
         SELECT
@@ -120,9 +311,9 @@ async fn search_messages(
         ORDER BY "score!" DESC, m.created_at DESC
         LIMIT $5
         "#,
-        auth.user_id,
-        parsed.query,
-        query.chat_id,
+        user_id,
+        query_text,
+        chat_id,
         ilike_pattern,
         SEARCH_RESULT_LIMIT
     )
@@ -158,17 +349,12 @@ async fn search_messages(
             message,
             chat_title: row.chat_title,
             score: row.score,
-            mode: parsed.mode,
+            mode,
             snippet,
         });
     }
 
-    Ok(Json(SearchResponseDto {
-        mode: parsed.mode,
-        ai_answer: None,
-        citations: Vec::new(),
-        results,
-    }))
+    Ok(results)
 }
 
 async fn toggle_memory_done(

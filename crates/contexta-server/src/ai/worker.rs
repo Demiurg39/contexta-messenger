@@ -5,7 +5,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-use crate::ai::{threading, transcription};
+use crate::ai::{memory, threading, transcription};
 use crate::messages;
 use crate::state::AppState;
 
@@ -67,7 +67,7 @@ pub async fn process_job(state: &AppState, job: AiJob) {
         AiJob::ProcessMessage {
             message_id,
             chat_id,
-            sender_id: _,
+            sender_id,
         } => {
             let msg = match messages::fetch_message_dto(&state.db, message_id).await {
                 Ok(Some(m)) => m,
@@ -98,6 +98,10 @@ pub async fn process_job(state: &AppState, job: AiJob) {
             if let Some(ref content) = effective_text {
                 let _ =
                     threading::embed_and_assign_thread(state, message_id, chat_id, content).await;
+
+                // 3. Live Chat Memory extraction
+                memory::maybe_extract_memories(state, message_id, chat_id, sender_id, content)
+                    .await;
             }
         }
     }

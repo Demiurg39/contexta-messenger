@@ -5,18 +5,26 @@
 
 use std::sync::Arc;
 
-use contexta_common::ServerEvent;
+use axum::body::Body;
+use axum::http::header::AUTHORIZATION;
+use axum::http::{Request, StatusCode};
+use contexta_common::{SearchQueryMode, SearchResponseDto, ServerEvent};
 use contexta_server::ai::providers::MockAiProvider;
 use contexta_server::ai::worker::{process_job, AiJob};
 use contexta_server::ai::AiServices;
+use contexta_server::auth::issue_jwt;
+use contexta_server::build_router;
 use contexta_server::config::{AiConfig, JwtConfig};
 use contexta_server::sms::ConsoleSmsProvider;
 use contexta_server::state::AppState;
 use contexta_server::storage::LocalDiskStorage;
 use contexta_server::ws::WsHub;
+use http_body_util::BodyExt;
 use rand::Rng;
+use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use tempfile::TempDir;
+use tower::ServiceExt;
 use uuid::Uuid;
 
 async fn setup_ai_state(mock: MockAiProvider) -> (AppState, TempDir) {
@@ -251,4 +259,142 @@ async fn voice_transcription_and_auto_threading_group_related_and_split_unrelate
     }
     assert!(saw_thread_updated);
     assert!(saw_msg_updated);
+}
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn live_chat_memory_extraction_deduplicates_and_hybrid_rag_search_synthesizes_answer() {
+    let mock = MockAiProvider::new()
+        .with_topic_axis("launch", 4)
+        .with_topic_axis("coffee", 5)
+        .with_json_response(
+            "extract structured chat memories",
+            json!({
+                "memories": [
+                    {
+                        "kind": "task",
+                        "content": "Ship Stage 3 AI engine",
+                        "deadline": "2026-12-20"
+                    }
+                ]
+            }),
+        )
+        .with_text_response(
+            "answer the user's question",
+            "The team agreed to ship the Stage 3 launch by 2026-12-20.",
+        );
+
+    let (state, _dir) = setup_ai_state(mock).await;
+    let (u1, u2, chat_id) = seed_user_and_chat(&state).await;
+    let mut rx_u2 = state.ws.subscribe(u2).await;
+
+    // 1. Send message with commitment cue -> triggers embedding + memory extraction
+    let msg_id = sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Договорились: launch Stage 3, дедлайн 2026-12-20') RETURNING id",
+        chat_id,
+        u1
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .id;
+
+    process_job(
+        &state,
+        AiJob::ProcessMessage {
+            message_id: msg_id,
+            chat_id,
+            sender_id: u1,
+        },
+    )
+    .await;
+
+    // Re-running extraction for a second cue message must deduplicate existing memory
+    let msg2_id = sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Reminder: launch deadline 2026-12-20') RETURNING id",
+        chat_id,
+        u2
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .id;
+
+    process_job(
+        &state,
+        AiJob::ProcessMessage {
+            message_id: msg2_id,
+            chat_id,
+            sender_id: u2,
+        },
+    )
+    .await;
+
+    let mem_rows = sqlx::query!(
+        "SELECT kind, content FROM chat_memories WHERE chat_id = $1",
+        chat_id
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(mem_rows.len(), 1);
+    assert_eq!(mem_rows[0].kind, "task");
+    assert_eq!(mem_rows[0].content, "Ship Stage 3 AI engine");
+
+    let mut saw_memory_event = false;
+    while let Ok(ev) = rx_u2.try_recv() {
+        if matches!(ev, ServerEvent::MemoryExtracted { .. }) {
+            saw_memory_event = true;
+        }
+    }
+    assert!(saw_memory_event);
+
+    // 2. Semantic RAG search via GET /api/v1/search
+    let token = issue_jwt(u1, &state.jwt).expect("jwt");
+    let app = build_router(state.clone());
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/search?q=when+is+the+launch&chat_id={chat_id}"
+                ))
+                .header(AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("semantic search response");
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let rag: SearchResponseDto = serde_json::from_slice(&body).expect("parse RAG response");
+    assert_eq!(rag.mode, SearchQueryMode::Semantic);
+    assert_eq!(
+        rag.ai_answer.as_deref(),
+        Some("The team agreed to ship the Stage 3 launch by 2026-12-20.")
+    );
+    assert!(!rag.citations.is_empty());
+    assert!(!rag.results.is_empty());
+
+    // 3. Quoted exact search continues using ILIKE / pg_trgm with ai_answer = None
+    let exact_resp = app
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/search?q=%222026-12-20%22&chat_id={chat_id}"
+                ))
+                .header(AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("exact search response");
+    assert_eq!(exact_resp.status(), StatusCode::OK);
+    let exact_body = exact_resp.into_body().collect().await.unwrap().to_bytes();
+    let exact: SearchResponseDto = serde_json::from_slice(&exact_body).expect("parse exact");
+    assert_eq!(exact.mode, SearchQueryMode::Exact);
+    assert!(exact.ai_answer.is_none());
+    assert!(exact.citations.is_empty());
+    assert_eq!(exact.results.len(), 2);
 }
