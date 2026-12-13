@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO contacts (owner_id, contact_user_id, is_blocked)\n        VALUES ($1, $2, TRUE)\n        ON CONFLICT (owner_id, contact_user_id)\n        DO UPDATE SET is_blocked = TRUE\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f99a0af261276d2d7a7147c78221382bf76f08ebcd03a30711a940fe67910fe5"
+}

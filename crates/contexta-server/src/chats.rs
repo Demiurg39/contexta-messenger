@@ -1,0 +1,815 @@
+//! Chat lifecycle, summaries, dynamic chat info tabs, bulk digital twin toggle, and history management.
+
+use std::collections::HashSet;
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use chrono::{DateTime, Utc};
+use contexta_common::{
+    AttachmentDto, ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MemoryKind, SharedLinkDto,
+};
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::auth::AuthUser;
+use crate::error::ApiError;
+use crate::state::AppState;
+use crate::users;
+use crate::ws::WsHub;
+
+/// Request payload for `POST /api/v1/chats`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct CreateChatRequest {
+    pub kind: ChatKind,
+    pub member_ids: Vec<Uuid>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+}
+
+/// Request payload for `POST /api/v1/chats/twin`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct BulkTwinToggleRequest {
+    pub chat_ids: Vec<Uuid>,
+    pub enabled: bool,
+}
+
+/// Response payload for `POST /api/v1/chats/twin`.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct BulkTwinToggleResponse {
+    pub updated: u64,
+}
+
+/// Builds the `/api/v1/chats` sub-router.
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/chats", get(list_chats).post(create_chat))
+        .route("/api/v1/chats/twin", post(bulk_toggle_twin))
+        .route("/api/v1/chats/{id}", delete(delete_chat))
+        .route("/api/v1/chats/{id}/info", get(get_chat_info))
+        .route("/api/v1/chats/{id}/history", delete(clear_chat_history))
+}
+
+/// Verifies that `user_id` is a member of `chat_id` and returns their `history_cleared_at` cutoff.
+pub async fn ensure_chat_member(
+    db: &PgPool,
+    chat_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<DateTime<Utc>>, ApiError> {
+    let row = sqlx::query!(
+        r#"
+        SELECT history_cleared_at
+        FROM chat_members
+        WHERE chat_id = $1 AND user_id = $2
+        "#,
+        chat_id,
+        user_id
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("chat not found"))?;
+
+    Ok(row.history_cleared_at)
+}
+
+/// Returns all user IDs currently belonging to `chat_id`.
+pub async fn chat_member_ids(db: &PgPool, chat_id: Uuid) -> Result<Vec<Uuid>, ApiError> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT user_id
+        FROM chat_members
+        WHERE chat_id = $1
+        "#,
+        chat_id
+    )
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows.into_iter().map(|r| r.user_id).collect())
+}
+
+/// Parses a database `chats.kind` string into [`ChatKind`].
+pub fn parse_chat_kind(raw: &str) -> Result<ChatKind, ApiError> {
+    match raw {
+        "direct" => Ok(ChatKind::Direct),
+        "group" => Ok(ChatKind::Group),
+        other => Err(ApiError::internal(format!("unknown chat kind: {other}"))),
+    }
+}
+
+/// Parses a database `chat_memories.kind` string into [`MemoryKind`].
+pub fn parse_memory_kind(raw: &str) -> Result<MemoryKind, ApiError> {
+    match raw {
+        "decision" => Ok(MemoryKind::Decision),
+        "task" => Ok(MemoryKind::Task),
+        "agreement" => Ok(MemoryKind::Agreement),
+        "fact" => Ok(MemoryKind::Fact),
+        "deadline" => Ok(MemoryKind::Deadline),
+        other => Err(ApiError::internal(format!("unknown memory kind: {other}"))),
+    }
+}
+
+/// Extracts `http://` and `https://` URLs from free-form message text.
+pub fn extract_urls_from_text(text: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    for token in text.split_whitespace() {
+        let cleaned = token
+            .trim_start_matches(['(', '[', '{', '<', '"', '\''])
+            .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'']);
+        if (cleaned.starts_with("https://") || cleaned.starts_with("http://"))
+            && cleaned.len() > 8
+            && !urls.iter().any(|existing| existing == cleaned)
+        {
+            urls.push(cleaned.to_owned());
+        }
+    }
+    urls
+}
+
+fn message_preview(
+    kind: &str,
+    text: Option<String>,
+    transcript: Option<String>,
+    attachment_name: Option<String>,
+) -> Option<String> {
+    if let Some(t) = text.filter(|s| !s.trim().is_empty()) {
+        return Some(t);
+    }
+    if let Some(tr) = transcript.filter(|s| !s.trim().is_empty()) {
+        return Some(tr);
+    }
+    match kind {
+        "voice" => Some("[Voice message]".to_owned()),
+        "image" => Some("[Photo]".to_owned()),
+        "video" => Some("[Video]".to_owned()),
+        "file" => Some(
+            attachment_name
+                .map(|name| format!("[File: {name}]"))
+                .unwrap_or_else(|| "[File]".to_owned()),
+        ),
+        _ => None,
+    }
+}
+
+/// Builds a [`ChatSummary`] from the perspective of `user_id`.
+pub async fn build_chat_summary(
+    db: &PgPool,
+    user_id: Uuid,
+    chat_id: Uuid,
+) -> Result<ChatSummary, ApiError> {
+    let row = sqlx::query!(
+        r#"
+        SELECT
+            c.id,
+            c.kind,
+            c.title,
+            c.avatar_url,
+            cm.twin_enabled,
+            cm.muted_until,
+            cm.is_archived,
+            cm.last_read_message_id,
+            cm.history_cleared_at
+        FROM chats c
+        INNER JOIN chat_members cm
+            ON cm.chat_id = c.id AND cm.user_id = $1
+        WHERE c.id = $2
+        "#,
+        user_id,
+        chat_id
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("chat not found"))?;
+
+    let kind = parse_chat_kind(&row.kind)?;
+    let (title, avatar_url) = if kind == ChatKind::Direct {
+        let peer = sqlx::query!(
+            r#"
+            SELECT u.display_name, u.first_name, u.username, u.phone, u.avatar_url
+            FROM chat_members cm
+            INNER JOIN users u ON u.id = cm.user_id
+            WHERE cm.chat_id = $1 AND cm.user_id <> $2
+            LIMIT 1
+            "#,
+            chat_id,
+            user_id
+        )
+        .fetch_optional(db)
+        .await?;
+
+        match peer {
+            Some(p) => {
+                let resolved_title = p
+                    .display_name
+                    .or(p.first_name)
+                    .or(p.username)
+                    .unwrap_or(p.phone);
+                (resolved_title, p.avatar_url)
+            }
+            None => (
+                row.title.unwrap_or_else(|| "Direct Chat".to_owned()),
+                row.avatar_url,
+            ),
+        }
+    } else {
+        (
+            row.title.unwrap_or_else(|| "Untitled Group".to_owned()),
+            row.avatar_url,
+        )
+    };
+
+    let last_msg = sqlx::query!(
+        r#"
+        SELECT kind, text, transcript, attachment_name, created_at
+        FROM messages
+        WHERE chat_id = $1
+          AND deleted_at IS NULL
+          AND ($2::timestamptz IS NULL OR created_at > $2)
+        ORDER BY created_at DESC
+        LIMIT 1
+        "#,
+        chat_id,
+        row.history_cleared_at
+    )
+    .fetch_optional(db)
+    .await?;
+
+    let (last_message_preview, last_message_at) = match last_msg {
+        Some(m) => (
+            message_preview(&m.kind, m.text, m.transcript, m.attachment_name),
+            Some(m.created_at),
+        ),
+        None => (None, None),
+    };
+
+    let last_read_at = match row.last_read_message_id {
+        Some(last_read_id) => sqlx::query!(
+            r#"
+                SELECT created_at
+                FROM messages
+                WHERE id = $1 AND chat_id = $2
+                "#,
+            last_read_id,
+            chat_id
+        )
+        .fetch_optional(db)
+        .await?
+        .map(|m| m.created_at),
+        None => None,
+    };
+
+    let unread_row = sqlx::query!(
+        r#"
+        SELECT COUNT(*)::bigint AS "count!"
+        FROM messages
+        WHERE chat_id = $1
+          AND deleted_at IS NULL
+          AND sender_id <> $2
+          AND ($3::timestamptz IS NULL OR created_at > $3)
+          AND ($4::timestamptz IS NULL OR created_at > $4)
+        "#,
+        chat_id,
+        user_id,
+        row.history_cleared_at,
+        last_read_at
+    )
+    .fetch_one(db)
+    .await?;
+
+    let unread_count = u32::try_from(unread_row.count).unwrap_or(u32::MAX);
+    let is_muted = row.muted_until.is_some_and(|until| until > Utc::now());
+
+    Ok(ChatSummary {
+        id: row.id,
+        kind,
+        title,
+        avatar_url,
+        last_message_preview,
+        last_message_at,
+        unread_count,
+        twin_enabled: row.twin_enabled,
+        is_muted,
+        is_archived: row.is_archived,
+    })
+}
+
+async fn list_chats(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<Vec<ChatSummary>>, ApiError> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT c.id, c.updated_at
+        FROM chats c
+        INNER JOIN chat_members cm
+            ON cm.chat_id = c.id AND cm.user_id = $1
+        ORDER BY c.updated_at DESC
+        "#,
+        auth.user_id
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut summaries_with_sort: Vec<(DateTime<Utc>, ChatSummary)> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let summary = build_chat_summary(&state.db, auth.user_id, row.id).await?;
+        let sort_ts = summary.last_message_at.unwrap_or(row.updated_at);
+        summaries_with_sort.push((sort_ts, summary));
+    }
+
+    summaries_with_sort.sort_by_key(|a| std::cmp::Reverse(a.0));
+    let summaries = summaries_with_sort.into_iter().map(|(_, s)| s).collect();
+    Ok(Json(summaries))
+}
+
+async fn create_chat(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(payload): Json<CreateChatRequest>,
+) -> Result<Json<ChatSummary>, ApiError> {
+    let unique_peers: Vec<Uuid> = {
+        let mut seen = HashSet::new();
+        seen.insert(auth.user_id);
+        payload
+            .member_ids
+            .into_iter()
+            .filter(|id| seen.insert(*id))
+            .collect()
+    };
+
+    match payload.kind {
+        ChatKind::Direct => {
+            if unique_peers.len() != 1 {
+                return Err(ApiError::validation(
+                    "direct chat requires exactly one peer member_id distinct from caller",
+                ));
+            }
+            let peer_id = unique_peers[0];
+
+            ensure_users_exist(&state.db, &[peer_id]).await?;
+
+            // Idempotent lookup: return existing direct chat between caller and peer if present.
+            let existing = sqlx::query!(
+                r#"
+                SELECT c.id
+                FROM chats c
+                INNER JOIN chat_members m1 ON m1.chat_id = c.id AND m1.user_id = $1
+                INNER JOIN chat_members m2 ON m2.chat_id = c.id AND m2.user_id = $2
+                WHERE c.kind = 'direct'
+                LIMIT 1
+                "#,
+                auth.user_id,
+                peer_id
+            )
+            .fetch_optional(&state.db)
+            .await?;
+
+            if let Some(row) = existing {
+                let summary = build_chat_summary(&state.db, auth.user_id, row.id).await?;
+                return Ok(Json(summary));
+            }
+
+            let mut tx = state.db.begin().await?;
+            let chat = sqlx::query!(
+                r#"
+                INSERT INTO chats (kind, created_by)
+                VALUES ('direct', $1)
+                RETURNING id
+                "#,
+                auth.user_id
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+
+            for member_id in [auth.user_id, peer_id] {
+                sqlx::query!(
+                    r#"
+                    INSERT INTO chat_members (chat_id, user_id, role)
+                    VALUES ($1, $2, 'member')
+                    "#,
+                    chat.id,
+                    member_id
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+
+            let summary = build_chat_summary(&state.db, auth.user_id, chat.id).await?;
+            Ok(Json(summary))
+        }
+        ChatKind::Group => {
+            let title = payload
+                .title
+                .map(|t| t.trim().to_owned())
+                .filter(|t| !t.is_empty())
+                .ok_or_else(|| ApiError::validation("group chat title is required"))?;
+            let description = payload
+                .description
+                .map(|d| d.trim().to_owned())
+                .filter(|d| !d.is_empty());
+
+            if !unique_peers.is_empty() {
+                ensure_users_exist(&state.db, &unique_peers).await?;
+            }
+
+            let mut tx = state.db.begin().await?;
+            let chat = sqlx::query!(
+                r#"
+                INSERT INTO chats (kind, title, description, created_by)
+                VALUES ('group', $1, $2, $3)
+                RETURNING id
+                "#,
+                title,
+                description,
+                auth.user_id
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+
+            sqlx::query!(
+                r#"
+                INSERT INTO chat_members (chat_id, user_id, role)
+                VALUES ($1, $2, 'owner')
+                "#,
+                chat.id,
+                auth.user_id
+            )
+            .execute(&mut *tx)
+            .await?;
+
+            for peer_id in unique_peers {
+                sqlx::query!(
+                    r#"
+                    INSERT INTO chat_members (chat_id, user_id, role)
+                    VALUES ($1, $2, 'member')
+                    "#,
+                    chat.id,
+                    peer_id
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+
+            let summary = build_chat_summary(&state.db, auth.user_id, chat.id).await?;
+            Ok(Json(summary))
+        }
+    }
+}
+
+async fn ensure_users_exist(db: &PgPool, user_ids: &[Uuid]) -> Result<(), ApiError> {
+    let found = sqlx::query!(
+        r#"
+        SELECT COUNT(*)::bigint AS "count!"
+        FROM users
+        WHERE id = ANY($1)
+        "#,
+        user_ids
+    )
+    .fetch_one(db)
+    .await?;
+
+    if usize::try_from(found.count).unwrap_or(0) != user_ids.len() {
+        return Err(ApiError::not_found("one or more target users do not exist"));
+    }
+    Ok(())
+}
+
+async fn get_chat_info(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(chat_id): Path<Uuid>,
+) -> Result<Json<ChatInfoDto>, ApiError> {
+    let cleared_at = ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
+    let chat = build_chat_summary(&state.db, auth.user_id, chat_id).await?;
+
+    let meta = sqlx::query!(
+        r#"
+        SELECT description
+        FROM chats
+        WHERE id = $1
+        "#,
+        chat_id
+    )
+    .fetch_one(&state.db)
+    .await?;
+
+    let member_count_row = sqlx::query!(
+        r#"
+        SELECT COUNT(*)::bigint AS "count!"
+        FROM chat_members
+        WHERE chat_id = $1
+        "#,
+        chat_id
+    )
+    .fetch_one(&state.db)
+    .await?;
+    let member_count = u32::try_from(member_count_row.count).unwrap_or(u32::MAX);
+
+    let (peer_profile, shared_groups) = if chat.kind == ChatKind::Direct {
+        fetch_peer_and_shared_groups(&state.db, &state.ws, chat_id, auth.user_id).await?
+    } else {
+        (None, Vec::new())
+    };
+
+    let memory_rows = sqlx::query!(
+        r#"
+        SELECT id, chat_id, source_message_id, kind, content, is_done, due_at, created_at
+        FROM chat_memories
+        WHERE chat_id = $1
+        ORDER BY created_at DESC
+        "#,
+        chat_id
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut memories = Vec::with_capacity(memory_rows.len());
+    for m in memory_rows {
+        memories.push(MemoryItemDto {
+            id: m.id,
+            chat_id: m.chat_id,
+            source_message_id: m.source_message_id,
+            kind: parse_memory_kind(&m.kind)?,
+            content: m.content,
+            is_done: m.is_done,
+            due_at: m.due_at,
+            created_at: m.created_at,
+        });
+    }
+
+    let attachment_rows = sqlx::query!(
+        r#"
+        SELECT
+            kind,
+            attachment_url,
+            attachment_mime,
+            attachment_name,
+            attachment_size,
+            attachment_duration_ms
+        FROM messages
+        WHERE chat_id = $1
+          AND deleted_at IS NULL
+          AND attachment_url IS NOT NULL
+          AND ($2::timestamptz IS NULL OR created_at > $2)
+        ORDER BY created_at DESC
+        "#,
+        chat_id,
+        cleared_at
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut media = Vec::new();
+    let mut files = Vec::new();
+    for row in attachment_rows {
+        let Some(url) = row.attachment_url else {
+            continue;
+        };
+        let dto = AttachmentDto {
+            url,
+            mime_type: row
+                .attachment_mime
+                .unwrap_or_else(|| "application/octet-stream".to_owned()),
+            file_name: row.attachment_name,
+            size_bytes: u64::try_from(row.attachment_size.unwrap_or(0)).unwrap_or(0),
+            duration_ms: row
+                .attachment_duration_ms
+                .and_then(|d| u32::try_from(d).ok()),
+        };
+        match row.kind.as_str() {
+            "image" | "video" => media.push(dto),
+            _ => files.push(dto),
+        }
+    }
+
+    let text_rows = sqlx::query!(
+        r#"
+        SELECT id, text, created_at
+        FROM messages
+        WHERE chat_id = $1
+          AND deleted_at IS NULL
+          AND text IS NOT NULL
+          AND text ~* 'https?://'
+          AND ($2::timestamptz IS NULL OR created_at > $2)
+        ORDER BY created_at DESC
+        LIMIT 200
+        "#,
+        chat_id,
+        cleared_at
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut links = Vec::new();
+    for row in text_rows {
+        if let Some(ref body) = row.text {
+            for url in extract_urls_from_text(body) {
+                links.push(SharedLinkDto {
+                    message_id: row.id,
+                    url,
+                    title: None,
+                    created_at: row.created_at,
+                });
+            }
+        }
+    }
+
+    Ok(Json(ChatInfoDto {
+        chat,
+        peer_profile,
+        description: meta.description,
+        member_count,
+        memories,
+        media,
+        files,
+        links,
+        shared_groups,
+    }))
+}
+
+async fn fetch_peer_and_shared_groups(
+    db: &PgPool,
+    ws: &WsHub,
+    chat_id: Uuid,
+    user_id: Uuid,
+) -> Result<(Option<contexta_common::UserProfile>, Vec<ChatSummary>), ApiError> {
+    let peer = sqlx::query!(
+        r#"
+        SELECT user_id
+        FROM chat_members
+        WHERE chat_id = $1 AND user_id <> $2
+        LIMIT 1
+        "#,
+        chat_id,
+        user_id
+    )
+    .fetch_optional(db)
+    .await?;
+
+    let Some(peer_row) = peer else {
+        return Ok((None, Vec::new()));
+    };
+
+    let peer_profile = users::fetch_user_profile(db, ws, peer_row.user_id).await?;
+
+    let shared_group_rows = sqlx::query!(
+        r#"
+        SELECT c.id
+        FROM chats c
+        INNER JOIN chat_members m1 ON m1.chat_id = c.id AND m1.user_id = $1
+        INNER JOIN chat_members m2 ON m2.chat_id = c.id AND m2.user_id = $2
+        WHERE c.kind = 'group'
+        ORDER BY c.updated_at DESC
+        "#,
+        user_id,
+        peer_row.user_id
+    )
+    .fetch_all(db)
+    .await?;
+
+    let mut shared_groups = Vec::with_capacity(shared_group_rows.len());
+    for g in shared_group_rows {
+        shared_groups.push(build_chat_summary(db, user_id, g.id).await?);
+    }
+
+    Ok((Some(peer_profile), shared_groups))
+}
+
+async fn bulk_toggle_twin(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(payload): Json<BulkTwinToggleRequest>,
+) -> Result<Json<BulkTwinToggleResponse>, ApiError> {
+    if payload.chat_ids.is_empty() {
+        return Err(ApiError::validation(
+            "chat_ids must contain at least one chat ID",
+        ));
+    }
+
+    let result = sqlx::query!(
+        r#"
+        UPDATE chat_members
+        SET twin_enabled = $1
+        WHERE user_id = $2 AND chat_id = ANY($3)
+        "#,
+        payload.enabled,
+        auth.user_id,
+        &payload.chat_ids
+    )
+    .execute(&state.db)
+    .await?;
+
+    Ok(Json(BulkTwinToggleResponse {
+        updated: result.rows_affected(),
+    }))
+}
+
+async fn clear_chat_history(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(chat_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let _ = ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
+
+    sqlx::query!(
+        r#"
+        UPDATE chat_members
+        SET history_cleared_at = NOW()
+        WHERE chat_id = $1 AND user_id = $2
+        "#,
+        chat_id,
+        auth.user_id
+    )
+    .execute(&state.db)
+    .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_chat(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(chat_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let _ = ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query!(
+        r#"
+        DELETE FROM chat_members
+        WHERE chat_id = $1 AND user_id = $2
+        "#,
+        chat_id,
+        auth.user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    let remaining = sqlx::query!(
+        r#"
+        SELECT COUNT(*)::bigint AS "count!"
+        FROM chat_members
+        WHERE chat_id = $1
+        "#,
+        chat_id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if remaining.count == 0 {
+        sqlx::query!(
+            r#"
+            DELETE FROM chats
+            WHERE id = $1
+            "#,
+            chat_id
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_urls_handles_punctuation_and_deduplicates() {
+        let text = "Check https://contexta.app/docs, (http://example.org/spec) and https://contexta.app/docs.";
+        let urls = extract_urls_from_text(text);
+        assert_eq!(
+            urls,
+            vec![
+                "https://contexta.app/docs".to_owned(),
+                "http://example.org/spec".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn message_preview_falls_back_by_kind() {
+        assert_eq!(
+            message_preview("text", Some("hello".to_owned()), None, None).as_deref(),
+            Some("hello")
+        );
+        assert_eq!(
+            message_preview("voice", None, Some("spoken note".to_owned()), None).as_deref(),
+            Some("spoken note")
+        );
+        assert_eq!(
+            message_preview("voice", None, None, None).as_deref(),
+            Some("[Voice message]")
+        );
+        assert_eq!(
+            message_preview("file", None, None, Some("spec.pdf".to_owned())).as_deref(),
+            Some("[File: spec.pdf]")
+        );
+    }
+}

@@ -1,0 +1,192 @@
+//! Contact management, user blocking, and fraud alert dismissal endpoints.
+
+use axum::extract::{Path, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use contexta_common::UserProfile;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::auth::AuthUser;
+use crate::error::ApiError;
+use crate::state::AppState;
+use crate::users;
+
+/// Request payload for `POST /api/v1/contacts`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AddContactRequest {
+    pub contact_user_id: Uuid,
+    pub nickname: Option<String>,
+}
+
+/// Contact entry returned by contact endpoints.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ContactDto {
+    pub contact_user_id: Uuid,
+    pub nickname: Option<String>,
+    pub is_blocked: bool,
+    pub profile: UserProfile,
+}
+
+/// Response payload for `POST /api/v1/users/{id}/block`.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct BlockUserResponse {
+    pub user_id: Uuid,
+    pub blocked: bool,
+}
+
+/// Response payload for `POST /api/v1/fraud-alerts/{id}/dismiss`.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct DismissFraudAlertResponse {
+    pub alert_id: Uuid,
+    pub dismissed: bool,
+}
+
+/// Builds the contacts and safety sub-router.
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/contacts", get(list_contacts).post(add_contact))
+        .route("/api/v1/users/{id}/block", post(block_user))
+        .route(
+            "/api/v1/fraud-alerts/{id}/dismiss",
+            post(dismiss_fraud_alert),
+        )
+}
+
+async fn list_contacts(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<Vec<ContactDto>>, ApiError> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT contact_user_id, nickname, is_blocked
+        FROM contacts
+        WHERE owner_id = $1
+        ORDER BY created_at DESC
+        "#,
+        auth.user_id
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut contacts = Vec::with_capacity(rows.len());
+    for row in rows {
+        let profile = users::fetch_user_profile(&state.db, &state.ws, row.contact_user_id).await?;
+        contacts.push(ContactDto {
+            contact_user_id: row.contact_user_id,
+            nickname: row.nickname,
+            is_blocked: row.is_blocked,
+            profile,
+        });
+    }
+
+    Ok(Json(contacts))
+}
+
+async fn add_contact(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(payload): Json<AddContactRequest>,
+) -> Result<Json<ContactDto>, ApiError> {
+    if payload.contact_user_id == auth.user_id {
+        return Err(ApiError::validation("cannot add yourself as a contact"));
+    }
+
+    let profile = users::fetch_user_profile(&state.db, &state.ws, payload.contact_user_id).await?;
+    let nickname = payload
+        .nickname
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty());
+
+    let row = sqlx::query!(
+        r#"
+        INSERT INTO contacts (owner_id, contact_user_id, nickname)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (owner_id, contact_user_id)
+        DO UPDATE SET nickname = COALESCE(EXCLUDED.nickname, contacts.nickname)
+        RETURNING nickname, is_blocked
+        "#,
+        auth.user_id,
+        payload.contact_user_id,
+        nickname
+    )
+    .fetch_one(&state.db)
+    .await?;
+
+    Ok(Json(ContactDto {
+        contact_user_id: payload.contact_user_id,
+        nickname: row.nickname,
+        is_blocked: row.is_blocked,
+        profile,
+    }))
+}
+
+async fn block_user(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(target_user_id): Path<Uuid>,
+) -> Result<Json<BlockUserResponse>, ApiError> {
+    if target_user_id == auth.user_id {
+        return Err(ApiError::validation("cannot block yourself"));
+    }
+
+    let exists = sqlx::query!(
+        r#"
+        SELECT id
+        FROM users
+        WHERE id = $1
+        "#,
+        target_user_id
+    )
+    .fetch_optional(&state.db)
+    .await?;
+
+    if exists.is_none() {
+        return Err(ApiError::not_found("user not found"));
+    }
+
+    sqlx::query!(
+        r#"
+        INSERT INTO contacts (owner_id, contact_user_id, is_blocked)
+        VALUES ($1, $2, TRUE)
+        ON CONFLICT (owner_id, contact_user_id)
+        DO UPDATE SET is_blocked = TRUE
+        "#,
+        auth.user_id,
+        target_user_id
+    )
+    .execute(&state.db)
+    .await?;
+
+    Ok(Json(BlockUserResponse {
+        user_id: target_user_id,
+        blocked: true,
+    }))
+}
+
+async fn dismiss_fraud_alert(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(alert_id): Path<Uuid>,
+) -> Result<Json<DismissFraudAlertResponse>, ApiError> {
+    let result = sqlx::query!(
+        r#"
+        UPDATE fraud_alerts
+        SET is_dismissed = TRUE, dismissed_at = NOW()
+        WHERE id = $1 AND user_id = $2
+        "#,
+        alert_id,
+        auth.user_id
+    )
+    .execute(&state.db)
+    .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(ApiError::not_found("fraud alert not found"));
+    }
+
+    Ok(Json(DismissFraudAlertResponse {
+        alert_id,
+        dismissed: true,
+    }))
+}

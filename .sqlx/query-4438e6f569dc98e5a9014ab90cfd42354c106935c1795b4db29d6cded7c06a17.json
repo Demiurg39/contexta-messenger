@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT c.id\n                FROM chats c\n                INNER JOIN chat_members m1 ON m1.chat_id = c.id AND m1.user_id = $1\n                INNER JOIN chat_members m2 ON m2.chat_id = c.id AND m2.user_id = $2\n                WHERE c.kind = 'direct'\n                LIMIT 1\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "chats",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4438e6f569dc98e5a9014ab90cfd42354c106935c1795b4db29d6cded7c06a17"
+}

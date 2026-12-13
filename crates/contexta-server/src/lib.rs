@@ -1,11 +1,14 @@
 //! Contexta backend server library.
 
 pub mod auth;
+pub mod chats;
 pub mod config;
+pub mod contacts;
 pub mod error;
 pub mod sms;
 pub mod state;
 pub mod storage;
+pub mod twin;
 pub mod users;
 pub mod ws;
 
@@ -42,6 +45,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/health", get(health_handler))
         .merge(auth::router())
         .merge(users::router())
+        .merge(chats::router())
+        .merge(contacts::router())
+        .merge(twin::router())
         .layer(TraceLayer::new_for_http())
         .layer(cors)
         .with_state(state)

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT COUNT(*)::bigint AS \"count!\"\n        FROM messages\n        WHERE chat_id = $1\n          AND deleted_at IS NULL\n          AND sender_id <> $2\n          AND ($3::timestamptz IS NULL OR created_at > $3)\n          AND ($4::timestamptz IS NULL OR created_at > $4)\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "882cf463b7a8baf72e149bab5ddb7aae063cd4fb8ad2fe05812b61b424e4a34c"
+}

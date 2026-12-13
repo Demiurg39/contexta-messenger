@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE chat_members\n        SET history_cleared_at = NOW()\n        WHERE chat_id = $1 AND user_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b57250deed06d6dd0953bbfad331426e9209c3641992445b22eca767b0ac3ff"
+}

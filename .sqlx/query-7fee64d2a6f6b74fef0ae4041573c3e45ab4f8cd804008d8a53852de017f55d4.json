@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE fraud_alerts\n        SET is_dismissed = TRUE, dismissed_at = NOW()\n        WHERE id = $1 AND user_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7fee64d2a6f6b74fef0ae4041573c3e45ab4f8cd804008d8a53852de017f55d4"
+}
