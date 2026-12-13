@@ -48,6 +48,25 @@ pub fn normalize_embedding(mut raw: Vec<f32>) -> Result<Vec<f32>, AiError> {
     Ok(raw)
 }
 
+/// Strips `<think>...</think>` reasoning blocks (including an unclosed trailing `<think>`)
+/// emitted by reasoning-capable models inside `message.content`.
+pub fn strip_thinking_tags(raw: &str) -> String {
+    let mut result = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start_idx) = rest.find("<think>") {
+        result.push_str(&rest[..start_idx]);
+        let after_open = &rest[start_idx + "<think>".len()..];
+        if let Some(end_idx) = after_open.find("</think>") {
+            rest = &after_open[end_idx + "</think>".len()..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    result.push_str(rest);
+    result.trim().to_owned()
+}
+
 /// Defensively strips markdown code fences (such as ```` ```json ... ``` ````) around LLM JSON output.
 pub fn strip_json_fences(raw: &str) -> &str {
     let trimmed = raw.trim();
@@ -74,6 +93,29 @@ pub fn strip_json_fences(raw: &str) -> &str {
     }
 
     trimmed
+}
+
+/// Checks whether an OpenAI/OpenRouter HTTP 200 body actually carries an embedded `{"error": ...}` envelope.
+fn extract_embedded_error(raw_body: &str) -> Option<AiError> {
+    let val: Value = serde_json::from_str(raw_body).ok()?;
+    let err_obj = val.get("error")?;
+    if err_obj.is_null() {
+        return None;
+    }
+    let code = err_obj.get("code").and_then(Value::as_u64);
+    let message = err_obj
+        .get("message")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| err_obj.to_string());
+    if code == Some(429) {
+        Some(AiError::RateLimited(message))
+    } else {
+        Some(AiError::Upstream(format!(
+            "provider error{}: {message}",
+            code.map(|c| format!(" ({c})")).unwrap_or_default()
+        )))
+    }
 }
 
 /// OpenAI-compatible HTTP client targeting OpenRouter (`X-Title: Contexta`).
@@ -160,11 +202,18 @@ impl OpenAiCompatibleProvider {
         }
 
         #[derive(Serialize)]
+        struct ReasoningConfig {
+            enabled: bool,
+        }
+
+        #[derive(Serialize)]
         struct ChatRequest<'a> {
             model: &'a str,
             messages: [ChatMessage<'a>; 2],
             #[serde(skip_serializing_if = "Option::is_none")]
             response_format: Option<ResponseFormat<'a>>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            reasoning: Option<ReasoningConfig>,
         }
 
         #[derive(Deserialize)]
@@ -182,6 +231,7 @@ impl OpenAiCompatibleProvider {
             content: Option<String>,
         }
 
+        let is_openrouter = self.base_url.to_ascii_lowercase().contains("openrouter.ai");
         let payload = ChatRequest {
             model: &self.chat_model,
             messages: [
@@ -197,6 +247,9 @@ impl OpenAiCompatibleProvider {
             response_format: json_mode.then_some(ResponseFormat {
                 kind: "json_object",
             }),
+            // Disable verbose chain-of-thought reasoning on OpenRouter reasoning models
+            // (e.g., nvidia/nemotron-3.5-lightning:free) so real-time chat tasks finish in ~1s.
+            reasoning: is_openrouter.then_some(ReasoningConfig { enabled: false }),
         };
 
         let resp = self
@@ -212,9 +265,15 @@ impl OpenAiCompatibleProvider {
             return Err(Self::map_error_response(resp).await);
         }
 
-        let parsed: ChatResponse = resp
-            .json()
-            .await
+        let raw_body = resp.text().await.map_err(|err| {
+            AiError::Upstream(format!("failed reading chat response body: {err}"))
+        })?;
+
+        if let Some(embedded_err) = extract_embedded_error(&raw_body) {
+            return Err(embedded_err);
+        }
+
+        let parsed: ChatResponse = serde_json::from_str(&raw_body)
             .map_err(|err| AiError::InvalidResponse(format!("invalid chat response: {err}")))?;
 
         let content = parsed
@@ -222,7 +281,7 @@ impl OpenAiCompatibleProvider {
             .into_iter()
             .next()
             .and_then(|c| c.message.content)
-            .map(|s| s.trim().to_owned())
+            .map(|s| strip_thinking_tags(&s))
             .filter(|s| !s.is_empty())
             .ok_or_else(|| AiError::InvalidResponse("empty chat completion content".to_owned()))?;
 
@@ -267,7 +326,15 @@ impl EmbeddingProvider for OpenAiCompatibleProvider {
             return Err(Self::map_error_response(resp).await);
         }
 
-        let parsed: EmbedResponse = resp.json().await.map_err(|err| {
+        let raw_body = resp.text().await.map_err(|err| {
+            AiError::Upstream(format!("failed reading embeddings response body: {err}"))
+        })?;
+
+        if let Some(embedded_err) = extract_embedded_error(&raw_body) {
+            return Err(embedded_err);
+        }
+
+        let parsed: EmbedResponse = serde_json::from_str(&raw_body).map_err(|err| {
             AiError::InvalidResponse(format!("invalid embeddings response: {err}"))
         })?;
 
@@ -394,6 +461,84 @@ mod tests {
             strip_json_fences("Here is the JSON:\n```json\n{\"a\":1}\n```"),
             "{\"a\":1}"
         );
+    }
+
+    #[test]
+    fn strip_thinking_tags_removes_reasoning_blocks() {
+        assert_eq!(
+            strip_thinking_tags("<think>step 1\nstep 2</think>\n{\"ok\": true}"),
+            "{\"ok\": true}"
+        );
+        assert_eq!(
+            strip_thinking_tags("  <think>first</think>Title<think>trailing"),
+            "Title"
+        );
+        assert_eq!(strip_thinking_tags("Plain response"), "Plain response");
+    }
+
+    #[test]
+    fn extract_embedded_error_maps_openrouter_http_200_errors() {
+        assert!(matches!(
+            extract_embedded_error(r#"{"error":{"code":429,"message":"rate limited upstream"}}"#),
+            Some(AiError::RateLimited(_))
+        ));
+        assert!(matches!(
+            extract_embedded_error(r#"{"error":{"code":502,"message":"provider timeout"}}"#),
+            Some(AiError::Upstream(_))
+        ));
+        assert!(extract_embedded_error(r#"{"choices":[{"message":{"content":"ok"}}]}"#).is_none());
+    }
+
+    #[tokio::test]
+    async fn openai_provider_handles_reasoning_tags_and_embedded_200_errors() {
+        let app = Router::new().route(
+            "/chat/completions",
+            post(|Json(body): Json<Value>| async move {
+                let user_msg = body["messages"][1]["content"].as_str().unwrap_or_default();
+                if user_msg == "embedded_rate_limit" {
+                    return Json(json!({
+                        "error": { "code": 429, "message": "upstream free tier busy" }
+                    }));
+                }
+                Json(json!({
+                    "choices": [{
+                        "message": {
+                            "content": "<think>Analyzing request...</think>\n```json\n{\"is_suspicious\": true, \"severity\": \"high\"}\n```",
+                            "reasoning": "extra openrouter reasoning field"
+                        }
+                    }]
+                }))
+            }),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let cfg = AiConfig {
+            enabled: true,
+            base_url: format!("http://{addr}"),
+            api_key: Some("sk-test-key".to_owned()),
+            ..AiConfig::default()
+        };
+        let provider = OpenAiCompatibleProvider::new(&cfg).expect("provider");
+
+        let parsed = provider
+            .complete_json("system", "normal")
+            .await
+            .expect("strip thinking tags and parse json");
+        assert_eq!(parsed["is_suspicious"], json!(true));
+        assert_eq!(parsed["severity"], json!("high"));
+
+        let err = provider
+            .complete_json("system", "embedded_rate_limit")
+            .await
+            .expect_err("embedded 429 should map to RateLimited");
+        assert!(matches!(err, AiError::RateLimited(_)));
+
+        server.abort();
     }
 
     #[tokio::test]

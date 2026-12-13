@@ -105,13 +105,10 @@ pub async fn process_job(state: &AppState, job: AiJob) {
                 _ => None,
             };
 
-            // 2. Embeddings, Auto-Threading & Live Chat Memory
+            // 2. Embeddings & Auto-Threading (must run before downstream reload so thread_id is set)
             if let Some(ref content) = effective_text {
                 let _ =
                     threading::embed_and_assign_thread(state, message_id, chat_id, content).await;
-
-                memory::maybe_extract_memories(state, message_id, chat_id, sender_id, content)
-                    .await;
             }
 
             // Reload message to capture updated transcript / thread_id before downstream checks.
@@ -121,13 +118,22 @@ pub async fn process_job(state: &AppState, job: AiJob) {
                 .flatten()
                 .unwrap_or(msg);
 
-            // 3. Two-Tier Anti-Fraud (Tier 1 heuristics always run, even without text or AI)
-            antifraud::evaluate_antifraud(state, &latest_msg, effective_text.as_deref()).await;
+            // 3. Run independent downstream stages (Live Chat Memory, Two-Tier Anti-Fraud, Digital Twin) concurrently.
+            let memory_fut = async {
+                if let Some(ref content) = effective_text {
+                    memory::maybe_extract_memories(state, message_id, chat_id, sender_id, content)
+                        .await;
+                }
+            };
+            let antifraud_fut =
+                antifraud::evaluate_antifraud(state, &latest_msg, effective_text.as_deref());
+            let twin_fut = async {
+                if let Some(ref content) = effective_text {
+                    twin::process_digital_twin(state, &latest_msg, content).await;
+                }
+            };
 
-            // 4. Digital Twin (Ghost-Text Suggest or Auto-Reply, guarded against sent_by_twin recursion)
-            if let Some(ref content) = effective_text {
-                twin::process_digital_twin(state, &latest_msg, content).await;
-            }
+            tokio::join!(memory_fut, antifraud_fut, twin_fut);
         }
     }
 }
