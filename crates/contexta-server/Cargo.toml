@@ -1,0 +1,8 @@
+[package]
+name = "contexta-server"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+contexta-hack = { version = "0.1", path = "../contexta-hack" }
