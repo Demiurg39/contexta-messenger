@@ -49,7 +49,18 @@ pub fn spawn_ai_worker(
                 }
                 maybe_job = rx.recv() => {
                     match maybe_job {
-                        Some(job) => process_job(&state, job).await,
+                        Some(job) => {
+                            tokio::select! {
+                                biased;
+                                _ = shutdown.changed() => {
+                                    if *shutdown.borrow() {
+                                        tracing::info!("AI background worker interrupted during shutdown");
+                                        break;
+                                    }
+                                }
+                                _ = process_job(&state, job) => {}
+                            }
+                        }
                         None => {
                             tracing::info!("AI job channel closed; worker exiting");
                             break;
@@ -138,7 +149,8 @@ mod tests {
     #[tokio::test]
     async fn worker_processes_jobs_and_shuts_down_gracefully() {
         let pool = PgPoolOptions::new()
-            .connect_lazy("postgres://contexta:contexta@localhost:5432/contexta")
+            .acquire_timeout(Duration::from_millis(100))
+            .connect_lazy("postgres://contexta:contexta@127.0.0.1:1/contexta")
             .expect("lazy pool");
         let dir = tempdir().expect("tempdir");
         let (tx, rx) = create_job_channel();
