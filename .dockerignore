@@ -1,0 +1,14 @@
+# Exclude local build artifacts, Flutter client, git metadata, and local secrets
+.git
+.gitignore
+.direnv
+.env
+.env.*
+target
+app
+data
+scripts
+result
+result-*
+AGENTS.md
+README.md

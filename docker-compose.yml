@@ -17,5 +17,40 @@ services:
       timeout: 5s
       retries: 5
 
+  server:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: contexta-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-contexta}:${POSTGRES_PASSWORD:-contexta}@postgres:5432/${POSTGRES_DB:-contexta}
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-secret-at-least-32-chars}
+      BIND_ADDR: 0.0.0.0:8080
+      STORAGE_DIR: /app/data/storage
+      RUST_LOG: ${RUST_LOG:-contexta_server=info,contexta::sms=info,tower_http=info}
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_BASE_URL: ${AI_BASE_URL:-https://openrouter.ai/api/v1}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-nvidia/nemotron-3.5-lightning:free}
+      AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-nvidia/nemotron-3.5-embed-1b:free}
+      AI_TRANSCRIPTION_MODEL: ${AI_TRANSCRIPTION_MODEL:-fish-audio/transcribe-2-pro:free}
+      AI_THREAD_SIMILARITY_THRESHOLD: ${AI_THREAD_SIMILARITY_THRESHOLD:-0.78}
+      AI_MEMORY_BATCH_SIZE: ${AI_MEMORY_BATCH_SIZE:-5}
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    volumes:
+      - storage:/app/data/storage
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   pgdata:
+  storage:
