@@ -5,6 +5,8 @@ pub mod chats;
 pub mod config;
 pub mod contacts;
 pub mod error;
+pub mod messages;
+pub mod search;
 pub mod sms;
 pub mod state;
 pub mod storage;
@@ -48,6 +50,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(chats::router())
         .merge(contacts::router())
         .merge(twin::router())
+        .merge(messages::router())
+        .merge(search::router())
         .layer(TraceLayer::new_for_http())
         .layer(cors)
         .with_state(state)

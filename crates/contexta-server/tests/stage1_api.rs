@@ -11,7 +11,10 @@ use axum::body::Body;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{Method, Request, StatusCode};
 use axum::Router;
-use contexta_common::{ChatInfoDto, ChatKind, ChatSummary, TwinMode, TwinSettingsDto, UserProfile};
+use contexta_common::{
+    ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MessageDto, MessageKind, SearchQueryMode,
+    SearchResponseDto, TwinMode, TwinSettingsDto, UserProfile,
+};
 use contexta_server::auth::VerifyOtpResponse;
 use contexta_server::build_router;
 use contexta_server::chats::BulkTwinToggleResponse;
@@ -588,4 +591,228 @@ async fn chats_contacts_twin_and_devices_flow() {
     let remaining: Vec<ChatSummary> = serde_json::from_value(body).expect("remaining chats");
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].id, direct1.id);
+}
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn messages_attachments_search_and_memories_flow() {
+    let h = TestHarness::new().await;
+    let (tok_a, _user_a) = h.register_user("Alice", &random_username("alice_m")).await;
+    let (tok_b, user_b) = h.register_user("Bob", &random_username("bob_m")).await;
+    let (tok_c, _user_c) = h
+        .register_user("Charlie", &random_username("charlie_m"))
+        .await;
+
+    // Create direct chat between A and B
+    let (status, body) = h
+        .send_json(
+            Method::POST,
+            "/api/v1/chats",
+            Some(&tok_a),
+            Some(json!({ "kind": "direct", "member_ids": [user_b.id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let chat: ChatSummary = serde_json::from_value(body).expect("direct chat");
+
+    // 1. Send 3 messages and verify cursor pagination + unread count
+    let unique_term = format!("quantum_{}", Uuid::new_v4().simple());
+    let mut sent_ids = Vec::new();
+    for i in 1..=3 {
+        let text = if i == 2 {
+            format!("Message {i} mentions {unique_term} and https://contexta.app/stage1")
+        } else {
+            format!("Message {i}")
+        };
+        let (status, body) = h
+            .send_json(
+                Method::POST,
+                &format!("/api/v1/chats/{}/messages", chat.id),
+                Some(&tok_a),
+                Some(json!({ "text": text })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let msg: MessageDto = serde_json::from_value(body).expect("sent message");
+        sent_ids.push(msg.id);
+    }
+
+    // Non-member C cannot read chat messages
+    let (status, _) = h
+        .send_json(
+            Method::GET,
+            &format!("/api/v1/chats/{}/messages", chat.id),
+            Some(&tok_c),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Cursor pagination for B
+    let (status, body) = h
+        .send_json(
+            Method::GET,
+            &format!("/api/v1/chats/{}/messages?limit=2", chat.id),
+            Some(&tok_b),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let page1: Vec<MessageDto> = serde_json::from_value(body).expect("page 1");
+    assert_eq!(page1.len(), 2);
+    assert_eq!(page1[0].id, sent_ids[2]);
+    assert_eq!(page1[1].id, sent_ids[1]);
+
+    let (status, body) = h
+        .send_json(
+            Method::GET,
+            &format!(
+                "/api/v1/chats/{}/messages?limit=2&before_id={}",
+                chat.id, page1[1].id
+            ),
+            Some(&tok_b),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let page2: Vec<MessageDto> = serde_json::from_value(body).expect("page 2");
+    assert_eq!(page2.len(), 1);
+    assert_eq!(page2[0].id, sent_ids[0]);
+
+    // 2. Upload voice attachment via multipart & download with auth check
+    let boundary = "----ContextaTestBoundary7MA4YWxkTrZu0gW";
+    let voice_payload = b"OggS-test-voice-audio-bytes";
+    let mut mp_body = Vec::new();
+    mp_body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"kind\"\r\n\r\nvoice\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"duration_ms\"\r\n\r\n4200\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"note.ogg\"\r\nContent-Type: audio/ogg\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    mp_body.extend_from_slice(voice_payload);
+    mp_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/api/v1/chats/{}/attachments", chat.id))
+        .header(AUTHORIZATION, format!("Bearer {tok_a}"))
+        .header(
+            CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(mp_body))
+        .unwrap();
+
+    let resp = h.app.clone().oneshot(req).await.expect("upload resp");
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let voice_msg: MessageDto = serde_json::from_slice(&bytes).expect("voice message");
+    assert_eq!(voice_msg.kind, MessageKind::Voice);
+    let attachment = voice_msg.attachment.expect("voice attachment");
+    assert_eq!(attachment.duration_ms, Some(4200));
+    assert_eq!(attachment.size_bytes, voice_payload.len() as u64);
+
+    // Member B can download attachment
+    let dl_req = Request::builder()
+        .method(Method::GET)
+        .uri(&attachment.url)
+        .header(AUTHORIZATION, format!("Bearer {tok_b}"))
+        .body(Body::empty())
+        .unwrap();
+    let dl_resp = h.app.clone().oneshot(dl_req).await.expect("download resp");
+    assert_eq!(dl_resp.status(), StatusCode::OK);
+    assert_eq!(
+        dl_resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("audio/ogg")
+    );
+    let dl_bytes = dl_resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(dl_bytes.as_ref(), voice_payload);
+
+    // Non-member C cannot download attachment
+    let unauth_dl = Request::builder()
+        .method(Method::GET)
+        .uri(&attachment.url)
+        .header(AUTHORIZATION, format!("Bearer {tok_c}"))
+        .body(Body::empty())
+        .unwrap();
+    let unauth_resp = h
+        .app
+        .clone()
+        .oneshot(unauth_dl)
+        .await
+        .expect("unauth download");
+    assert_eq!(unauth_resp.status(), StatusCode::NOT_FOUND);
+
+    // 3. Exact quoted search and semantic baseline search
+    let (status, body) = h
+        .send_json(
+            Method::GET,
+            &format!("/api/v1/search?q=%22{unique_term}%22&chat_id={}", chat.id),
+            Some(&tok_b),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let exact_res: SearchResponseDto = serde_json::from_value(body).expect("exact search");
+    assert_eq!(exact_res.mode, SearchQueryMode::Exact);
+    assert!(exact_res.ai_answer.is_none());
+    assert_eq!(exact_res.results.len(), 1);
+    assert_eq!(exact_res.results[0].message.id, sent_ids[1]);
+
+    let (status, body) = h
+        .send_json(
+            Method::GET,
+            &format!("/api/v1/search?q={unique_term}"),
+            Some(&tok_b),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let sem_res: SearchResponseDto = serde_json::from_value(body).expect("semantic search");
+    assert_eq!(sem_res.mode, SearchQueryMode::Semantic);
+    assert!(sem_res.ai_answer.is_none());
+    assert_eq!(sem_res.results.len(), 1);
+
+    // 4. Toggle memory item done via PATCH /api/v1/memories/{id}
+    let memory_id = Uuid::new_v4();
+    sqlx::query!(
+        r#"
+        INSERT INTO chat_memories (id, chat_id, source_message_id, kind, content, is_done)
+        VALUES ($1, $2, $3, 'task', 'Deploy Stage 1 backend', FALSE)
+        "#,
+        memory_id,
+        chat.id,
+        sent_ids[1]
+    )
+    .execute(&h.db)
+    .await
+    .expect("seed memory");
+
+    let (status, body) = h
+        .send_json(
+            Method::PATCH,
+            &format!("/api/v1/memories/{memory_id}"),
+            Some(&tok_b),
+            Some(json!({ "is_done": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let updated_mem: MemoryItemDto = serde_json::from_value(body).expect("updated memory");
+    assert!(updated_mem.is_done);
+
+    // Non-member C cannot toggle memory
+    let (status, _) = h
+        .send_json(
+            Method::PATCH,
+            &format!("/api/v1/memories/{memory_id}"),
+            Some(&tok_c),
+            Some(json!({ "is_done": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO chat_memories (id, chat_id, source_message_id, kind, content, is_done)\n        VALUES ($1, $2, $3, 'task', 'Deploy Stage 1 backend', FALSE)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8c4b023196c9d446ee85797aaf205b8693f6e0fb949b0215cdfefb48a816a2a9"
+}

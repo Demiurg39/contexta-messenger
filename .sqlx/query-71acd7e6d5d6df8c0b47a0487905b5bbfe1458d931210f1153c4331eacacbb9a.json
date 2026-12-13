@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE chat_members\n        SET last_read_message_id = $1\n        WHERE chat_id = $2 AND user_id = $3\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "71acd7e6d5d6df8c0b47a0487905b5bbfe1458d931210f1153c4331eacacbb9a"
+}
