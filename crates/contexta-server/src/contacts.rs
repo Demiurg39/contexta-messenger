@@ -1,9 +1,9 @@
 //! Contact management, user blocking, and fraud alert dismissal endpoints.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use contexta_common::UserProfile;
+use contexta_common::{FraudAlertDto, FraudSeverity, UserProfile};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -42,11 +42,19 @@ pub struct DismissFraudAlertResponse {
     pub dismissed: bool,
 }
 
+/// Query parameters for `GET /api/v1/fraud-alerts`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ListFraudAlertsQuery {
+    pub chat_id: Option<Uuid>,
+    pub include_dismissed: Option<bool>,
+}
+
 /// Builds the contacts and safety sub-router.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/contacts", get(list_contacts).post(add_contact))
         .route("/api/v1/users/{id}/block", post(block_user))
+        .route("/api/v1/fraud-alerts", get(list_fraud_alerts))
         .route(
             "/api/v1/fraud-alerts/{id}/dismiss",
             post(dismiss_fraud_alert),
@@ -164,6 +172,65 @@ async fn block_user(
     }))
 }
 
+fn parse_fraud_severity(raw: &str) -> FraudSeverity {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "low" => FraudSeverity::Low,
+        "medium" => FraudSeverity::Medium,
+        "critical" => FraudSeverity::Critical,
+        _ => FraudSeverity::High,
+    }
+}
+
+async fn list_fraud_alerts(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(query): Query<ListFraudAlertsQuery>,
+) -> Result<Json<Vec<FraudAlertDto>>, ApiError> {
+    let include_dismissed = query.include_dismissed.unwrap_or(false);
+    let rows = sqlx::query!(
+        r#"
+        SELECT
+            id,
+            chat_id,
+            message_id,
+            severity,
+            category,
+            reason,
+            confidence,
+            is_dismissed,
+            created_at
+        FROM fraud_alerts
+        WHERE user_id = $1
+          AND ($2::uuid IS NULL OR chat_id = $2)
+          AND ($3::bool OR is_dismissed = FALSE)
+        ORDER BY created_at DESC
+        LIMIT 50
+        "#,
+        auth.user_id,
+        query.chat_id,
+        include_dismissed
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let alerts = rows
+        .into_iter()
+        .map(|row| FraudAlertDto {
+            id: row.id,
+            chat_id: row.chat_id,
+            message_id: row.message_id,
+            severity: parse_fraud_severity(&row.severity),
+            category: row.category,
+            reason: row.reason,
+            confidence: row.confidence,
+            is_dismissed: row.is_dismissed,
+            created_at: row.created_at,
+        })
+        .collect();
+
+    Ok(Json(alerts))
+}
+
 async fn dismiss_fraud_alert(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -189,4 +256,18 @@ async fn dismiss_fraud_alert(
         alert_id,
         dismissed: true,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_fraud_severity_maps_known_levels_and_defaults_to_high() {
+        assert_eq!(parse_fraud_severity("low"), FraudSeverity::Low);
+        assert_eq!(parse_fraud_severity("MEDIUM"), FraudSeverity::Medium);
+        assert_eq!(parse_fraud_severity("high"), FraudSeverity::High);
+        assert_eq!(parse_fraud_severity(" critical "), FraudSeverity::Critical);
+        assert_eq!(parse_fraud_severity("unknown"), FraudSeverity::High);
+    }
 }
