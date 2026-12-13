@@ -3,7 +3,14 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api.dart';
+import 'api/auth.dart';
+import 'api/chats.dart';
+import 'api/events.dart';
+import 'api/messages.dart';
+import 'api/search.dart';
 import 'api/simple.dart';
+import 'api/twin.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -13,6 +20,10 @@ import 'frb_generated.io.dart'
     if (dart.library.js_interop) 'frb_generated.web.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:uuid/uuid.dart';
+
+import 'third_party/contexta_common/events.dart';
+import 'third_party/contexta_common/models.dart';
 
 /// Main entrypoint of the Rust API
 class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
@@ -69,7 +80,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1918914929;
+  int get rustContentHash => 1738825981;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -81,9 +92,93 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  Future<void> crateApiTwinBlockUser({required UuidValue userId});
+
+  Future<UserProfile> crateApiAuthCompleteProfile({
+    required String displayName,
+    String? username,
+    String? bio,
+    String? avatarUrl,
+  });
+
+  Future<void> crateApiTwinDismissFraudAlert({required UuidValue alertId});
+
+  Future<ChatInfoDto> crateApiChatsGetChatInfo({required UuidValue chatId});
+
+  Future<List<ChatSummary>> crateApiChatsGetChats();
+
+  Future<List<MessageDto>> crateApiMessagesGetMessages({
+    required UuidValue chatId,
+    UuidValue? threadId,
+    UuidValue? beforeId,
+    required int limit,
+  });
+
+  Future<TwinSettingsDto> crateApiTwinGetTwinSettings();
+
   String crateApiSimpleGreet({required String name});
 
   Future<void> crateApiSimpleInitApp();
+
+  Future<void> crateApiAuthRequestOtp({required String phone});
+
+  Future<List<SearchResultDto>> crateApiSearchSearch({
+    required String query,
+    UuidValue? chatId,
+  });
+
+  Future<ParsedSearchQuery> contextaCommonModelsSearchQueryModeParse({
+    required String raw,
+  });
+
+  Future<MessageDto> crateApiMessagesSendMessage({
+    required UuidValue chatId,
+    required String text,
+    UuidValue? replyToId,
+    UuidValue? threadId,
+  });
+
+  Future<MessageDto> crateApiMessagesSendVoice({
+    required UuidValue chatId,
+    required List<int> audioBytes,
+    required String mimeType,
+    required int durationMs,
+    UuidValue? replyToId,
+    UuidValue? threadId,
+  });
+
+  Future<void> crateApiChatsSetTwinForChats({
+    required List<UuidValue> chatIds,
+    required bool enabled,
+  });
+
+  Stream<ServerEvent> crateApiEventsSubscribeEvents();
+
+  Future<MemoryItemDto> crateApiSearchToggleMemoryDone({
+    required UuidValue memoryId,
+    required bool isDone,
+  });
+
+  Future<UserProfile> crateApiAuthUpdateProfile({
+    String? displayName,
+    String? username,
+    String? bio,
+    String? avatarUrl,
+  });
+
+  Future<TwinSettingsDto> crateApiTwinUpdateTwinSettings({
+    required bool enabled,
+    required TwinMode mode,
+    required String personaPrompt,
+    String? activeFrom,
+    String? activeUntil,
+    required int autoReplyDelaySecs,
+  });
+
+  Future<AuthResultDto> crateApiAuthVerifyOtp({
+    required String phone,
+    required String code,
+  });
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -95,13 +190,232 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  Future<void> crateApiTwinBlockUser({required UuidValue userId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(userId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiTwinBlockUserConstMeta,
+        argValues: [userId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTwinBlockUserConstMeta =>
+      const TaskConstMeta(debugName: "block_user", argNames: ["userId"]);
+
+  @override
+  Future<UserProfile> crateApiAuthCompleteProfile({
+    required String displayName,
+    String? username,
+    String? bio,
+    String? avatarUrl,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(displayName, serializer);
+          sse_encode_opt_String(username, serializer);
+          sse_encode_opt_String(bio, serializer);
+          sse_encode_opt_String(avatarUrl, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 2,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_user_profile,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiAuthCompleteProfileConstMeta,
+        argValues: [displayName, username, bio, avatarUrl],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAuthCompleteProfileConstMeta =>
+      const TaskConstMeta(
+        debugName: "complete_profile",
+        argNames: ["displayName", "username", "bio", "avatarUrl"],
+      );
+
+  @override
+  Future<void> crateApiTwinDismissFraudAlert({required UuidValue alertId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(alertId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiTwinDismissFraudAlertConstMeta,
+        argValues: [alertId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTwinDismissFraudAlertConstMeta =>
+      const TaskConstMeta(
+        debugName: "dismiss_fraud_alert",
+        argNames: ["alertId"],
+      );
+
+  @override
+  Future<ChatInfoDto> crateApiChatsGetChatInfo({required UuidValue chatId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(chatId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_chat_info_dto,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiChatsGetChatInfoConstMeta,
+        argValues: [chatId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiChatsGetChatInfoConstMeta =>
+      const TaskConstMeta(debugName: "get_chat_info", argNames: ["chatId"]);
+
+  @override
+  Future<List<ChatSummary>> crateApiChatsGetChats() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_chat_summary,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiChatsGetChatsConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiChatsGetChatsConstMeta =>
+      const TaskConstMeta(debugName: "get_chats", argNames: []);
+
+  @override
+  Future<List<MessageDto>> crateApiMessagesGetMessages({
+    required UuidValue chatId,
+    UuidValue? threadId,
+    UuidValue? beforeId,
+    required int limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(chatId, serializer);
+          sse_encode_opt_Uuid(threadId, serializer);
+          sse_encode_opt_Uuid(beforeId, serializer);
+          sse_encode_u_32(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_message_dto,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiMessagesGetMessagesConstMeta,
+        argValues: [chatId, threadId, beforeId, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMessagesGetMessagesConstMeta =>
+      const TaskConstMeta(
+        debugName: "get_messages",
+        argNames: ["chatId", "threadId", "beforeId", "limit"],
+      );
+
+  @override
+  Future<TwinSettingsDto> crateApiTwinGetTwinSettings() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_twin_settings_dto,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiTwinGetTwinSettingsConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTwinGetTwinSettingsConstMeta =>
+      const TaskConstMeta(debugName: "get_twin_settings", argNames: []);
+
+  @override
   String crateApiSimpleGreet({required String name}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(name, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -126,7 +440,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 2,
+            funcId: 9,
             port: port_,
           );
         },
@@ -144,6 +458,443 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSimpleInitAppConstMeta =>
       const TaskConstMeta(debugName: "init_app", argNames: []);
 
+  @override
+  Future<void> crateApiAuthRequestOtp({required String phone}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(phone, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiAuthRequestOtpConstMeta,
+        argValues: [phone],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAuthRequestOtpConstMeta =>
+      const TaskConstMeta(debugName: "request_otp", argNames: ["phone"]);
+
+  @override
+  Future<List<SearchResultDto>> crateApiSearchSearch({
+    required String query,
+    UuidValue? chatId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(query, serializer);
+          sse_encode_opt_Uuid(chatId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_search_result_dto,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiSearchSearchConstMeta,
+        argValues: [query, chatId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSearchSearchConstMeta =>
+      const TaskConstMeta(debugName: "search", argNames: ["query", "chatId"]);
+
+  @override
+  Future<ParsedSearchQuery> contextaCommonModelsSearchQueryModeParse({
+    required String raw,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(raw, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_parsed_search_query,
+          decodeErrorData: null,
+        ),
+        constMeta: kContextaCommonModelsSearchQueryModeParseConstMeta,
+        argValues: [raw],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kContextaCommonModelsSearchQueryModeParseConstMeta =>
+      const TaskConstMeta(
+        debugName: "search_query_mode_parse",
+        argNames: ["raw"],
+      );
+
+  @override
+  Future<MessageDto> crateApiMessagesSendMessage({
+    required UuidValue chatId,
+    required String text,
+    UuidValue? replyToId,
+    UuidValue? threadId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(chatId, serializer);
+          sse_encode_String(text, serializer);
+          sse_encode_opt_Uuid(replyToId, serializer);
+          sse_encode_opt_Uuid(threadId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_message_dto,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiMessagesSendMessageConstMeta,
+        argValues: [chatId, text, replyToId, threadId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMessagesSendMessageConstMeta =>
+      const TaskConstMeta(
+        debugName: "send_message",
+        argNames: ["chatId", "text", "replyToId", "threadId"],
+      );
+
+  @override
+  Future<MessageDto> crateApiMessagesSendVoice({
+    required UuidValue chatId,
+    required List<int> audioBytes,
+    required String mimeType,
+    required int durationMs,
+    UuidValue? replyToId,
+    UuidValue? threadId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(chatId, serializer);
+          sse_encode_list_prim_u_8_loose(audioBytes, serializer);
+          sse_encode_String(mimeType, serializer);
+          sse_encode_u_32(durationMs, serializer);
+          sse_encode_opt_Uuid(replyToId, serializer);
+          sse_encode_opt_Uuid(threadId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_message_dto,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiMessagesSendVoiceConstMeta,
+        argValues: [
+          chatId,
+          audioBytes,
+          mimeType,
+          durationMs,
+          replyToId,
+          threadId,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMessagesSendVoiceConstMeta => const TaskConstMeta(
+    debugName: "send_voice",
+    argNames: [
+      "chatId",
+      "audioBytes",
+      "mimeType",
+      "durationMs",
+      "replyToId",
+      "threadId",
+    ],
+  );
+
+  @override
+  Future<void> crateApiChatsSetTwinForChats({
+    required List<UuidValue> chatIds,
+    required bool enabled,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_Uuid(chatIds, serializer);
+          sse_encode_bool(enabled, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiChatsSetTwinForChatsConstMeta,
+        argValues: [chatIds, enabled],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiChatsSetTwinForChatsConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_twin_for_chats",
+        argNames: ["chatIds", "enabled"],
+      );
+
+  @override
+  Stream<ServerEvent> crateApiEventsSubscribeEvents() {
+    final sink = RustStreamSink<ServerEvent>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_StreamSink_server_event_Sse(sink, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 16,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: sse_decode_contexta_error,
+          ),
+          constMeta: kCrateApiEventsSubscribeEventsConstMeta,
+          argValues: [sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiEventsSubscribeEventsConstMeta =>
+      const TaskConstMeta(debugName: "subscribe_events", argNames: ["sink"]);
+
+  @override
+  Future<MemoryItemDto> crateApiSearchToggleMemoryDone({
+    required UuidValue memoryId,
+    required bool isDone,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Uuid(memoryId, serializer);
+          sse_encode_bool(isDone, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_memory_item_dto,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiSearchToggleMemoryDoneConstMeta,
+        argValues: [memoryId, isDone],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSearchToggleMemoryDoneConstMeta =>
+      const TaskConstMeta(
+        debugName: "toggle_memory_done",
+        argNames: ["memoryId", "isDone"],
+      );
+
+  @override
+  Future<UserProfile> crateApiAuthUpdateProfile({
+    String? displayName,
+    String? username,
+    String? bio,
+    String? avatarUrl,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_String(displayName, serializer);
+          sse_encode_opt_String(username, serializer);
+          sse_encode_opt_String(bio, serializer);
+          sse_encode_opt_String(avatarUrl, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_user_profile,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiAuthUpdateProfileConstMeta,
+        argValues: [displayName, username, bio, avatarUrl],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAuthUpdateProfileConstMeta => const TaskConstMeta(
+    debugName: "update_profile",
+    argNames: ["displayName", "username", "bio", "avatarUrl"],
+  );
+
+  @override
+  Future<TwinSettingsDto> crateApiTwinUpdateTwinSettings({
+    required bool enabled,
+    required TwinMode mode,
+    required String personaPrompt,
+    String? activeFrom,
+    String? activeUntil,
+    required int autoReplyDelaySecs,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(enabled, serializer);
+          sse_encode_twin_mode(mode, serializer);
+          sse_encode_String(personaPrompt, serializer);
+          sse_encode_opt_String(activeFrom, serializer);
+          sse_encode_opt_String(activeUntil, serializer);
+          sse_encode_u_32(autoReplyDelaySecs, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_twin_settings_dto,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiTwinUpdateTwinSettingsConstMeta,
+        argValues: [
+          enabled,
+          mode,
+          personaPrompt,
+          activeFrom,
+          activeUntil,
+          autoReplyDelaySecs,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTwinUpdateTwinSettingsConstMeta =>
+      const TaskConstMeta(
+        debugName: "update_twin_settings",
+        argNames: [
+          "enabled",
+          "mode",
+          "personaPrompt",
+          "activeFrom",
+          "activeUntil",
+          "autoReplyDelaySecs",
+        ],
+      );
+
+  @override
+  Future<AuthResultDto> crateApiAuthVerifyOtp({
+    required String phone,
+    required String code,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(phone, serializer);
+          sse_encode_String(code, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_auth_result_dto,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiAuthVerifyOtpConstMeta,
+        argValues: [phone, code],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAuthVerifyOtpConstMeta =>
+      const TaskConstMeta(debugName: "verify_otp", argNames: ["phone", "code"]);
+
+  @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AnyhowException(raw as String);
+  }
+
+  @protected
+  DateTime dco_decode_Chrono_Utc(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeTimestamp(ts: dco_decode_i_64(raw).toInt(), isUtc: true);
+  }
+
+  @protected
+  RustStreamSink<ServerEvent> dco_decode_StreamSink_server_event_Sse(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
   @protected
   String dco_decode_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -151,9 +902,527 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  UuidValue dco_decode_Uuid(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return UuidValue.fromByteList(dco_decode_list_prim_u_8_strict(raw));
+  }
+
+  @protected
+  AttachmentDto dco_decode_attachment_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return AttachmentDto(
+      url: dco_decode_String(arr[0]),
+      mimeType: dco_decode_String(arr[1]),
+      fileName: dco_decode_opt_String(arr[2]),
+      sizeBytes: dco_decode_u_64(arr[3]),
+      durationMs: dco_decode_opt_box_autoadd_u_32(arr[4]),
+    );
+  }
+
+  @protected
+  AuthResultDto dco_decode_auth_result_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return AuthResultDto(
+      accessToken: dco_decode_String(arr[0]),
+      isNewUser: dco_decode_bool(arr[1]),
+      user: dco_decode_user_profile(arr[2]),
+    );
+  }
+
+  @protected
+  bool dco_decode_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
+  DateTime dco_decode_box_autoadd_Chrono_Utc(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_Chrono_Utc(raw);
+  }
+
+  @protected
+  AttachmentDto dco_decode_box_autoadd_attachment_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_attachment_dto(raw);
+  }
+
+  @protected
+  FraudAlertDto dco_decode_box_autoadd_fraud_alert_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_fraud_alert_dto(raw);
+  }
+
+  @protected
+  MemoryItemDto dco_decode_box_autoadd_memory_item_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_memory_item_dto(raw);
+  }
+
+  @protected
+  MessageDto dco_decode_box_autoadd_message_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_message_dto(raw);
+  }
+
+  @protected
+  ThreadDto dco_decode_box_autoadd_thread_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_thread_dto(raw);
+  }
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  UserProfile dco_decode_box_autoadd_user_profile(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_user_profile(raw);
+  }
+
+  @protected
+  ChatInfoDto dco_decode_chat_info_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return ChatInfoDto(
+      chat: dco_decode_chat_summary(arr[0]),
+      peerProfile: dco_decode_opt_box_autoadd_user_profile(arr[1]),
+      description: dco_decode_opt_String(arr[2]),
+      memberCount: dco_decode_u_32(arr[3]),
+      memories: dco_decode_list_memory_item_dto(arr[4]),
+      media: dco_decode_list_attachment_dto(arr[5]),
+      files: dco_decode_list_attachment_dto(arr[6]),
+      links: dco_decode_list_shared_link_dto(arr[7]),
+      sharedGroups: dco_decode_list_chat_summary(arr[8]),
+    );
+  }
+
+  @protected
+  ChatKind dco_decode_chat_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ChatKind.values[raw as int];
+  }
+
+  @protected
+  ChatSummary dco_decode_chat_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return ChatSummary(
+      id: dco_decode_Uuid(arr[0]),
+      kind: dco_decode_chat_kind(arr[1]),
+      title: dco_decode_String(arr[2]),
+      avatarUrl: dco_decode_opt_String(arr[3]),
+      lastMessagePreview: dco_decode_opt_String(arr[4]),
+      lastMessageAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[5]),
+      unreadCount: dco_decode_u_32(arr[6]),
+      twinEnabled: dco_decode_bool(arr[7]),
+      isMuted: dco_decode_bool(arr[8]),
+    );
+  }
+
+  @protected
+  ConnectionState dco_decode_connection_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ConnectionState.values[raw as int];
+  }
+
+  @protected
+  ContextaError dco_decode_contexta_error(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return ContextaError_Validation(dco_decode_String(raw[1]));
+      case 1:
+        return ContextaError_Unauthorized(dco_decode_String(raw[1]));
+      case 2:
+        return ContextaError_NotFound(dco_decode_String(raw[1]));
+      case 3:
+        return ContextaError_Conflict(dco_decode_String(raw[1]));
+      case 4:
+        return ContextaError_RateLimited(dco_decode_String(raw[1]));
+      case 5:
+        return ContextaError_Network(dco_decode_String(raw[1]));
+      case 6:
+        return ContextaError_Internal(dco_decode_String(raw[1]));
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
+  DeliveryStatus dco_decode_delivery_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return DeliveryStatus.values[raw as int];
+  }
+
+  @protected
+  double dco_decode_f_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
+  }
+
+  @protected
+  FraudAlertDto dco_decode_fraud_alert_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return FraudAlertDto(
+      id: dco_decode_Uuid(arr[0]),
+      chatId: dco_decode_Uuid(arr[1]),
+      messageId: dco_decode_opt_Uuid(arr[2]),
+      severity: dco_decode_fraud_severity(arr[3]),
+      category: dco_decode_String(arr[4]),
+      reason: dco_decode_String(arr[5]),
+      confidence: dco_decode_f_32(arr[6]),
+      isDismissed: dco_decode_bool(arr[7]),
+      createdAt: dco_decode_Chrono_Utc(arr[8]),
+    );
+  }
+
+  @protected
+  FraudSeverity dco_decode_fraud_severity(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return FraudSeverity.values[raw as int];
+  }
+
+  @protected
+  int dco_decode_i_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeI64(raw);
+  }
+
+  @protected
+  List<UuidValue> dco_decode_list_Uuid(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    const kUuidSizeInBytes = 16;
+    final bytes = dco_decode_list_prim_u_8_strict(raw);
+    return List.generate(
+      bytes.lengthInBytes ~/ kUuidSizeInBytes,
+      (i) => UuidValue.fromByteList(
+        Uint8List.view(bytes.buffer, i * kUuidSizeInBytes, kUuidSizeInBytes),
+      ),
+      growable: false,
+    );
+  }
+
+  @protected
+  List<AttachmentDto> dco_decode_list_attachment_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_attachment_dto).toList();
+  }
+
+  @protected
+  List<ChatSummary> dco_decode_list_chat_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_chat_summary).toList();
+  }
+
+  @protected
+  List<MemoryItemDto> dco_decode_list_memory_item_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_memory_item_dto).toList();
+  }
+
+  @protected
+  List<MessageDto> dco_decode_list_message_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_message_dto).toList();
+  }
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as List<int>;
+  }
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  List<SearchResultDto> dco_decode_list_search_result_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_search_result_dto).toList();
+  }
+
+  @protected
+  List<SharedLinkDto> dco_decode_list_shared_link_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_shared_link_dto).toList();
+  }
+
+  @protected
+  MemoryItemDto dco_decode_memory_item_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return MemoryItemDto(
+      id: dco_decode_Uuid(arr[0]),
+      chatId: dco_decode_Uuid(arr[1]),
+      sourceMessageId: dco_decode_opt_Uuid(arr[2]),
+      kind: dco_decode_memory_kind(arr[3]),
+      content: dco_decode_String(arr[4]),
+      isDone: dco_decode_bool(arr[5]),
+      dueAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[6]),
+      createdAt: dco_decode_Chrono_Utc(arr[7]),
+    );
+  }
+
+  @protected
+  MemoryKind dco_decode_memory_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return MemoryKind.values[raw as int];
+  }
+
+  @protected
+  MessageDto dco_decode_message_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    return MessageDto(
+      id: dco_decode_Uuid(arr[0]),
+      chatId: dco_decode_Uuid(arr[1]),
+      senderId: dco_decode_Uuid(arr[2]),
+      threadId: dco_decode_opt_Uuid(arr[3]),
+      replyToId: dco_decode_opt_Uuid(arr[4]),
+      kind: dco_decode_message_kind(arr[5]),
+      text: dco_decode_opt_String(arr[6]),
+      transcript: dco_decode_opt_String(arr[7]),
+      sentByTwin: dco_decode_bool(arr[8]),
+      deliveryStatus: dco_decode_delivery_status(arr[9]),
+      attachment: dco_decode_opt_box_autoadd_attachment_dto(arr[10]),
+      createdAt: dco_decode_Chrono_Utc(arr[11]),
+      editedAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[12]),
+    );
+  }
+
+  @protected
+  MessageKind dco_decode_message_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return MessageKind.values[raw as int];
+  }
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  UuidValue? dco_decode_opt_Uuid(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_Uuid(raw);
+  }
+
+  @protected
+  DateTime? dco_decode_opt_box_autoadd_Chrono_Utc(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_Chrono_Utc(raw);
+  }
+
+  @protected
+  AttachmentDto? dco_decode_opt_box_autoadd_attachment_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_attachment_dto(raw);
+  }
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
+  }
+
+  @protected
+  UserProfile? dco_decode_opt_box_autoadd_user_profile(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_user_profile(raw);
+  }
+
+  @protected
+  ParsedSearchQuery dco_decode_parsed_search_query(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return ParsedSearchQuery(
+      mode: dco_decode_search_query_mode(arr[0]),
+      query: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  SearchQueryMode dco_decode_search_query_mode(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SearchQueryMode.values[raw as int];
+  }
+
+  @protected
+  SearchResultDto dco_decode_search_result_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return SearchResultDto(
+      message: dco_decode_message_dto(arr[0]),
+      chatTitle: dco_decode_String(arr[1]),
+      score: dco_decode_f_32(arr[2]),
+      mode: dco_decode_search_query_mode(arr[3]),
+      snippet: dco_decode_opt_String(arr[4]),
+    );
+  }
+
+  @protected
+  ServerEvent dco_decode_server_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return ServerEvent_ConnectionStateChanged(
+          state: dco_decode_connection_state(raw[1]),
+        );
+      case 1:
+        return ServerEvent_MessageReceived(
+          message: dco_decode_box_autoadd_message_dto(raw[1]),
+        );
+      case 2:
+        return ServerEvent_MessageUpdated(
+          message: dco_decode_box_autoadd_message_dto(raw[1]),
+        );
+      case 3:
+        return ServerEvent_MessageDeleted(
+          chatId: dco_decode_Uuid(raw[1]),
+          messageId: dco_decode_Uuid(raw[2]),
+        );
+      case 4:
+        return ServerEvent_DeliveryStatusUpdated(
+          chatId: dco_decode_Uuid(raw[1]),
+          messageId: dco_decode_Uuid(raw[2]),
+          status: dco_decode_delivery_status(raw[3]),
+        );
+      case 5:
+        return ServerEvent_TypingIndicator(
+          chatId: dco_decode_Uuid(raw[1]),
+          userId: dco_decode_Uuid(raw[2]),
+          isTyping: dco_decode_bool(raw[3]),
+        );
+      case 6:
+        return ServerEvent_PresenceUpdated(
+          userId: dco_decode_Uuid(raw[1]),
+          isOnline: dco_decode_bool(raw[2]),
+          lastSeenAt: dco_decode_opt_box_autoadd_Chrono_Utc(raw[3]),
+        );
+      case 7:
+        return ServerEvent_ThreadUpdated(
+          thread: dco_decode_box_autoadd_thread_dto(raw[1]),
+        );
+      case 8:
+        return ServerEvent_MemoryExtracted(
+          memory: dco_decode_box_autoadd_memory_item_dto(raw[1]),
+        );
+      case 9:
+        return ServerEvent_MemoryUpdated(
+          memory: dco_decode_box_autoadd_memory_item_dto(raw[1]),
+        );
+      case 10:
+        return ServerEvent_FraudAlertRaised(
+          alert: dco_decode_box_autoadd_fraud_alert_dto(raw[1]),
+        );
+      case 11:
+        return ServerEvent_TwinDraftSuggested(
+          chatId: dco_decode_Uuid(raw[1]),
+          suggestedText: dco_decode_String(raw[2]),
+        );
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
+  SharedLinkDto dco_decode_shared_link_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return SharedLinkDto(
+      messageId: dco_decode_Uuid(arr[0]),
+      url: dco_decode_String(arr[1]),
+      title: dco_decode_opt_String(arr[2]),
+      createdAt: dco_decode_Chrono_Utc(arr[3]),
+    );
+  }
+
+  @protected
+  ThreadDto dco_decode_thread_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return ThreadDto(
+      id: dco_decode_Uuid(arr[0]),
+      chatId: dco_decode_Uuid(arr[1]),
+      title: dco_decode_String(arr[2]),
+      summary: dco_decode_opt_String(arr[3]),
+      messageCount: dco_decode_u_32(arr[4]),
+      lastMessageAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[5]),
+    );
+  }
+
+  @protected
+  TwinMode dco_decode_twin_mode(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TwinMode.values[raw as int];
+  }
+
+  @protected
+  TwinSettingsDto dco_decode_twin_settings_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return TwinSettingsDto(
+      enabled: dco_decode_bool(arr[0]),
+      mode: dco_decode_twin_mode(arr[1]),
+      personaPrompt: dco_decode_String(arr[2]),
+      activeFrom: dco_decode_opt_String(arr[3]),
+      activeUntil: dco_decode_opt_String(arr[4]),
+      autoReplyDelaySecs: dco_decode_u_32(arr[5]),
+      updatedAt: dco_decode_Chrono_Utc(arr[6]),
+    );
+  }
+
+  @protected
+  int dco_decode_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeU64(raw);
   }
 
   @protected
@@ -169,6 +1438,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  UserProfile dco_decode_user_profile(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return UserProfile(
+      id: dco_decode_Uuid(arr[0]),
+      phone: dco_decode_String(arr[1]),
+      displayName: dco_decode_opt_String(arr[2]),
+      username: dco_decode_opt_String(arr[3]),
+      bio: dco_decode_opt_String(arr[4]),
+      avatarUrl: dco_decode_opt_String(arr[5]),
+      isProfileComplete: dco_decode_bool(arr[6]),
+      isOnline: dco_decode_bool(arr[7]),
+      lastSeenAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[8]),
+    );
+  }
+
+  @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_String(deserializer);
+    return AnyhowException(inner);
+  }
+
+  @protected
+  DateTime sse_decode_Chrono_Utc(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_64(deserializer);
+    return DateTime.fromMicrosecondsSinceEpoch(inner.toInt(), isUtc: true);
+  }
+
+  @protected
+  RustStreamSink<ServerEvent> sse_decode_StreamSink_server_event_Sse(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_list_prim_u_8_strict(deserializer);
@@ -176,10 +1486,688 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  UuidValue sse_decode_Uuid(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_list_prim_u_8_strict(deserializer);
+    return UuidValue.fromByteList(inner);
+  }
+
+  @protected
+  AttachmentDto sse_decode_attachment_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_url = sse_decode_String(deserializer);
+    var var_mimeType = sse_decode_String(deserializer);
+    var var_fileName = sse_decode_opt_String(deserializer);
+    var var_sizeBytes = sse_decode_u_64(deserializer);
+    var var_durationMs = sse_decode_opt_box_autoadd_u_32(deserializer);
+    return AttachmentDto(
+      url: var_url,
+      mimeType: var_mimeType,
+      fileName: var_fileName,
+      sizeBytes: var_sizeBytes,
+      durationMs: var_durationMs,
+    );
+  }
+
+  @protected
+  AuthResultDto sse_decode_auth_result_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_accessToken = sse_decode_String(deserializer);
+    var var_isNewUser = sse_decode_bool(deserializer);
+    var var_user = sse_decode_user_profile(deserializer);
+    return AuthResultDto(
+      accessToken: var_accessToken,
+      isNewUser: var_isNewUser,
+      user: var_user,
+    );
+  }
+
+  @protected
+  bool sse_decode_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint8() != 0;
+  }
+
+  @protected
+  DateTime sse_decode_box_autoadd_Chrono_Utc(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_Chrono_Utc(deserializer));
+  }
+
+  @protected
+  AttachmentDto sse_decode_box_autoadd_attachment_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_attachment_dto(deserializer));
+  }
+
+  @protected
+  FraudAlertDto sse_decode_box_autoadd_fraud_alert_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_fraud_alert_dto(deserializer));
+  }
+
+  @protected
+  MemoryItemDto sse_decode_box_autoadd_memory_item_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_memory_item_dto(deserializer));
+  }
+
+  @protected
+  MessageDto sse_decode_box_autoadd_message_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_message_dto(deserializer));
+  }
+
+  @protected
+  ThreadDto sse_decode_box_autoadd_thread_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_thread_dto(deserializer));
+  }
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_u_32(deserializer));
+  }
+
+  @protected
+  UserProfile sse_decode_box_autoadd_user_profile(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_user_profile(deserializer));
+  }
+
+  @protected
+  ChatInfoDto sse_decode_chat_info_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_chat = sse_decode_chat_summary(deserializer);
+    var var_peerProfile = sse_decode_opt_box_autoadd_user_profile(deserializer);
+    var var_description = sse_decode_opt_String(deserializer);
+    var var_memberCount = sse_decode_u_32(deserializer);
+    var var_memories = sse_decode_list_memory_item_dto(deserializer);
+    var var_media = sse_decode_list_attachment_dto(deserializer);
+    var var_files = sse_decode_list_attachment_dto(deserializer);
+    var var_links = sse_decode_list_shared_link_dto(deserializer);
+    var var_sharedGroups = sse_decode_list_chat_summary(deserializer);
+    return ChatInfoDto(
+      chat: var_chat,
+      peerProfile: var_peerProfile,
+      description: var_description,
+      memberCount: var_memberCount,
+      memories: var_memories,
+      media: var_media,
+      files: var_files,
+      links: var_links,
+      sharedGroups: var_sharedGroups,
+    );
+  }
+
+  @protected
+  ChatKind sse_decode_chat_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return ChatKind.values[inner];
+  }
+
+  @protected
+  ChatSummary sse_decode_chat_summary(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_Uuid(deserializer);
+    var var_kind = sse_decode_chat_kind(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_avatarUrl = sse_decode_opt_String(deserializer);
+    var var_lastMessagePreview = sse_decode_opt_String(deserializer);
+    var var_lastMessageAt = sse_decode_opt_box_autoadd_Chrono_Utc(deserializer);
+    var var_unreadCount = sse_decode_u_32(deserializer);
+    var var_twinEnabled = sse_decode_bool(deserializer);
+    var var_isMuted = sse_decode_bool(deserializer);
+    return ChatSummary(
+      id: var_id,
+      kind: var_kind,
+      title: var_title,
+      avatarUrl: var_avatarUrl,
+      lastMessagePreview: var_lastMessagePreview,
+      lastMessageAt: var_lastMessageAt,
+      unreadCount: var_unreadCount,
+      twinEnabled: var_twinEnabled,
+      isMuted: var_isMuted,
+    );
+  }
+
+  @protected
+  ConnectionState sse_decode_connection_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return ConnectionState.values[inner];
+  }
+
+  @protected
+  ContextaError sse_decode_contexta_error(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        var var_field0 = sse_decode_String(deserializer);
+        return ContextaError_Validation(var_field0);
+      case 1:
+        var var_field0 = sse_decode_String(deserializer);
+        return ContextaError_Unauthorized(var_field0);
+      case 2:
+        var var_field0 = sse_decode_String(deserializer);
+        return ContextaError_NotFound(var_field0);
+      case 3:
+        var var_field0 = sse_decode_String(deserializer);
+        return ContextaError_Conflict(var_field0);
+      case 4:
+        var var_field0 = sse_decode_String(deserializer);
+        return ContextaError_RateLimited(var_field0);
+      case 5:
+        var var_field0 = sse_decode_String(deserializer);
+        return ContextaError_Network(var_field0);
+      case 6:
+        var var_field0 = sse_decode_String(deserializer);
+        return ContextaError_Internal(var_field0);
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
+  DeliveryStatus sse_decode_delivery_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return DeliveryStatus.values[inner];
+  }
+
+  @protected
+  double sse_decode_f_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getFloat32();
+  }
+
+  @protected
+  FraudAlertDto sse_decode_fraud_alert_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_Uuid(deserializer);
+    var var_chatId = sse_decode_Uuid(deserializer);
+    var var_messageId = sse_decode_opt_Uuid(deserializer);
+    var var_severity = sse_decode_fraud_severity(deserializer);
+    var var_category = sse_decode_String(deserializer);
+    var var_reason = sse_decode_String(deserializer);
+    var var_confidence = sse_decode_f_32(deserializer);
+    var var_isDismissed = sse_decode_bool(deserializer);
+    var var_createdAt = sse_decode_Chrono_Utc(deserializer);
+    return FraudAlertDto(
+      id: var_id,
+      chatId: var_chatId,
+      messageId: var_messageId,
+      severity: var_severity,
+      category: var_category,
+      reason: var_reason,
+      confidence: var_confidence,
+      isDismissed: var_isDismissed,
+      createdAt: var_createdAt,
+    );
+  }
+
+  @protected
+  FraudSeverity sse_decode_fraud_severity(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return FraudSeverity.values[inner];
+  }
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getPlatformInt64();
+  }
+
+  @protected
+  List<UuidValue> sse_decode_list_Uuid(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <UuidValue>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_Uuid(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<AttachmentDto> sse_decode_list_attachment_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <AttachmentDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_attachment_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ChatSummary> sse_decode_list_chat_summary(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ChatSummary>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_chat_summary(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<MemoryItemDto> sse_decode_list_memory_item_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MemoryItemDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_memory_item_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<MessageDto> sse_decode_list_message_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MessageDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_message_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  List<SearchResultDto> sse_decode_list_search_result_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SearchResultDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_search_result_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<SharedLinkDto> sse_decode_list_shared_link_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SharedLinkDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_shared_link_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  MemoryItemDto sse_decode_memory_item_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_Uuid(deserializer);
+    var var_chatId = sse_decode_Uuid(deserializer);
+    var var_sourceMessageId = sse_decode_opt_Uuid(deserializer);
+    var var_kind = sse_decode_memory_kind(deserializer);
+    var var_content = sse_decode_String(deserializer);
+    var var_isDone = sse_decode_bool(deserializer);
+    var var_dueAt = sse_decode_opt_box_autoadd_Chrono_Utc(deserializer);
+    var var_createdAt = sse_decode_Chrono_Utc(deserializer);
+    return MemoryItemDto(
+      id: var_id,
+      chatId: var_chatId,
+      sourceMessageId: var_sourceMessageId,
+      kind: var_kind,
+      content: var_content,
+      isDone: var_isDone,
+      dueAt: var_dueAt,
+      createdAt: var_createdAt,
+    );
+  }
+
+  @protected
+  MemoryKind sse_decode_memory_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return MemoryKind.values[inner];
+  }
+
+  @protected
+  MessageDto sse_decode_message_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_Uuid(deserializer);
+    var var_chatId = sse_decode_Uuid(deserializer);
+    var var_senderId = sse_decode_Uuid(deserializer);
+    var var_threadId = sse_decode_opt_Uuid(deserializer);
+    var var_replyToId = sse_decode_opt_Uuid(deserializer);
+    var var_kind = sse_decode_message_kind(deserializer);
+    var var_text = sse_decode_opt_String(deserializer);
+    var var_transcript = sse_decode_opt_String(deserializer);
+    var var_sentByTwin = sse_decode_bool(deserializer);
+    var var_deliveryStatus = sse_decode_delivery_status(deserializer);
+    var var_attachment = sse_decode_opt_box_autoadd_attachment_dto(
+      deserializer,
+    );
+    var var_createdAt = sse_decode_Chrono_Utc(deserializer);
+    var var_editedAt = sse_decode_opt_box_autoadd_Chrono_Utc(deserializer);
+    return MessageDto(
+      id: var_id,
+      chatId: var_chatId,
+      senderId: var_senderId,
+      threadId: var_threadId,
+      replyToId: var_replyToId,
+      kind: var_kind,
+      text: var_text,
+      transcript: var_transcript,
+      sentByTwin: var_sentByTwin,
+      deliveryStatus: var_deliveryStatus,
+      attachment: var_attachment,
+      createdAt: var_createdAt,
+      editedAt: var_editedAt,
+    );
+  }
+
+  @protected
+  MessageKind sse_decode_message_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return MessageKind.values[inner];
+  }
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  UuidValue? sse_decode_opt_Uuid(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_Uuid(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  DateTime? sse_decode_opt_box_autoadd_Chrono_Utc(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_Chrono_Utc(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  AttachmentDto? sse_decode_opt_box_autoadd_attachment_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_attachment_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_u_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  UserProfile? sse_decode_opt_box_autoadd_user_profile(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_user_profile(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  ParsedSearchQuery sse_decode_parsed_search_query(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_mode = sse_decode_search_query_mode(deserializer);
+    var var_query = sse_decode_String(deserializer);
+    return ParsedSearchQuery(mode: var_mode, query: var_query);
+  }
+
+  @protected
+  SearchQueryMode sse_decode_search_query_mode(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SearchQueryMode.values[inner];
+  }
+
+  @protected
+  SearchResultDto sse_decode_search_result_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_message = sse_decode_message_dto(deserializer);
+    var var_chatTitle = sse_decode_String(deserializer);
+    var var_score = sse_decode_f_32(deserializer);
+    var var_mode = sse_decode_search_query_mode(deserializer);
+    var var_snippet = sse_decode_opt_String(deserializer);
+    return SearchResultDto(
+      message: var_message,
+      chatTitle: var_chatTitle,
+      score: var_score,
+      mode: var_mode,
+      snippet: var_snippet,
+    );
+  }
+
+  @protected
+  ServerEvent sse_decode_server_event(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        var var_state = sse_decode_connection_state(deserializer);
+        return ServerEvent_ConnectionStateChanged(state: var_state);
+      case 1:
+        var var_message = sse_decode_box_autoadd_message_dto(deserializer);
+        return ServerEvent_MessageReceived(message: var_message);
+      case 2:
+        var var_message = sse_decode_box_autoadd_message_dto(deserializer);
+        return ServerEvent_MessageUpdated(message: var_message);
+      case 3:
+        var var_chatId = sse_decode_Uuid(deserializer);
+        var var_messageId = sse_decode_Uuid(deserializer);
+        return ServerEvent_MessageDeleted(
+          chatId: var_chatId,
+          messageId: var_messageId,
+        );
+      case 4:
+        var var_chatId = sse_decode_Uuid(deserializer);
+        var var_messageId = sse_decode_Uuid(deserializer);
+        var var_status = sse_decode_delivery_status(deserializer);
+        return ServerEvent_DeliveryStatusUpdated(
+          chatId: var_chatId,
+          messageId: var_messageId,
+          status: var_status,
+        );
+      case 5:
+        var var_chatId = sse_decode_Uuid(deserializer);
+        var var_userId = sse_decode_Uuid(deserializer);
+        var var_isTyping = sse_decode_bool(deserializer);
+        return ServerEvent_TypingIndicator(
+          chatId: var_chatId,
+          userId: var_userId,
+          isTyping: var_isTyping,
+        );
+      case 6:
+        var var_userId = sse_decode_Uuid(deserializer);
+        var var_isOnline = sse_decode_bool(deserializer);
+        var var_lastSeenAt = sse_decode_opt_box_autoadd_Chrono_Utc(
+          deserializer,
+        );
+        return ServerEvent_PresenceUpdated(
+          userId: var_userId,
+          isOnline: var_isOnline,
+          lastSeenAt: var_lastSeenAt,
+        );
+      case 7:
+        var var_thread = sse_decode_box_autoadd_thread_dto(deserializer);
+        return ServerEvent_ThreadUpdated(thread: var_thread);
+      case 8:
+        var var_memory = sse_decode_box_autoadd_memory_item_dto(deserializer);
+        return ServerEvent_MemoryExtracted(memory: var_memory);
+      case 9:
+        var var_memory = sse_decode_box_autoadd_memory_item_dto(deserializer);
+        return ServerEvent_MemoryUpdated(memory: var_memory);
+      case 10:
+        var var_alert = sse_decode_box_autoadd_fraud_alert_dto(deserializer);
+        return ServerEvent_FraudAlertRaised(alert: var_alert);
+      case 11:
+        var var_chatId = sse_decode_Uuid(deserializer);
+        var var_suggestedText = sse_decode_String(deserializer);
+        return ServerEvent_TwinDraftSuggested(
+          chatId: var_chatId,
+          suggestedText: var_suggestedText,
+        );
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
+  SharedLinkDto sse_decode_shared_link_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_messageId = sse_decode_Uuid(deserializer);
+    var var_url = sse_decode_String(deserializer);
+    var var_title = sse_decode_opt_String(deserializer);
+    var var_createdAt = sse_decode_Chrono_Utc(deserializer);
+    return SharedLinkDto(
+      messageId: var_messageId,
+      url: var_url,
+      title: var_title,
+      createdAt: var_createdAt,
+    );
+  }
+
+  @protected
+  ThreadDto sse_decode_thread_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_Uuid(deserializer);
+    var var_chatId = sse_decode_Uuid(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_summary = sse_decode_opt_String(deserializer);
+    var var_messageCount = sse_decode_u_32(deserializer);
+    var var_lastMessageAt = sse_decode_opt_box_autoadd_Chrono_Utc(deserializer);
+    return ThreadDto(
+      id: var_id,
+      chatId: var_chatId,
+      title: var_title,
+      summary: var_summary,
+      messageCount: var_messageCount,
+      lastMessageAt: var_lastMessageAt,
+    );
+  }
+
+  @protected
+  TwinMode sse_decode_twin_mode(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TwinMode.values[inner];
+  }
+
+  @protected
+  TwinSettingsDto sse_decode_twin_settings_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_enabled = sse_decode_bool(deserializer);
+    var var_mode = sse_decode_twin_mode(deserializer);
+    var var_personaPrompt = sse_decode_String(deserializer);
+    var var_activeFrom = sse_decode_opt_String(deserializer);
+    var var_activeUntil = sse_decode_opt_String(deserializer);
+    var var_autoReplyDelaySecs = sse_decode_u_32(deserializer);
+    var var_updatedAt = sse_decode_Chrono_Utc(deserializer);
+    return TwinSettingsDto(
+      enabled: var_enabled,
+      mode: var_mode,
+      personaPrompt: var_personaPrompt,
+      activeFrom: var_activeFrom,
+      activeUntil: var_activeUntil,
+      autoReplyDelaySecs: var_autoReplyDelaySecs,
+      updatedAt: var_updatedAt,
+    );
+  }
+
+  @protected
+  int sse_decode_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint32();
+  }
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getBigUint64();
   }
 
   @protected
@@ -194,21 +2182,361 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer) {
+  UserProfile sse_decode_user_profile(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getInt32();
+    var var_id = sse_decode_Uuid(deserializer);
+    var var_phone = sse_decode_String(deserializer);
+    var var_displayName = sse_decode_opt_String(deserializer);
+    var var_username = sse_decode_opt_String(deserializer);
+    var var_bio = sse_decode_opt_String(deserializer);
+    var var_avatarUrl = sse_decode_opt_String(deserializer);
+    var var_isProfileComplete = sse_decode_bool(deserializer);
+    var var_isOnline = sse_decode_bool(deserializer);
+    var var_lastSeenAt = sse_decode_opt_box_autoadd_Chrono_Utc(deserializer);
+    return UserProfile(
+      id: var_id,
+      phone: var_phone,
+      displayName: var_displayName,
+      username: var_username,
+      bio: var_bio,
+      avatarUrl: var_avatarUrl,
+      isProfileComplete: var_isProfileComplete,
+      isOnline: var_isOnline,
+      lastSeenAt: var_lastSeenAt,
+    );
   }
 
   @protected
-  bool sse_decode_bool(SseDeserializer deserializer) {
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getUint8() != 0;
+    sse_encode_String(self.message, serializer);
+  }
+
+  @protected
+  void sse_encode_Chrono_Utc(DateTime self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(
+      PlatformInt64Util.from(self.microsecondsSinceEpoch),
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_StreamSink_server_event_Sse(
+    RustStreamSink<ServerEvent> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_server_event,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
   }
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_prim_u_8_strict(utf8.encoder.convert(self), serializer);
+  }
+
+  @protected
+  void sse_encode_Uuid(UuidValue self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_prim_u_8_strict(self.toBytes(), serializer);
+  }
+
+  @protected
+  void sse_encode_attachment_dto(AttachmentDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.url, serializer);
+    sse_encode_String(self.mimeType, serializer);
+    sse_encode_opt_String(self.fileName, serializer);
+    sse_encode_u_64(self.sizeBytes, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.durationMs, serializer);
+  }
+
+  @protected
+  void sse_encode_auth_result_dto(
+    AuthResultDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.accessToken, serializer);
+    sse_encode_bool(self.isNewUser, serializer);
+    sse_encode_user_profile(self.user, serializer);
+  }
+
+  @protected
+  void sse_encode_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint8(self ? 1 : 0);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_Chrono_Utc(
+    DateTime self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Chrono_Utc(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_attachment_dto(
+    AttachmentDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_attachment_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_fraud_alert_dto(
+    FraudAlertDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_fraud_alert_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_memory_item_dto(
+    MemoryItemDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_memory_item_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_message_dto(
+    MessageDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_message_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_thread_dto(
+    ThreadDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_thread_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_user_profile(
+    UserProfile self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_user_profile(self, serializer);
+  }
+
+  @protected
+  void sse_encode_chat_info_dto(ChatInfoDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_chat_summary(self.chat, serializer);
+    sse_encode_opt_box_autoadd_user_profile(self.peerProfile, serializer);
+    sse_encode_opt_String(self.description, serializer);
+    sse_encode_u_32(self.memberCount, serializer);
+    sse_encode_list_memory_item_dto(self.memories, serializer);
+    sse_encode_list_attachment_dto(self.media, serializer);
+    sse_encode_list_attachment_dto(self.files, serializer);
+    sse_encode_list_shared_link_dto(self.links, serializer);
+    sse_encode_list_chat_summary(self.sharedGroups, serializer);
+  }
+
+  @protected
+  void sse_encode_chat_kind(ChatKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_chat_summary(ChatSummary self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Uuid(self.id, serializer);
+    sse_encode_chat_kind(self.kind, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_opt_String(self.avatarUrl, serializer);
+    sse_encode_opt_String(self.lastMessagePreview, serializer);
+    sse_encode_opt_box_autoadd_Chrono_Utc(self.lastMessageAt, serializer);
+    sse_encode_u_32(self.unreadCount, serializer);
+    sse_encode_bool(self.twinEnabled, serializer);
+    sse_encode_bool(self.isMuted, serializer);
+  }
+
+  @protected
+  void sse_encode_connection_state(
+    ConnectionState self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_contexta_error(ContextaError self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case ContextaError_Validation(field0: final field0):
+        sse_encode_i_32(0, serializer);
+        sse_encode_String(field0, serializer);
+      case ContextaError_Unauthorized(field0: final field0):
+        sse_encode_i_32(1, serializer);
+        sse_encode_String(field0, serializer);
+      case ContextaError_NotFound(field0: final field0):
+        sse_encode_i_32(2, serializer);
+        sse_encode_String(field0, serializer);
+      case ContextaError_Conflict(field0: final field0):
+        sse_encode_i_32(3, serializer);
+        sse_encode_String(field0, serializer);
+      case ContextaError_RateLimited(field0: final field0):
+        sse_encode_i_32(4, serializer);
+        sse_encode_String(field0, serializer);
+      case ContextaError_Network(field0: final field0):
+        sse_encode_i_32(5, serializer);
+        sse_encode_String(field0, serializer);
+      case ContextaError_Internal(field0: final field0):
+        sse_encode_i_32(6, serializer);
+        sse_encode_String(field0, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_delivery_status(
+    DeliveryStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_f_32(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putFloat32(self);
+  }
+
+  @protected
+  void sse_encode_fraud_alert_dto(
+    FraudAlertDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Uuid(self.id, serializer);
+    sse_encode_Uuid(self.chatId, serializer);
+    sse_encode_opt_Uuid(self.messageId, serializer);
+    sse_encode_fraud_severity(self.severity, serializer);
+    sse_encode_String(self.category, serializer);
+    sse_encode_String(self.reason, serializer);
+    sse_encode_f_32(self.confidence, serializer);
+    sse_encode_bool(self.isDismissed, serializer);
+    sse_encode_Chrono_Utc(self.createdAt, serializer);
+  }
+
+  @protected
+  void sse_encode_fraud_severity(FraudSeverity self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putPlatformInt64(self);
+  }
+
+  @protected
+  void sse_encode_list_Uuid(List<UuidValue> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_Uuid(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_attachment_dto(
+    List<AttachmentDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_attachment_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_chat_summary(
+    List<ChatSummary> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_chat_summary(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_memory_item_dto(
+    List<MemoryItemDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_memory_item_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_message_dto(
+    List<MessageDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_message_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(
+    List<int> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint8List(
+      self is Uint8List ? self : Uint8List.fromList(self),
+    );
   }
 
   @protected
@@ -219,6 +2547,302 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_list_search_result_dto(
+    List<SearchResultDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_search_result_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_shared_link_dto(
+    List<SharedLinkDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_shared_link_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_memory_item_dto(
+    MemoryItemDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Uuid(self.id, serializer);
+    sse_encode_Uuid(self.chatId, serializer);
+    sse_encode_opt_Uuid(self.sourceMessageId, serializer);
+    sse_encode_memory_kind(self.kind, serializer);
+    sse_encode_String(self.content, serializer);
+    sse_encode_bool(self.isDone, serializer);
+    sse_encode_opt_box_autoadd_Chrono_Utc(self.dueAt, serializer);
+    sse_encode_Chrono_Utc(self.createdAt, serializer);
+  }
+
+  @protected
+  void sse_encode_memory_kind(MemoryKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_message_dto(MessageDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Uuid(self.id, serializer);
+    sse_encode_Uuid(self.chatId, serializer);
+    sse_encode_Uuid(self.senderId, serializer);
+    sse_encode_opt_Uuid(self.threadId, serializer);
+    sse_encode_opt_Uuid(self.replyToId, serializer);
+    sse_encode_message_kind(self.kind, serializer);
+    sse_encode_opt_String(self.text, serializer);
+    sse_encode_opt_String(self.transcript, serializer);
+    sse_encode_bool(self.sentByTwin, serializer);
+    sse_encode_delivery_status(self.deliveryStatus, serializer);
+    sse_encode_opt_box_autoadd_attachment_dto(self.attachment, serializer);
+    sse_encode_Chrono_Utc(self.createdAt, serializer);
+    sse_encode_opt_box_autoadd_Chrono_Utc(self.editedAt, serializer);
+  }
+
+  @protected
+  void sse_encode_message_kind(MessageKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_Uuid(UuidValue? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_Uuid(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_Chrono_Utc(
+    DateTime? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_Chrono_Utc(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_attachment_dto(
+    AttachmentDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_attachment_dto(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_u_32(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_user_profile(
+    UserProfile? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_user_profile(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_parsed_search_query(
+    ParsedSearchQuery self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_search_query_mode(self.mode, serializer);
+    sse_encode_String(self.query, serializer);
+  }
+
+  @protected
+  void sse_encode_search_query_mode(
+    SearchQueryMode self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_search_result_dto(
+    SearchResultDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_message_dto(self.message, serializer);
+    sse_encode_String(self.chatTitle, serializer);
+    sse_encode_f_32(self.score, serializer);
+    sse_encode_search_query_mode(self.mode, serializer);
+    sse_encode_opt_String(self.snippet, serializer);
+  }
+
+  @protected
+  void sse_encode_server_event(ServerEvent self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case ServerEvent_ConnectionStateChanged(state: final state):
+        sse_encode_i_32(0, serializer);
+        sse_encode_connection_state(state, serializer);
+      case ServerEvent_MessageReceived(message: final message):
+        sse_encode_i_32(1, serializer);
+        sse_encode_box_autoadd_message_dto(message, serializer);
+      case ServerEvent_MessageUpdated(message: final message):
+        sse_encode_i_32(2, serializer);
+        sse_encode_box_autoadd_message_dto(message, serializer);
+      case ServerEvent_MessageDeleted(
+        chatId: final chatId,
+        messageId: final messageId,
+      ):
+        sse_encode_i_32(3, serializer);
+        sse_encode_Uuid(chatId, serializer);
+        sse_encode_Uuid(messageId, serializer);
+      case ServerEvent_DeliveryStatusUpdated(
+        chatId: final chatId,
+        messageId: final messageId,
+        status: final status,
+      ):
+        sse_encode_i_32(4, serializer);
+        sse_encode_Uuid(chatId, serializer);
+        sse_encode_Uuid(messageId, serializer);
+        sse_encode_delivery_status(status, serializer);
+      case ServerEvent_TypingIndicator(
+        chatId: final chatId,
+        userId: final userId,
+        isTyping: final isTyping,
+      ):
+        sse_encode_i_32(5, serializer);
+        sse_encode_Uuid(chatId, serializer);
+        sse_encode_Uuid(userId, serializer);
+        sse_encode_bool(isTyping, serializer);
+      case ServerEvent_PresenceUpdated(
+        userId: final userId,
+        isOnline: final isOnline,
+        lastSeenAt: final lastSeenAt,
+      ):
+        sse_encode_i_32(6, serializer);
+        sse_encode_Uuid(userId, serializer);
+        sse_encode_bool(isOnline, serializer);
+        sse_encode_opt_box_autoadd_Chrono_Utc(lastSeenAt, serializer);
+      case ServerEvent_ThreadUpdated(thread: final thread):
+        sse_encode_i_32(7, serializer);
+        sse_encode_box_autoadd_thread_dto(thread, serializer);
+      case ServerEvent_MemoryExtracted(memory: final memory):
+        sse_encode_i_32(8, serializer);
+        sse_encode_box_autoadd_memory_item_dto(memory, serializer);
+      case ServerEvent_MemoryUpdated(memory: final memory):
+        sse_encode_i_32(9, serializer);
+        sse_encode_box_autoadd_memory_item_dto(memory, serializer);
+      case ServerEvent_FraudAlertRaised(alert: final alert):
+        sse_encode_i_32(10, serializer);
+        sse_encode_box_autoadd_fraud_alert_dto(alert, serializer);
+      case ServerEvent_TwinDraftSuggested(
+        chatId: final chatId,
+        suggestedText: final suggestedText,
+      ):
+        sse_encode_i_32(11, serializer);
+        sse_encode_Uuid(chatId, serializer);
+        sse_encode_String(suggestedText, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_shared_link_dto(
+    SharedLinkDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Uuid(self.messageId, serializer);
+    sse_encode_String(self.url, serializer);
+    sse_encode_opt_String(self.title, serializer);
+    sse_encode_Chrono_Utc(self.createdAt, serializer);
+  }
+
+  @protected
+  void sse_encode_thread_dto(ThreadDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Uuid(self.id, serializer);
+    sse_encode_Uuid(self.chatId, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_opt_String(self.summary, serializer);
+    sse_encode_u_32(self.messageCount, serializer);
+    sse_encode_opt_box_autoadd_Chrono_Utc(self.lastMessageAt, serializer);
+  }
+
+  @protected
+  void sse_encode_twin_mode(TwinMode self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_twin_settings_dto(
+    TwinSettingsDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.enabled, serializer);
+    sse_encode_twin_mode(self.mode, serializer);
+    sse_encode_String(self.personaPrompt, serializer);
+    sse_encode_opt_String(self.activeFrom, serializer);
+    sse_encode_opt_String(self.activeUntil, serializer);
+    sse_encode_u_32(self.autoReplyDelaySecs, serializer);
+    sse_encode_Chrono_Utc(self.updatedAt, serializer);
+  }
+
+  @protected
+  void sse_encode_u_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint32(self);
+  }
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putBigUint64(self);
   }
 
   @protected
@@ -233,14 +2857,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer) {
+  void sse_encode_user_profile(UserProfile self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putInt32(self);
-  }
-
-  @protected
-  void sse_encode_bool(bool self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putUint8(self ? 1 : 0);
+    sse_encode_Uuid(self.id, serializer);
+    sse_encode_String(self.phone, serializer);
+    sse_encode_opt_String(self.displayName, serializer);
+    sse_encode_opt_String(self.username, serializer);
+    sse_encode_opt_String(self.bio, serializer);
+    sse_encode_opt_String(self.avatarUrl, serializer);
+    sse_encode_bool(self.isProfileComplete, serializer);
+    sse_encode_bool(self.isOnline, serializer);
+    sse_encode_opt_box_autoadd_Chrono_Utc(self.lastSeenAt, serializer);
   }
 }

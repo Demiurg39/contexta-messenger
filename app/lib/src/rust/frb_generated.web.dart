@@ -6,7 +6,14 @@
 // Static analysis wrongly picks the IO variant, thus ignore this
 // ignore_for_file: argument_type_not_assignable
 
+import 'api.dart';
+import 'api/auth.dart';
+import 'api/chats.dart';
+import 'api/events.dart';
+import 'api/messages.dart';
+import 'api/search.dart';
 import 'api/simple.dart';
+import 'api/twin.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -14,6 +21,10 @@ import 'dart:convert';
 import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_web.dart';
+import 'package:uuid/uuid.dart';
+
+import 'third_party/contexta_common/events.dart';
+import 'third_party/contexta_common/models.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustLibApiImplPlatform({
@@ -24,10 +35,174 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   });
 
   @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
+  DateTime dco_decode_Chrono_Utc(dynamic raw);
+
+  @protected
+  RustStreamSink<ServerEvent> dco_decode_StreamSink_server_event_Sse(
+    dynamic raw,
+  );
+
+  @protected
   String dco_decode_String(dynamic raw);
 
   @protected
+  UuidValue dco_decode_Uuid(dynamic raw);
+
+  @protected
+  AttachmentDto dco_decode_attachment_dto(dynamic raw);
+
+  @protected
+  AuthResultDto dco_decode_auth_result_dto(dynamic raw);
+
+  @protected
+  bool dco_decode_bool(dynamic raw);
+
+  @protected
+  DateTime dco_decode_box_autoadd_Chrono_Utc(dynamic raw);
+
+  @protected
+  AttachmentDto dco_decode_box_autoadd_attachment_dto(dynamic raw);
+
+  @protected
+  FraudAlertDto dco_decode_box_autoadd_fraud_alert_dto(dynamic raw);
+
+  @protected
+  MemoryItemDto dco_decode_box_autoadd_memory_item_dto(dynamic raw);
+
+  @protected
+  MessageDto dco_decode_box_autoadd_message_dto(dynamic raw);
+
+  @protected
+  ThreadDto dco_decode_box_autoadd_thread_dto(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  UserProfile dco_decode_box_autoadd_user_profile(dynamic raw);
+
+  @protected
+  ChatInfoDto dco_decode_chat_info_dto(dynamic raw);
+
+  @protected
+  ChatKind dco_decode_chat_kind(dynamic raw);
+
+  @protected
+  ChatSummary dco_decode_chat_summary(dynamic raw);
+
+  @protected
+  ConnectionState dco_decode_connection_state(dynamic raw);
+
+  @protected
+  ContextaError dco_decode_contexta_error(dynamic raw);
+
+  @protected
+  DeliveryStatus dco_decode_delivery_status(dynamic raw);
+
+  @protected
+  double dco_decode_f_32(dynamic raw);
+
+  @protected
+  FraudAlertDto dco_decode_fraud_alert_dto(dynamic raw);
+
+  @protected
+  FraudSeverity dco_decode_fraud_severity(dynamic raw);
+
+  @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  List<UuidValue> dco_decode_list_Uuid(dynamic raw);
+
+  @protected
+  List<AttachmentDto> dco_decode_list_attachment_dto(dynamic raw);
+
+  @protected
+  List<ChatSummary> dco_decode_list_chat_summary(dynamic raw);
+
+  @protected
+  List<MemoryItemDto> dco_decode_list_memory_item_dto(dynamic raw);
+
+  @protected
+  List<MessageDto> dco_decode_list_message_dto(dynamic raw);
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<SearchResultDto> dco_decode_list_search_result_dto(dynamic raw);
+
+  @protected
+  List<SharedLinkDto> dco_decode_list_shared_link_dto(dynamic raw);
+
+  @protected
+  MemoryItemDto dco_decode_memory_item_dto(dynamic raw);
+
+  @protected
+  MemoryKind dco_decode_memory_kind(dynamic raw);
+
+  @protected
+  MessageDto dco_decode_message_dto(dynamic raw);
+
+  @protected
+  MessageKind dco_decode_message_kind(dynamic raw);
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  UuidValue? dco_decode_opt_Uuid(dynamic raw);
+
+  @protected
+  DateTime? dco_decode_opt_box_autoadd_Chrono_Utc(dynamic raw);
+
+  @protected
+  AttachmentDto? dco_decode_opt_box_autoadd_attachment_dto(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  UserProfile? dco_decode_opt_box_autoadd_user_profile(dynamic raw);
+
+  @protected
+  ParsedSearchQuery dco_decode_parsed_search_query(dynamic raw);
+
+  @protected
+  SearchQueryMode dco_decode_search_query_mode(dynamic raw);
+
+  @protected
+  SearchResultDto dco_decode_search_result_dto(dynamic raw);
+
+  @protected
+  ServerEvent dco_decode_server_event(dynamic raw);
+
+  @protected
+  SharedLinkDto dco_decode_shared_link_dto(dynamic raw);
+
+  @protected
+  ThreadDto dco_decode_thread_dto(dynamic raw);
+
+  @protected
+  TwinMode dco_decode_twin_mode(dynamic raw);
+
+  @protected
+  TwinSettingsDto dco_decode_twin_settings_dto(dynamic raw);
+
+  @protected
+  int dco_decode_u_32(dynamic raw);
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw);
 
   @protected
   int dco_decode_u_8(dynamic raw);
@@ -36,10 +211,197 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  UserProfile dco_decode_user_profile(dynamic raw);
+
+  @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
+  DateTime sse_decode_Chrono_Utc(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<ServerEvent> sse_decode_StreamSink_server_event_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  UuidValue sse_decode_Uuid(SseDeserializer deserializer);
+
+  @protected
+  AttachmentDto sse_decode_attachment_dto(SseDeserializer deserializer);
+
+  @protected
+  AuthResultDto sse_decode_auth_result_dto(SseDeserializer deserializer);
+
+  @protected
+  bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  DateTime sse_decode_box_autoadd_Chrono_Utc(SseDeserializer deserializer);
+
+  @protected
+  AttachmentDto sse_decode_box_autoadd_attachment_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FraudAlertDto sse_decode_box_autoadd_fraud_alert_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MemoryItemDto sse_decode_box_autoadd_memory_item_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MessageDto sse_decode_box_autoadd_message_dto(SseDeserializer deserializer);
+
+  @protected
+  ThreadDto sse_decode_box_autoadd_thread_dto(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  UserProfile sse_decode_box_autoadd_user_profile(SseDeserializer deserializer);
+
+  @protected
+  ChatInfoDto sse_decode_chat_info_dto(SseDeserializer deserializer);
+
+  @protected
+  ChatKind sse_decode_chat_kind(SseDeserializer deserializer);
+
+  @protected
+  ChatSummary sse_decode_chat_summary(SseDeserializer deserializer);
+
+  @protected
+  ConnectionState sse_decode_connection_state(SseDeserializer deserializer);
+
+  @protected
+  ContextaError sse_decode_contexta_error(SseDeserializer deserializer);
+
+  @protected
+  DeliveryStatus sse_decode_delivery_status(SseDeserializer deserializer);
+
+  @protected
+  double sse_decode_f_32(SseDeserializer deserializer);
+
+  @protected
+  FraudAlertDto sse_decode_fraud_alert_dto(SseDeserializer deserializer);
+
+  @protected
+  FraudSeverity sse_decode_fraud_severity(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  List<UuidValue> sse_decode_list_Uuid(SseDeserializer deserializer);
+
+  @protected
+  List<AttachmentDto> sse_decode_list_attachment_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ChatSummary> sse_decode_list_chat_summary(SseDeserializer deserializer);
+
+  @protected
+  List<MemoryItemDto> sse_decode_list_memory_item_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MessageDto> sse_decode_list_message_dto(SseDeserializer deserializer);
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<SearchResultDto> sse_decode_list_search_result_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SharedLinkDto> sse_decode_list_shared_link_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MemoryItemDto sse_decode_memory_item_dto(SseDeserializer deserializer);
+
+  @protected
+  MemoryKind sse_decode_memory_kind(SseDeserializer deserializer);
+
+  @protected
+  MessageDto sse_decode_message_dto(SseDeserializer deserializer);
+
+  @protected
+  MessageKind sse_decode_message_kind(SseDeserializer deserializer);
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  UuidValue? sse_decode_opt_Uuid(SseDeserializer deserializer);
+
+  @protected
+  DateTime? sse_decode_opt_box_autoadd_Chrono_Utc(SseDeserializer deserializer);
+
+  @protected
+  AttachmentDto? sse_decode_opt_box_autoadd_attachment_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  UserProfile? sse_decode_opt_box_autoadd_user_profile(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ParsedSearchQuery sse_decode_parsed_search_query(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchQueryMode sse_decode_search_query_mode(SseDeserializer deserializer);
+
+  @protected
+  SearchResultDto sse_decode_search_result_dto(SseDeserializer deserializer);
+
+  @protected
+  ServerEvent sse_decode_server_event(SseDeserializer deserializer);
+
+  @protected
+  SharedLinkDto sse_decode_shared_link_dto(SseDeserializer deserializer);
+
+  @protected
+  ThreadDto sse_decode_thread_dto(SseDeserializer deserializer);
+
+  @protected
+  TwinMode sse_decode_twin_mode(SseDeserializer deserializer);
+
+  @protected
+  TwinSettingsDto sse_decode_twin_settings_dto(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_32(SseDeserializer deserializer);
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
@@ -48,13 +410,151 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
+  UserProfile sse_decode_user_profile(SseDeserializer deserializer);
 
   @protected
-  bool sse_decode_bool(SseDeserializer deserializer);
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_Chrono_Utc(DateTime self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_StreamSink_server_event_Sse(
+    RustStreamSink<ServerEvent> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_Uuid(UuidValue self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_attachment_dto(AttachmentDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_auth_result_dto(AuthResultDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_Chrono_Utc(
+    DateTime self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_attachment_dto(
+    AttachmentDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_fraud_alert_dto(
+    FraudAlertDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_memory_item_dto(
+    MemoryItemDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_message_dto(
+    MessageDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_thread_dto(
+    ThreadDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_user_profile(
+    UserProfile self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_chat_info_dto(ChatInfoDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_chat_kind(ChatKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_chat_summary(ChatSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_connection_state(
+    ConnectionState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_contexta_error(ContextaError self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_delivery_status(
+    DeliveryStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_f_32(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_fraud_alert_dto(FraudAlertDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_fraud_severity(FraudSeverity self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_Uuid(List<UuidValue> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_attachment_dto(
+    List<AttachmentDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_chat_summary(
+    List<ChatSummary> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_memory_item_dto(
+    List<MemoryItemDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_message_dto(
+    List<MessageDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
@@ -63,16 +563,106 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_search_result_dto(
+    List<SearchResultDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_shared_link_dto(
+    List<SharedLinkDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_memory_item_dto(MemoryItemDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_memory_kind(MemoryKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_message_dto(MessageDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_message_kind(MessageKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_Uuid(UuidValue? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_Chrono_Utc(
+    DateTime? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_attachment_dto(
+    AttachmentDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_user_profile(
+    UserProfile? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_parsed_search_query(
+    ParsedSearchQuery self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_query_mode(
+    SearchQueryMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_result_dto(
+    SearchResultDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_server_event(ServerEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_shared_link_dto(SharedLinkDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_thread_dto(ThreadDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_twin_mode(TwinMode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_twin_settings_dto(
+    TwinSettingsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bool(bool self, SseSerializer serializer);
+  void sse_encode_user_profile(UserProfile self, SseSerializer serializer);
 }
 
 // Section: wire_class
