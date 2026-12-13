@@ -196,6 +196,8 @@
             pkgs.sqlx-cli
             pkgs.flutter
             pkgs.flutter_rust_bridge_codegen
+            pkgs.jq
+            pkgs.curl
           ];
         };
       }
