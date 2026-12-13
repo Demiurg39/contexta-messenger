@@ -12,8 +12,8 @@ use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use contexta_common::{
-    ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MessageDto, MessageKind, SearchQueryMode,
-    SearchResponseDto, TwinMode, TwinSettingsDto, UserProfile,
+    ChatInfoDto, ChatKind, ChatSummary, ConnectionState, MemoryItemDto, MessageDto, MessageKind,
+    SearchQueryMode, SearchResponseDto, ServerEvent, TwinMode, TwinSettingsDto, UserProfile,
 };
 use contexta_server::auth::VerifyOtpResponse;
 use contexta_server::build_router;
@@ -25,12 +25,16 @@ use contexta_server::state::AppState;
 use contexta_server::storage::LocalDiskStorage;
 use contexta_server::twin::DeviceTokenResponse;
 use contexta_server::ws::WsHub;
+use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
 use rand::Rng;
 use serde_json::{json, Value};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use tempfile::TempDir;
+use tokio::net::TcpListener;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -815,4 +819,125 @@ async fn messages_attachments_search_and_memories_flow() {
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn websocket_e2e_rest_message_broadcasts_to_peer() {
+    let h = TestHarness::new().await;
+    let (tok_a, _user_a) = h.register_user("Alice", &random_username("alice_ws")).await;
+    let (tok_b, user_b) = h.register_user("Bob", &random_username("bob_ws")).await;
+
+    // Create direct chat between User A and User B
+    let (status, body) = h
+        .send_json(
+            Method::POST,
+            "/api/v1/chats",
+            Some(&tok_a),
+            Some(json!({ "kind": "direct", "member_ids": [user_b.id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let chat: ChatSummary = serde_json::from_value(body).expect("direct chat");
+
+    // Spin up Axum router on an ephemeral local port
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind port 0");
+    let addr = listener.local_addr().expect("local addr");
+    let server_app = h.app.clone();
+    let server_handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, server_app).await;
+    });
+
+    // User A connects via `?token=...` query parameter
+    let ws_url_a = format!("ws://{addr}/ws?token={tok_a}");
+    let (mut ws_a, _) = tokio_tungstenite::connect_async(&ws_url_a)
+        .await
+        .expect("connect ws A");
+
+    // User B connects via `Authorization: Bearer <token>` header
+    let mut req_b = format!("ws://{addr}/ws")
+        .into_client_request()
+        .expect("build ws B request");
+    req_b.headers_mut().insert(
+        AUTHORIZATION,
+        format!("Bearer {tok_b}").parse().expect("header value"),
+    );
+    let (mut ws_b, _) = tokio_tungstenite::connect_async(req_b)
+        .await
+        .expect("connect ws B");
+
+    // Both receive initial ConnectionStateChanged::Connected
+    let init_a = tokio::time::timeout(std::time::Duration::from_secs(5), ws_a.next())
+        .await
+        .expect("timeout ws A init")
+        .expect("frame A")
+        .expect("ok frame A");
+    let ev_a: ServerEvent =
+        serde_json::from_str(init_a.to_text().expect("text frame A")).expect("parse init event A");
+    assert_eq!(
+        ev_a,
+        ServerEvent::ConnectionStateChanged {
+            state: ConnectionState::Connected,
+        }
+    );
+
+    let init_b = tokio::time::timeout(std::time::Duration::from_secs(5), ws_b.next())
+        .await
+        .expect("timeout ws B init")
+        .expect("frame B")
+        .expect("ok frame B");
+    let ev_b: ServerEvent =
+        serde_json::from_str(init_b.to_text().expect("text frame B")).expect("parse init event B");
+    assert_eq!(
+        ev_b,
+        ServerEvent::ConnectionStateChanged {
+            state: ConnectionState::Connected,
+        }
+    );
+
+    // Heartbeat ping/pong check
+    ws_b.send(WsMessage::Ping(b"hb".to_vec().into()))
+        .await
+        .expect("send ping");
+    let pong = tokio::time::timeout(std::time::Duration::from_secs(5), ws_b.next())
+        .await
+        .expect("timeout pong")
+        .expect("pong frame")
+        .expect("ok pong");
+    assert!(matches!(pong, WsMessage::Pong(_)));
+
+    // User A sends a message via REST
+    let (status, body) = h
+        .send_json(
+            Method::POST,
+            &format!("/api/v1/chats/{}/messages", chat.id),
+            Some(&tok_a),
+            Some(json!({ "text": "Hello Bob over WebSocket!" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let sent_msg: MessageDto = serde_json::from_value(body).expect("sent msg");
+
+    // User B receives ServerEvent::MessageReceived over WebSocket
+    let msg_frame = tokio::time::timeout(std::time::Duration::from_secs(5), ws_b.next())
+        .await
+        .expect("timeout ws B message")
+        .expect("frame")
+        .expect("ok frame");
+    let received_event: ServerEvent =
+        serde_json::from_str(msg_frame.to_text().expect("json text frame"))
+            .expect("parse ServerEvent");
+
+    match received_event {
+        ServerEvent::MessageReceived { message } => {
+            assert_eq!(message.id, sent_msg.id);
+            assert_eq!(message.chat_id, chat.id);
+            assert_eq!(message.text.as_deref(), Some("Hello Bob over WebSocket!"));
+        }
+        other => panic!("expected MessageReceived, got {other:?}"),
+    }
+
+    let _ = ws_a.close(None).await;
+    let _ = ws_b.close(None).await;
+    server_handle.abort();
 }
