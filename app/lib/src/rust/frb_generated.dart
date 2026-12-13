@@ -1018,8 +1018,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ChatSummary dco_decode_chat_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return ChatSummary(
       id: dco_decode_Uuid(arr[0]),
       kind: dco_decode_chat_kind(arr[1]),
@@ -1030,6 +1030,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       unreadCount: dco_decode_u_32(arr[6]),
       twinEnabled: dco_decode_bool(arr[7]),
       isMuted: dco_decode_bool(arr[8]),
+      isArchived: dco_decode_bool(arr[9]),
     );
   }
 
@@ -1441,18 +1442,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   UserProfile dco_decode_user_profile(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return UserProfile(
       id: dco_decode_Uuid(arr[0]),
       phone: dco_decode_String(arr[1]),
-      displayName: dco_decode_opt_String(arr[2]),
-      username: dco_decode_opt_String(arr[3]),
-      bio: dco_decode_opt_String(arr[4]),
-      avatarUrl: dco_decode_opt_String(arr[5]),
-      isProfileComplete: dco_decode_bool(arr[6]),
-      isOnline: dco_decode_bool(arr[7]),
-      lastSeenAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[8]),
+      firstName: dco_decode_opt_String(arr[2]),
+      lastName: dco_decode_opt_String(arr[3]),
+      displayName: dco_decode_opt_String(arr[4]),
+      username: dco_decode_opt_String(arr[5]),
+      bio: dco_decode_opt_String(arr[6]),
+      birthday: dco_decode_opt_String(arr[7]),
+      avatarUrl: dco_decode_opt_String(arr[8]),
+      isProfileComplete: dco_decode_bool(arr[9]),
+      isOnline: dco_decode_bool(arr[10]),
+      lastSeenAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[11]),
     );
   }
 
@@ -1628,6 +1632,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_unreadCount = sse_decode_u_32(deserializer);
     var var_twinEnabled = sse_decode_bool(deserializer);
     var var_isMuted = sse_decode_bool(deserializer);
+    var var_isArchived = sse_decode_bool(deserializer);
     return ChatSummary(
       id: var_id,
       kind: var_kind,
@@ -1638,6 +1643,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       unreadCount: var_unreadCount,
       twinEnabled: var_twinEnabled,
       isMuted: var_isMuted,
+      isArchived: var_isArchived,
     );
   }
 
@@ -2186,9 +2192,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_Uuid(deserializer);
     var var_phone = sse_decode_String(deserializer);
+    var var_firstName = sse_decode_opt_String(deserializer);
+    var var_lastName = sse_decode_opt_String(deserializer);
     var var_displayName = sse_decode_opt_String(deserializer);
     var var_username = sse_decode_opt_String(deserializer);
     var var_bio = sse_decode_opt_String(deserializer);
+    var var_birthday = sse_decode_opt_String(deserializer);
     var var_avatarUrl = sse_decode_opt_String(deserializer);
     var var_isProfileComplete = sse_decode_bool(deserializer);
     var var_isOnline = sse_decode_bool(deserializer);
@@ -2196,9 +2205,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return UserProfile(
       id: var_id,
       phone: var_phone,
+      firstName: var_firstName,
+      lastName: var_lastName,
       displayName: var_displayName,
       username: var_username,
       bio: var_bio,
+      birthday: var_birthday,
       avatarUrl: var_avatarUrl,
       isProfileComplete: var_isProfileComplete,
       isOnline: var_isOnline,
@@ -2381,6 +2393,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.unreadCount, serializer);
     sse_encode_bool(self.twinEnabled, serializer);
     sse_encode_bool(self.isMuted, serializer);
+    sse_encode_bool(self.isArchived, serializer);
   }
 
   @protected
@@ -2861,9 +2874,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_Uuid(self.id, serializer);
     sse_encode_String(self.phone, serializer);
+    sse_encode_opt_String(self.firstName, serializer);
+    sse_encode_opt_String(self.lastName, serializer);
     sse_encode_opt_String(self.displayName, serializer);
     sse_encode_opt_String(self.username, serializer);
     sse_encode_opt_String(self.bio, serializer);
+    sse_encode_opt_String(self.birthday, serializer);
     sse_encode_opt_String(self.avatarUrl, serializer);
     sse_encode_bool(self.isProfileComplete, serializer);
     sse_encode_bool(self.isOnline, serializer);

@@ -9,9 +9,12 @@ use uuid::Uuid;
 pub struct UserProfile {
     pub id: Uuid,
     pub phone: String,
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
     pub display_name: Option<String>,
     pub username: Option<String>,
     pub bio: Option<String>,
+    pub birthday: Option<String>,
     pub avatar_url: Option<String>,
     pub is_profile_complete: bool,
     pub is_online: bool,
@@ -46,6 +49,7 @@ pub struct ChatSummary {
     pub unread_count: u32,
     pub twin_enabled: bool,
     pub is_muted: bool,
+    pub is_archived: bool,
 }
 
 /// Semantic topic thread grouped within a chat.
@@ -198,6 +202,14 @@ pub struct SearchResultDto {
     pub snippet: Option<String>,
 }
 
+/// Top-level search response wrapping the resolved mode, optional AI summary, and matched hits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SearchResponseDto {
+    pub mode: SearchQueryMode,
+    pub ai_answer: Option<String>,
+    pub results: Vec<SearchResultDto>,
+}
+
 /// Operating mode of a user's digital twin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -280,9 +292,12 @@ mod tests {
         UserProfile {
             id: Uuid::new_v4(),
             phone: "+15550101234".to_owned(),
-            display_name: Some("Alice".to_owned()),
+            first_name: Some("Alice".to_owned()),
+            last_name: Some("Mercer".to_owned()),
+            display_name: Some("Alice Mercer".to_owned()),
             username: Some("alice".to_owned()),
             bio: Some("Building Contexta".to_owned()),
+            birthday: Some("1995-04-12".to_owned()),
             avatar_url: Some("https://cdn.contexta.app/avatars/alice.png".to_owned()),
             is_profile_complete: true,
             is_online: true,
@@ -301,6 +316,7 @@ mod tests {
             unread_count: 3,
             twin_enabled: true,
             is_muted: false,
+            is_archived: false,
         }
     }
 
@@ -438,6 +454,13 @@ mod tests {
             snippet: Some("finalize the pgvector schema".to_owned()),
         };
         assert_json_roundtrip(&search_result);
+
+        let search_response = SearchResponseDto {
+            mode: SearchQueryMode::Semantic,
+            ai_answer: None,
+            results: vec![search_result],
+        };
+        assert_json_roundtrip(&search_response);
 
         let parsed = SearchQueryMode::parse("\"exact phrase\"");
         assert_json_roundtrip(&parsed);

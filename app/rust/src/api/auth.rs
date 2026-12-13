@@ -41,6 +41,16 @@ pub async fn verify_otp(phone: String, code: String) -> Result<AuthResultDto, Co
         user: UserProfile {
             id: Uuid::new_v4(),
             phone: normalized_phone,
+            first_name: if is_new_user {
+                None
+            } else {
+                Some("Contexta".to_owned())
+            },
+            last_name: if is_new_user {
+                None
+            } else {
+                Some("User".to_owned())
+            },
             display_name: if is_new_user {
                 None
             } else {
@@ -52,6 +62,7 @@ pub async fn verify_otp(phone: String, code: String) -> Result<AuthResultDto, Co
                 Some("contexta_user".to_owned())
             },
             bio: None,
+            birthday: None,
             avatar_url: None,
             is_profile_complete: !is_new_user,
             is_online: true,
@@ -77,11 +88,14 @@ pub async fn complete_profile(
     Ok(UserProfile {
         id: Uuid::new_v4(),
         phone: "+15550101234".to_owned(),
+        first_name: Some(trimmed_name.to_owned()),
+        last_name: None,
         display_name: Some(trimmed_name.to_owned()),
         username: username
             .map(|u| u.trim().to_owned())
             .filter(|u| !u.is_empty()),
         bio: bio.map(|b| b.trim().to_owned()).filter(|b| !b.is_empty()),
+        birthday: None,
         avatar_url,
         is_profile_complete: true,
         is_online: true,
@@ -107,11 +121,14 @@ pub async fn update_profile(
     Ok(UserProfile {
         id: Uuid::new_v4(),
         phone: "+15550101234".to_owned(),
+        first_name: display_name.as_ref().map(|n| n.trim().to_owned()),
+        last_name: None,
         display_name: display_name.map(|n| n.trim().to_owned()),
         username: username
             .map(|u| u.trim().to_owned())
             .filter(|u| !u.is_empty()),
         bio: bio.map(|b| b.trim().to_owned()).filter(|b| !b.is_empty()),
+        birthday: None,
         avatar_url,
         is_profile_complete: true,
         is_online: true,

@@ -8,7 +8,8 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `SearchResponseDto`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Metadata describing a media, voice, or file attachment.
 class AttachmentDto {
@@ -137,6 +138,7 @@ class ChatSummary {
   final int unreadCount;
   final bool twinEnabled;
   final bool isMuted;
+  final bool isArchived;
 
   const ChatSummary({
     required this.id,
@@ -148,6 +150,7 @@ class ChatSummary {
     required this.unreadCount,
     required this.twinEnabled,
     required this.isMuted,
+    required this.isArchived,
   });
 
   @override
@@ -160,7 +163,8 @@ class ChatSummary {
       lastMessageAt.hashCode ^
       unreadCount.hashCode ^
       twinEnabled.hashCode ^
-      isMuted.hashCode;
+      isMuted.hashCode ^
+      isArchived.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -175,7 +179,8 @@ class ChatSummary {
           lastMessageAt == other.lastMessageAt &&
           unreadCount == other.unreadCount &&
           twinEnabled == other.twinEnabled &&
-          isMuted == other.isMuted;
+          isMuted == other.isMuted &&
+          isArchived == other.isArchived;
 }
 
 /// Message delivery lifecycle state.
@@ -551,9 +556,12 @@ class TwinSettingsDto {
 class UserProfile {
   final UuidValue id;
   final String phone;
+  final String? firstName;
+  final String? lastName;
   final String? displayName;
   final String? username;
   final String? bio;
+  final String? birthday;
   final String? avatarUrl;
   final bool isProfileComplete;
   final bool isOnline;
@@ -562,9 +570,12 @@ class UserProfile {
   const UserProfile({
     required this.id,
     required this.phone,
+    this.firstName,
+    this.lastName,
     this.displayName,
     this.username,
     this.bio,
+    this.birthday,
     this.avatarUrl,
     required this.isProfileComplete,
     required this.isOnline,
@@ -575,9 +586,12 @@ class UserProfile {
   int get hashCode =>
       id.hashCode ^
       phone.hashCode ^
+      firstName.hashCode ^
+      lastName.hashCode ^
       displayName.hashCode ^
       username.hashCode ^
       bio.hashCode ^
+      birthday.hashCode ^
       avatarUrl.hashCode ^
       isProfileComplete.hashCode ^
       isOnline.hashCode ^
@@ -590,9 +604,12 @@ class UserProfile {
           runtimeType == other.runtimeType &&
           id == other.id &&
           phone == other.phone &&
+          firstName == other.firstName &&
+          lastName == other.lastName &&
           displayName == other.displayName &&
           username == other.username &&
           bio == other.bio &&
+          birthday == other.birthday &&
           avatarUrl == other.avatarUrl &&
           isProfileComplete == other.isProfileComplete &&
           isOnline == other.isOnline &&

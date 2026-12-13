@@ -19,6 +19,7 @@ pub async fn get_chats() -> Result<Vec<ChatSummary>, ContextaError> {
             unread_count: 1,
             twin_enabled: true,
             is_muted: false,
+            is_archived: false,
         },
         ChatSummary {
             id: Uuid::new_v4(),
@@ -30,6 +31,7 @@ pub async fn get_chats() -> Result<Vec<ChatSummary>, ContextaError> {
             unread_count: 0,
             twin_enabled: false,
             is_muted: false,
+            is_archived: false,
         },
     ])
 }
@@ -47,6 +49,7 @@ pub async fn get_chat_info(chat_id: Uuid) -> Result<ChatInfoDto, ContextaError> 
         unread_count: 0,
         twin_enabled: true,
         is_muted: false,
+        is_archived: false,
     };
 
     Ok(ChatInfoDto {
@@ -54,9 +57,12 @@ pub async fn get_chat_info(chat_id: Uuid) -> Result<ChatInfoDto, ContextaError> 
         peer_profile: Some(UserProfile {
             id: Uuid::new_v4(),
             phone: "+15550109999".to_owned(),
+            first_name: Some("Alice".to_owned()),
+            last_name: Some("Mercer".to_owned()),
             display_name: Some("Alice Mercer".to_owned()),
             username: Some("alice".to_owned()),
             bio: Some("Product & AI Systems".to_owned()),
+            birthday: None,
             avatar_url: None,
             is_profile_complete: true,
             is_online: true,
@@ -104,6 +110,7 @@ pub async fn get_chat_info(chat_id: Uuid) -> Result<ChatInfoDto, ContextaError> 
             unread_count: 0,
             twin_enabled: false,
             is_muted: false,
+            is_archived: false,
         }],
     })
 }

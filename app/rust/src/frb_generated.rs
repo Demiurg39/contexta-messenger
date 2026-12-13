@@ -868,6 +868,7 @@ const _: fn() = || {
         let _: u32 = ChatSummary.unread_count;
         let _: bool = ChatSummary.twin_enabled;
         let _: bool = ChatSummary.is_muted;
+        let _: bool = ChatSummary.is_archived;
     }
     match None::<crate::api::ContextaError>.unwrap() {
         crate::api::ContextaError::Validation(field0) => {
@@ -1038,9 +1039,12 @@ const _: fn() = || {
         let UserProfile = None::<contexta_common::models::UserProfile>.unwrap();
         let _: uuid::Uuid = UserProfile.id;
         let _: String = UserProfile.phone;
+        let _: Option<String> = UserProfile.first_name;
+        let _: Option<String> = UserProfile.last_name;
         let _: Option<String> = UserProfile.display_name;
         let _: Option<String> = UserProfile.username;
         let _: Option<String> = UserProfile.bio;
+        let _: Option<String> = UserProfile.birthday;
         let _: Option<String> = UserProfile.avatar_url;
         let _: bool = UserProfile.is_profile_complete;
         let _: bool = UserProfile.is_online;
@@ -1190,6 +1194,7 @@ impl SseDecode for contexta_common::models::ChatSummary {
         let mut var_unreadCount = <u32>::sse_decode(deserializer);
         let mut var_twinEnabled = <bool>::sse_decode(deserializer);
         let mut var_isMuted = <bool>::sse_decode(deserializer);
+        let mut var_isArchived = <bool>::sse_decode(deserializer);
         return contexta_common::models::ChatSummary {
             id: var_id,
             kind: var_kind,
@@ -1200,6 +1205,7 @@ impl SseDecode for contexta_common::models::ChatSummary {
             unread_count: var_unreadCount,
             twin_enabled: var_twinEnabled,
             is_muted: var_isMuted,
+            is_archived: var_isArchived,
         };
     }
 }
@@ -1848,9 +1854,12 @@ impl SseDecode for contexta_common::models::UserProfile {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_id = <uuid::Uuid>::sse_decode(deserializer);
         let mut var_phone = <String>::sse_decode(deserializer);
+        let mut var_firstName = <Option<String>>::sse_decode(deserializer);
+        let mut var_lastName = <Option<String>>::sse_decode(deserializer);
         let mut var_displayName = <Option<String>>::sse_decode(deserializer);
         let mut var_username = <Option<String>>::sse_decode(deserializer);
         let mut var_bio = <Option<String>>::sse_decode(deserializer);
+        let mut var_birthday = <Option<String>>::sse_decode(deserializer);
         let mut var_avatarUrl = <Option<String>>::sse_decode(deserializer);
         let mut var_isProfileComplete = <bool>::sse_decode(deserializer);
         let mut var_isOnline = <bool>::sse_decode(deserializer);
@@ -1858,9 +1867,12 @@ impl SseDecode for contexta_common::models::UserProfile {
         return contexta_common::models::UserProfile {
             id: var_id,
             phone: var_phone,
+            first_name: var_firstName,
+            last_name: var_lastName,
             display_name: var_displayName,
             username: var_username,
             bio: var_bio,
+            birthday: var_birthday,
             avatar_url: var_avatarUrl,
             is_profile_complete: var_isProfileComplete,
             is_online: var_isOnline,
@@ -2029,6 +2041,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::ChatS
             self.0.unread_count.into_into_dart().into_dart(),
             self.0.twin_enabled.into_into_dart().into_dart(),
             self.0.is_muted.into_into_dart().into_dart(),
+            self.0.is_archived.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2553,9 +2566,12 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::UserP
         [
             self.0.id.into_into_dart().into_dart(),
             self.0.phone.into_into_dart().into_dart(),
+            self.0.first_name.into_into_dart().into_dart(),
+            self.0.last_name.into_into_dart().into_dart(),
             self.0.display_name.into_into_dart().into_dart(),
             self.0.username.into_into_dart().into_dart(),
             self.0.bio.into_into_dart().into_dart(),
+            self.0.birthday.into_into_dart().into_dart(),
             self.0.avatar_url.into_into_dart().into_dart(),
             self.0.is_profile_complete.into_into_dart().into_dart(),
             self.0.is_online.into_into_dart().into_dart(),
@@ -2683,6 +2699,7 @@ impl SseEncode for contexta_common::models::ChatSummary {
         <u32>::sse_encode(self.unread_count, serializer);
         <bool>::sse_encode(self.twin_enabled, serializer);
         <bool>::sse_encode(self.is_muted, serializer);
+        <bool>::sse_encode(self.is_archived, serializer);
     }
 }
 
@@ -3231,9 +3248,12 @@ impl SseEncode for contexta_common::models::UserProfile {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <uuid::Uuid>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.phone, serializer);
+        <Option<String>>::sse_encode(self.first_name, serializer);
+        <Option<String>>::sse_encode(self.last_name, serializer);
         <Option<String>>::sse_encode(self.display_name, serializer);
         <Option<String>>::sse_encode(self.username, serializer);
         <Option<String>>::sse_encode(self.bio, serializer);
+        <Option<String>>::sse_encode(self.birthday, serializer);
         <Option<String>>::sse_encode(self.avatar_url, serializer);
         <bool>::sse_encode(self.is_profile_complete, serializer);
         <bool>::sse_encode(self.is_online, serializer);
