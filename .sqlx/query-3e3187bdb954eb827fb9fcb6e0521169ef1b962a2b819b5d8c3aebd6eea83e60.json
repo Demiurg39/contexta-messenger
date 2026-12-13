@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO chats (id, kind, title, description, created_by)\n            VALUES ($1, $2, $3, $4, $5)\n            ON CONFLICT (id) DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3e3187bdb954eb827fb9fcb6e0521169ef1b962a2b819b5d8c3aebd6eea83e60"
+}

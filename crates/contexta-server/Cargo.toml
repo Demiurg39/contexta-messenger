@@ -3,6 +3,7 @@ name = "contexta-server"
 version.workspace = true
 edition.workspace = true
 publish = false
+default-run = "contexta-server"
 
 [dependencies]
 async-trait = "0.1"

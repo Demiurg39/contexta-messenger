@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO messages (\n                id, chat_id, sender_id, thread_id, kind, text, transcript, embedding,\n                sent_by_twin, delivery_status, attachment_mime, attachment_name,\n                attachment_size, attachment_duration_ms, created_at\n            )\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'delivered', $10, $11, $12, $13, $14)\n            ON CONFLICT (id) DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "vector",
+            "kind": "Simple"
+          }
+        },
+        "Bool",
+        "Text",
+        "Text",
+        "Int8",
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "647f703bebbb78a4c3e0a0aac818a97333fd406497d7984ca0fab6dcb8d2fb32"
+}

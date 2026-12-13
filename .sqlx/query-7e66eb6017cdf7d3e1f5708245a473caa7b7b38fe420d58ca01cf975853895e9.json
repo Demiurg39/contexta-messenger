@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO fraud_alerts (\n            id, user_id, chat_id, message_id, severity, category, reason, confidence, is_dismissed\n        )\n        VALUES ($1, $2, $3, $4, 'critical', 'otp_theft', $5, 0.97, FALSE)\n        ON CONFLICT (id) DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e66eb6017cdf7d3e1f5708245a473caa7b7b38fe420d58ca01cf975853895e9"
+}
