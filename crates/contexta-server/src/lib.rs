@@ -1,10 +1,12 @@
 //! Contexta backend server library.
 
+pub mod auth;
 pub mod config;
 pub mod error;
 pub mod sms;
 pub mod state;
 pub mod storage;
+pub mod users;
 pub mod ws;
 
 use axum::routing::get;
@@ -38,6 +40,8 @@ pub fn build_router(state: AppState) -> Router {
 
     Router::new()
         .route("/health", get(health_handler))
+        .merge(auth::router())
+        .merge(users::router())
         .layer(TraceLayer::new_for_http())
         .layer(cors)
         .with_state(state)
@@ -48,7 +52,7 @@ mod tests {
     use std::sync::Arc;
 
     use axum::body::Body;
-    use axum::http::{Request, StatusCode};
+    use axum::http::{header::AUTHORIZATION, Request, StatusCode};
     use http_body_util::BodyExt;
     use sqlx::postgres::PgPoolOptions;
     use tempfile::tempdir;
@@ -60,8 +64,7 @@ mod tests {
     use crate::storage::LocalDiskStorage;
     use crate::ws::WsHub;
 
-    #[tokio::test]
-    async fn health_endpoint_returns_ok_without_db_connection() {
+    fn test_app() -> Router {
         let pool = PgPoolOptions::new()
             .connect_lazy("postgres://contexta:contexta@localhost:5432/contexta")
             .expect("lazy pool");
@@ -73,8 +76,12 @@ mod tests {
             WsHub::new(),
             JwtConfig::new("test-jwt-secret-0123456789", 3600).expect("jwt config"),
         );
+        build_router(state)
+    }
 
-        let app = build_router(state);
+    #[tokio::test]
+    async fn health_endpoint_returns_ok_without_db_connection() {
+        let app = test_app();
         let response = app
             .oneshot(
                 Request::builder()
@@ -95,5 +102,33 @@ mod tests {
         let parsed: HealthResponse = serde_json::from_slice(&body).expect("parse health json");
         assert_eq!(parsed.status, "ok");
         assert_eq!(parsed.service, "contexta-server");
+    }
+
+    #[tokio::test]
+    async fn protected_route_rejects_missing_and_invalid_bearer_tokens() {
+        let app = test_app();
+        let resp_missing = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/users/me")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("missing auth response");
+        assert_eq!(resp_missing.status(), StatusCode::UNAUTHORIZED);
+
+        let resp_invalid = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/users/me")
+                    .header(AUTHORIZATION, "Bearer invalid.jwt.token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("invalid auth response");
+        assert_eq!(resp_invalid.status(), StatusCode::UNAUTHORIZED);
     }
 }
