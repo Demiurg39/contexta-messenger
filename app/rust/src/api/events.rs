@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use chrono::{DateTime, Utc};
 pub use contexta_common::ServerEvent;
 use contexta_common::{
@@ -8,6 +10,8 @@ use flutter_rust_bridge::frb;
 use uuid::Uuid;
 
 use crate::frb_generated::StreamSink;
+use crate::runtime::ClientRuntime;
+use crate::ws::{self, BackoffConfig, EventSink, FrbEventSink};
 
 #[frb(mirror(ServerEvent))]
 pub enum _ServerEvent {
@@ -57,43 +61,26 @@ pub enum _ServerEvent {
     },
 }
 
-pub(crate) fn initial_connection_events() -> Vec<ServerEvent> {
-    vec![
-        ServerEvent::ConnectionStateChanged {
-            state: ConnectionState::Connecting,
-        },
-        ServerEvent::ConnectionStateChanged {
-            state: ConnectionState::Connected,
-        },
-    ]
-}
+/// Subscribes the Flutter client to real-time [`ServerEvent`] updates over an auto-reconnecting
+/// WebSocket connection, syncing each event into SQLite before forwarding to Dart.
+pub async fn subscribe_events(sink: StreamSink<ServerEvent>) -> Result<(), ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    let cancel_rx = ctx.reset_ws_cancellation().await;
+    let wrapped_sink: Arc<dyn EventSink> = Arc::new(FrbEventSink(sink));
 
-/// Subscribes the Flutter client to real-time [`ServerEvent`] updates over a `StreamSink`.
-pub fn subscribe_events(sink: StreamSink<ServerEvent>) -> Result<(), ContextaError> {
-    for event in initial_connection_events() {
-        sink.add(event)
-            .map_err(|err| ContextaError::Internal(format!("failed to emit event: {err}")))?;
-    }
+    tokio::spawn(ws::run_ws_loop(
+        ctx,
+        wrapped_sink,
+        cancel_rx,
+        BackoffConfig::default(),
+    ));
+
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn initial_connection_events_transition_from_connecting_to_connected() {
-        let events = initial_connection_events();
-        assert_eq!(
-            events,
-            vec![
-                ServerEvent::ConnectionStateChanged {
-                    state: ConnectionState::Connecting,
-                },
-                ServerEvent::ConnectionStateChanged {
-                    state: ConnectionState::Connected,
-                },
-            ]
-        );
-    }
+/// Cleanly disconnects any active real-time WebSocket subscription.
+pub async fn disconnect_events() -> Result<(), ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    ctx.cancel_ws().await;
+    Ok(())
 }

@@ -13,11 +13,14 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'events.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `initial_connection_events`
-
-/// Subscribes the Flutter client to real-time [`ServerEvent`] updates over a `StreamSink`.
+/// Subscribes the Flutter client to real-time [`ServerEvent`] updates over an auto-reconnecting
+/// WebSocket connection, syncing each event into SQLite before forwarding to Dart.
 Stream<ServerEvent> subscribeEvents() =>
     RustLib.instance.api.crateApiEventsSubscribeEvents();
+
+/// Cleanly disconnects any active real-time WebSocket subscription.
+Future<void> disconnectEvents() =>
+    RustLib.instance.api.crateApiEventsDisconnectEvents();
 
 @freezed
 sealed class ServerEvent with _$ServerEvent {
