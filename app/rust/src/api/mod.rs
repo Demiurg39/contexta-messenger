@@ -4,6 +4,7 @@ pub use contexta_common::ContextaError;
 
 pub mod auth;
 pub mod chats;
+pub mod client;
 pub mod events;
 pub mod messages;
 pub mod search;
