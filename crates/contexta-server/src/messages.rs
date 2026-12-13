@@ -10,6 +10,7 @@ use contexta_common::{AttachmentDto, DeliveryStatus, MessageDto, MessageKind, Se
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::ai::worker::AiJob;
 use crate::auth::AuthUser;
 use crate::chats;
 use crate::error::ApiError;
@@ -361,6 +362,12 @@ async fn send_message(
         )
         .await;
 
+    state.enqueue_ai_job(AiJob::ProcessMessage {
+        message_id: dto.id,
+        chat_id,
+        sender_id: auth.user_id,
+    });
+
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
@@ -615,6 +622,12 @@ async fn upload_attachment(
             },
         )
         .await;
+
+    state.enqueue_ai_job(AiJob::ProcessMessage {
+        message_id: dto.id,
+        chat_id,
+        sender_id: auth.user_id,
+    });
 
     Ok((StatusCode::CREATED, Json(dto)))
 }

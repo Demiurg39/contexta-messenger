@@ -3,6 +3,7 @@
 pub mod openai;
 pub mod providers;
 pub mod traits;
+pub mod worker;
 
 use std::sync::Arc;
 
