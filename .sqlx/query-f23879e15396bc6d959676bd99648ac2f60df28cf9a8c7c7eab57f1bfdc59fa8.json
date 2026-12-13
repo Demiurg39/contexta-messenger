@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE chat_members SET twin_enabled = TRUE WHERE chat_id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f23879e15396bc6d959676bd99648ac2f60df28cf9a8c7c7eab57f1bfdc59fa8"
+}

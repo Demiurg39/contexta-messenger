@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO messages (chat_id, sender_id, kind, attachment_url, attachment_mime, attachment_name, attachment_size)\n        VALUES ($1, $2, 'file', '/api/v1/attachments/malware', 'application/vnd.android.package-archive', 'bonus_app.apk', 1024)\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a952a2a78bcaa2a5de0c23d57d0a87c0aafdb65b7700c78e7c56e26dae67e080"
+}

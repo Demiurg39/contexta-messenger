@@ -1,11 +1,13 @@
 //! Proactive AI engine traits, OpenAI-compatible client, and background worker pipeline.
 
+pub mod antifraud;
 pub mod memory;
 pub mod openai;
 pub mod providers;
 pub mod threading;
 pub mod traits;
 pub mod transcription;
+pub mod twin;
 pub mod worker;
 
 use std::sync::Arc;

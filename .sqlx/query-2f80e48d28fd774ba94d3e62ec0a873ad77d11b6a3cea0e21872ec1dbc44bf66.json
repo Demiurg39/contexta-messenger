@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT cm.user_id\n        FROM chat_members cm\n        WHERE cm.chat_id = $1\n          AND cm.user_id <> $2\n          AND NOT EXISTS (\n              SELECT 1\n              FROM contacts c\n              WHERE c.owner_id = cm.user_id\n                AND c.contact_user_id = $2\n          )\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "chat_members",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2f80e48d28fd774ba94d3e62ec0a873ad77d11b6a3cea0e21872ec1dbc44bf66"
+}

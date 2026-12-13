@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO messages (\n            chat_id,\n            sender_id,\n            thread_id,\n            kind,\n            text,\n            sent_by_twin,\n            delivery_status\n        )\n        VALUES ($1, $2, $3, 'text', $4, TRUE, 'sent')\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8b69aaf0076a905207271b33b0abe9bf3c9187a8a077edf5054cf17d10018f0f"
+}

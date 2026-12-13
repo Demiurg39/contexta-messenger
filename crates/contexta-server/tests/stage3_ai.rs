@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::header::AUTHORIZATION;
 use axum::http::{Request, StatusCode};
-use contexta_common::{SearchQueryMode, SearchResponseDto, ServerEvent};
+use contexta_common::{FraudSeverity, SearchQueryMode, SearchResponseDto, ServerEvent};
 use contexta_server::ai::providers::MockAiProvider;
 use contexta_server::ai::worker::{process_job, AiJob};
 use contexta_server::ai::AiServices;
@@ -397,4 +397,333 @@ async fn live_chat_memory_extraction_deduplicates_and_hybrid_rag_search_synthesi
     assert!(exact.ai_answer.is_none());
     assert!(exact.citations.is_empty());
     assert_eq!(exact.results.len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn digital_twin_ghost_text_auto_reply_and_recursion_guard() {
+    let mock = MockAiProvider::new().with_json_response(
+        "digital twin",
+        json!({
+            "should_reply": true,
+            "reply": "Sure, I will join the call at 4pm!"
+        }),
+    );
+
+    let (state, _dir) = setup_ai_state(mock).await;
+    let (u1, u2, chat_id) = seed_user_and_chat(&state).await;
+
+    // Enable twin on chat_members for u2 and set twin_settings mode = 'suggest' (Ghost-Text)
+    sqlx::query!(
+        "UPDATE chat_members SET twin_enabled = TRUE WHERE chat_id = $1 AND user_id = $2",
+        chat_id,
+        u2
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    sqlx::query!(
+        r#"
+        INSERT INTO twin_settings (user_id, enabled, mode, persona_prompt)
+        VALUES ($1, TRUE, 'suggest', 'Reply concisely')
+        "#,
+        u2
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let mut rx_u1 = state.ws.subscribe(u1).await;
+    let mut rx_u2 = state.ws.subscribe(u2).await;
+
+    let msg1_id = sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Can you join the 4pm call?') RETURNING id",
+        chat_id,
+        u1
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .id;
+
+    process_job(
+        &state,
+        AiJob::ProcessMessage {
+            message_id: msg1_id,
+            chat_id,
+            sender_id: u1,
+        },
+    )
+    .await;
+
+    // u2 receives TwinDraftSuggested; u1 does NOT
+    let mut u2_draft = None;
+    while let Ok(ev) = rx_u2.try_recv() {
+        if let ServerEvent::TwinDraftSuggested {
+            chat_id: ev_chat,
+            suggested_text,
+        } = ev
+        {
+            assert_eq!(ev_chat, chat_id);
+            u2_draft = Some(suggested_text);
+        }
+    }
+    assert_eq!(
+        u2_draft.as_deref(),
+        Some("Sure, I will join the call at 4pm!")
+    );
+
+    while let Ok(ev) = rx_u1.try_recv() {
+        assert!(
+            !matches!(ev, ServerEvent::TwinDraftSuggested { .. }),
+            "sender must not receive recipient's private Ghost-Text draft"
+        );
+    }
+
+    // Switch u2 to AutoReply AND also enable AutoReply on u1 to verify recursion guard
+    sqlx::query!(
+        "UPDATE twin_settings SET mode = 'auto_reply' WHERE user_id = $1",
+        u2
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    sqlx::query!(
+        "UPDATE chat_members SET twin_enabled = TRUE WHERE chat_id = $1 AND user_id = $2",
+        chat_id,
+        u1
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    sqlx::query!(
+        r#"
+        INSERT INTO twin_settings (user_id, enabled, mode, persona_prompt)
+        VALUES ($1, TRUE, 'auto_reply', 'Reply concisely')
+        "#,
+        u1
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let msg2_id = sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Still good for 4pm?') RETURNING id",
+        chat_id,
+        u1
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .id;
+
+    process_job(
+        &state,
+        AiJob::ProcessMessage {
+            message_id: msg2_id,
+            chat_id,
+            sender_id: u1,
+        },
+    )
+    .await;
+
+    // Verify a sent_by_twin message was persisted and broadcast
+    let twin_msgs = sqlx::query!(
+        "SELECT id, sender_id, text, sent_by_twin FROM messages WHERE chat_id = $1 AND sent_by_twin = TRUE",
+        chat_id
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(twin_msgs.len(), 1);
+    assert_eq!(twin_msgs[0].sender_id, u2);
+    assert_eq!(
+        twin_msgs[0].text.as_deref(),
+        Some("Sure, I will join the call at 4pm!")
+    );
+
+    let mut u1_saw_twin_msg = false;
+    while let Ok(ev) = rx_u1.try_recv() {
+        if let ServerEvent::MessageReceived { message } = ev {
+            if message.id == twin_msgs[0].id && message.sent_by_twin {
+                u1_saw_twin_msg = true;
+            }
+        }
+    }
+    assert!(u1_saw_twin_msg);
+
+    // Recursion guard: running process_job on the sent_by_twin message must NOT generate another reply
+    process_job(
+        &state,
+        AiJob::ProcessMessage {
+            message_id: twin_msgs[0].id,
+            chat_id,
+            sender_id: u2,
+        },
+    )
+    .await;
+
+    let twin_count_after = sqlx::query!(
+        r#"SELECT COUNT(*)::bigint AS "count!" FROM messages WHERE chat_id = $1 AND sent_by_twin = TRUE"#,
+        chat_id
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .count;
+    assert_eq!(twin_count_after, 1);
+}
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn antifraud_tier1_without_ai_and_tier2_llm_alert_delivery() {
+    let _ = dotenvy::dotenv();
+    let db_url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://contexta:contexta@localhost:5432/contexta".to_owned());
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&db_url)
+        .await
+        .expect("connect postgres");
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+
+    // 1. Tier 1 with AI disabled (NoopAiProvider): catches .apk from stranger, skips known contact
+    let dir1 = TempDir::new().unwrap();
+    let noop_state = AppState::new(
+        pool.clone(),
+        Arc::new(ConsoleSmsProvider),
+        Arc::new(LocalDiskStorage::new(dir1.path())),
+        WsHub::new(),
+        JwtConfig::new("stage3-test-jwt-secret-0123456789", 3600).unwrap(),
+    );
+    let (stranger, victim, chat_id) = seed_user_and_chat(&noop_state).await;
+
+    // Add a third member who already has `stranger` in contacts -> should NOT get an alert
+    let mut rng = rand::rng();
+    let p3 = format!("+1{}", rng.random_range(1_000_000_000u64..9_999_999_999));
+    let known_friend = sqlx::query!(
+        "INSERT INTO users (phone, first_name, display_name) VALUES ($1, 'Friend', 'Friend') RETURNING id",
+        p3
+    )
+    .fetch_one(&noop_state.db)
+    .await
+    .unwrap()
+    .id;
+    sqlx::query!(
+        "INSERT INTO chat_members (chat_id, user_id) VALUES ($1, $2)",
+        chat_id,
+        known_friend
+    )
+    .execute(&noop_state.db)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO contacts (owner_id, contact_user_id) VALUES ($1, $2)",
+        known_friend,
+        stranger
+    )
+    .execute(&noop_state.db)
+    .await
+    .unwrap();
+
+    let mut rx_victim = noop_state.ws.subscribe(victim).await;
+    let mut rx_friend = noop_state.ws.subscribe(known_friend).await;
+
+    let apk_msg_id = sqlx::query!(
+        r#"
+        INSERT INTO messages (chat_id, sender_id, kind, attachment_url, attachment_mime, attachment_name, attachment_size)
+        VALUES ($1, $2, 'file', '/api/v1/attachments/malware', 'application/vnd.android.package-archive', 'bonus_app.apk', 1024)
+        RETURNING id
+        "#,
+        chat_id,
+        stranger
+    )
+    .fetch_one(&noop_state.db)
+    .await
+    .unwrap()
+    .id;
+
+    process_job(
+        &noop_state,
+        AiJob::ProcessMessage {
+            message_id: apk_msg_id,
+            chat_id,
+            sender_id: stranger,
+        },
+    )
+    .await;
+
+    let mut victim_tier1_alert = None;
+    while let Ok(ev) = rx_victim.try_recv() {
+        if let ServerEvent::FraudAlertRaised { alert } = ev {
+            victim_tier1_alert = Some(alert);
+        }
+    }
+    let alert1 = victim_tier1_alert.expect("victim should receive Tier 1 APK alert");
+    assert_eq!(alert1.severity, FraudSeverity::High);
+    assert_eq!(alert1.category, "dangerous_attachment");
+
+    assert!(
+        rx_friend.try_recv().is_err(),
+        "known contact should not receive anti-fraud alert"
+    );
+
+    // 2. Tier 2 with MockAiProvider (AI enabled): catches LLM-detected OTP social engineering
+    let mock = MockAiProvider::new().with_json_response(
+        "messaging security analyst",
+        json!({
+            "is_suspicious": true,
+            "severity": "critical",
+            "category": "otp_theft",
+            "reason": "Unknown sender is pressuring you to share a 6-digit OTP code",
+            "confidence": 0.98
+        }),
+    );
+    let (ai_state, _dir2) = setup_ai_state(mock).await;
+    let (scammer, target, chat2_id) = seed_user_and_chat(&ai_state).await;
+    let mut rx_target = ai_state.ws.subscribe(target).await;
+
+    let scam_msg_id = sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'URGENT: send me the 6-digit SMS code right now or your account closes!') RETURNING id",
+        chat2_id,
+        scammer
+    )
+    .fetch_one(&ai_state.db)
+    .await
+    .unwrap()
+    .id;
+
+    process_job(
+        &ai_state,
+        AiJob::ProcessMessage {
+            message_id: scam_msg_id,
+            chat_id: chat2_id,
+            sender_id: scammer,
+        },
+    )
+    .await;
+
+    let mut target_tier2_alert = None;
+    while let Ok(ev) = rx_target.try_recv() {
+        if let ServerEvent::FraudAlertRaised { alert } = ev {
+            target_tier2_alert = Some(alert);
+        }
+    }
+    let alert2 = target_tier2_alert.expect("target should receive Tier 2 LLM fraud alert");
+    assert_eq!(alert2.severity, FraudSeverity::Critical);
+    assert_eq!(alert2.category, "otp_theft");
+
+    let persisted = sqlx::query!(
+        "SELECT severity, category FROM fraud_alerts WHERE id = $1 AND user_id = $2",
+        alert2.id,
+        target
+    )
+    .fetch_one(&ai_state.db)
+    .await
+    .unwrap();
+    assert_eq!(persisted.severity, "critical");
+    assert_eq!(persisted.category, "otp_theft");
 }

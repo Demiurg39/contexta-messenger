@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO twin_settings (user_id, enabled, mode, persona_prompt)\n        VALUES ($1, TRUE, 'auto_reply', 'Reply concisely')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ab65656bcebf998c753c16b44111235692fde2b00e76981a32503e0ccf8cbaed"
+}

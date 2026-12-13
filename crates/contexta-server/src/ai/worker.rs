@@ -5,7 +5,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-use crate::ai::{memory, threading, transcription};
+use crate::ai::{antifraud, memory, threading, transcription, twin};
 use crate::messages;
 use crate::state::AppState;
 
@@ -94,14 +94,28 @@ pub async fn process_job(state: &AppState, job: AiJob) {
                 _ => None,
             };
 
-            // 2. Embeddings & Auto-Threading
+            // 2. Embeddings, Auto-Threading & Live Chat Memory
             if let Some(ref content) = effective_text {
                 let _ =
                     threading::embed_and_assign_thread(state, message_id, chat_id, content).await;
 
-                // 3. Live Chat Memory extraction
                 memory::maybe_extract_memories(state, message_id, chat_id, sender_id, content)
                     .await;
+            }
+
+            // Reload message to capture updated transcript / thread_id before downstream checks.
+            let latest_msg = messages::fetch_message_dto(&state.db, message_id)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or(msg);
+
+            // 3. Two-Tier Anti-Fraud (Tier 1 heuristics always run, even without text or AI)
+            antifraud::evaluate_antifraud(state, &latest_msg, effective_text.as_deref()).await;
+
+            // 4. Digital Twin (Ghost-Text Suggest or Auto-Reply, guarded against sent_by_twin recursion)
+            if let Some(ref content) = effective_text {
+                twin::process_digital_twin(state, &latest_msg, content).await;
             }
         }
     }
