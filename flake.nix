@@ -40,8 +40,7 @@
               pkgs.libiconv
             ];
 
-          # Additional environment variables can be set directly
-          # MY_CUSTOM_VAR = "some value";
+          SQLX_OFFLINE = "true";
         };
 
         cargoArtifacts = craneLib.buildDepsOnly commonArgs;
@@ -61,6 +60,7 @@
             fileset = lib.fileset.unions [
               ./Cargo.toml
               ./Cargo.lock
+              ./.sqlx
               (craneLib.fileset.commonCargoSources ./crates/contexta-common)
               (craneLib.fileset.commonCargoSources ./crates/contexta-hack)
               (craneLib.fileset.commonCargoSources crate)
@@ -185,6 +185,7 @@
           packages = [
             pkgs.cargo-hakari
             pkgs.cargo-ndk
+            pkgs.sqlx-cli
             pkgs.flutter
             pkgs.flutter_rust_bridge_codegen
           ];
