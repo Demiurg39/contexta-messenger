@@ -14,6 +14,7 @@ pub async fn search(
         return Ok(SearchResponseDto {
             mode: parsed.mode,
             ai_answer: None,
+            citations: Vec::new(),
             results: Vec::new(),
         });
     }

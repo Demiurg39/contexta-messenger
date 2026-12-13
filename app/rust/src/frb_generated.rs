@@ -1453,6 +1453,7 @@ const _: fn() = || {
         let SearchResponseDto = None::<contexta_common::models::SearchResponseDto>.unwrap();
         let _: contexta_common::models::SearchQueryMode = SearchResponseDto.mode;
         let _: Option<String> = SearchResponseDto.ai_answer;
+        let _: Vec<contexta_common::models::SearchResultDto> = SearchResponseDto.citations;
         let _: Vec<contexta_common::models::SearchResultDto> = SearchResponseDto.results;
     }
     {
@@ -1540,6 +1541,7 @@ const _: fn() = || {
         let _: uuid::Uuid = ThreadDto.chat_id;
         let _: String = ThreadDto.title;
         let _: Option<String> = ThreadDto.summary;
+        let _: u8 = ThreadDto.color_idx;
         let _: u32 = ThreadDto.message_count;
         let _: Option<chrono::DateTime<chrono::Utc>> = ThreadDto.last_message_at;
     }
@@ -2156,11 +2158,14 @@ impl SseDecode for contexta_common::models::SearchResponseDto {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_mode = <contexta_common::models::SearchQueryMode>::sse_decode(deserializer);
         let mut var_aiAnswer = <Option<String>>::sse_decode(deserializer);
+        let mut var_citations =
+            <Vec<contexta_common::models::SearchResultDto>>::sse_decode(deserializer);
         let mut var_results =
             <Vec<contexta_common::models::SearchResultDto>>::sse_decode(deserializer);
         return contexta_common::models::SearchResponseDto {
             mode: var_mode,
             ai_answer: var_aiAnswer,
+            citations: var_citations,
             results: var_results,
         };
     }
@@ -2307,6 +2312,7 @@ impl SseDecode for contexta_common::models::ThreadDto {
         let mut var_chatId = <uuid::Uuid>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_summary = <Option<String>>::sse_decode(deserializer);
+        let mut var_colorIdx = <u8>::sse_decode(deserializer);
         let mut var_messageCount = <u32>::sse_decode(deserializer);
         let mut var_lastMessageAt =
             <Option<chrono::DateTime<chrono::Utc>>>::sse_decode(deserializer);
@@ -2315,6 +2321,7 @@ impl SseDecode for contexta_common::models::ThreadDto {
             chat_id: var_chatId,
             title: var_title,
             summary: var_summary,
+            color_idx: var_colorIdx,
             message_count: var_messageCount,
             last_message_at: var_lastMessageAt,
         };
@@ -2901,6 +2908,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::Searc
         [
             self.0.mode.into_into_dart().into_dart(),
             self.0.ai_answer.into_into_dart().into_dart(),
+            self.0.citations.into_into_dart().into_dart(),
             self.0.results.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -3065,6 +3073,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::Threa
             self.0.chat_id.into_into_dart().into_dart(),
             self.0.title.into_into_dart().into_dart(),
             self.0.summary.into_into_dart().into_dart(),
+            self.0.color_idx.into_into_dart().into_dart(),
             self.0.message_count.into_into_dart().into_dart(),
             self.0.last_message_at.into_into_dart().into_dart(),
         ]
@@ -3644,6 +3653,7 @@ impl SseEncode for contexta_common::models::SearchResponseDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <contexta_common::models::SearchQueryMode>::sse_encode(self.mode, serializer);
         <Option<String>>::sse_encode(self.ai_answer, serializer);
+        <Vec<contexta_common::models::SearchResultDto>>::sse_encode(self.citations, serializer);
         <Vec<contexta_common::models::SearchResultDto>>::sse_encode(self.results, serializer);
     }
 }
@@ -3761,6 +3771,7 @@ impl SseEncode for contexta_common::models::ThreadDto {
         <uuid::Uuid>::sse_encode(self.chat_id, serializer);
         <String>::sse_encode(self.title, serializer);
         <Option<String>>::sse_encode(self.summary, serializer);
+        <u8>::sse_encode(self.color_idx, serializer);
         <u32>::sse_encode(self.message_count, serializer);
         <Option<chrono::DateTime<chrono::Utc>>>::sse_encode(self.last_message_at, serializer);
     }

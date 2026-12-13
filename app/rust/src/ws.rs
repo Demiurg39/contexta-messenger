@@ -375,6 +375,7 @@ mod tests {
             chat_id,
             title: "Realtime Thread".to_owned(),
             summary: Some("Synced over WS".to_owned()),
+            color_idx: 3,
             message_count: 1,
             last_message_at: Some(Utc::now()),
         };

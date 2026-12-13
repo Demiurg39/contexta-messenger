@@ -399,20 +399,23 @@ enum SearchQueryMode {
       RustLib.instance.api.contextaCommonModelsSearchQueryModeParse(raw: raw);
 }
 
-/// Top-level search response wrapping the resolved mode, optional AI summary, and matched hits.
+/// Top-level search response wrapping the resolved mode, optional AI summary, citations, and matched hits.
 class SearchResponseDto {
   final SearchQueryMode mode;
   final String? aiAnswer;
+  final List<SearchResultDto> citations;
   final List<SearchResultDto> results;
 
   const SearchResponseDto({
     required this.mode,
     this.aiAnswer,
+    required this.citations,
     required this.results,
   });
 
   @override
-  int get hashCode => mode.hashCode ^ aiAnswer.hashCode ^ results.hashCode;
+  int get hashCode =>
+      mode.hashCode ^ aiAnswer.hashCode ^ citations.hashCode ^ results.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -421,6 +424,7 @@ class SearchResponseDto {
           runtimeType == other.runtimeType &&
           mode == other.mode &&
           aiAnswer == other.aiAnswer &&
+          citations == other.citations &&
           results == other.results;
 }
 
@@ -495,6 +499,7 @@ class ThreadDto {
   final UuidValue chatId;
   final String title;
   final String? summary;
+  final int colorIdx;
   final int messageCount;
   final DateTime? lastMessageAt;
 
@@ -503,6 +508,7 @@ class ThreadDto {
     required this.chatId,
     required this.title,
     this.summary,
+    required this.colorIdx,
     required this.messageCount,
     this.lastMessageAt,
   });
@@ -513,6 +519,7 @@ class ThreadDto {
       chatId.hashCode ^
       title.hashCode ^
       summary.hashCode ^
+      colorIdx.hashCode ^
       messageCount.hashCode ^
       lastMessageAt.hashCode;
 
@@ -525,6 +532,7 @@ class ThreadDto {
           chatId == other.chatId &&
           title == other.title &&
           summary == other.summary &&
+          colorIdx == other.colorIdx &&
           messageCount == other.messageCount &&
           lastMessageAt == other.lastMessageAt;
 }

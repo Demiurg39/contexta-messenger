@@ -119,6 +119,7 @@ mod tests {
             chat_id,
             title: "Release Planning".to_owned(),
             summary: Some("Milestones for Q1".to_owned()),
+            color_idx: 1,
             message_count: 5,
             last_message_at: Some(sample_time()),
         };

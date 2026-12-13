@@ -985,6 +985,7 @@ mod tests {
             chat_id,
             title: "Architecture".to_owned(),
             summary: Some("SQLite cache".to_owned()),
+            color_idx: 0,
             message_count: 4,
             last_message_at: Some(base_time()),
         };

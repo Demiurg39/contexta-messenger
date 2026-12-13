@@ -65,6 +65,7 @@ async fn search_messages(
         return Ok(Json(SearchResponseDto {
             mode: parsed.mode,
             ai_answer: None,
+            citations: Vec::new(),
             results: Vec::new(),
         }));
     }
@@ -165,6 +166,7 @@ async fn search_messages(
     Ok(Json(SearchResponseDto {
         mode: parsed.mode,
         ai_answer: None,
+        citations: Vec::new(),
         results,
     }))
 }

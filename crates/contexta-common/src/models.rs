@@ -59,6 +59,8 @@ pub struct ThreadDto {
     pub chat_id: Uuid,
     pub title: String,
     pub summary: Option<String>,
+    #[serde(default)]
+    pub color_idx: u8,
     pub message_count: u32,
     pub last_message_at: Option<DateTime<Utc>>,
 }
@@ -202,11 +204,13 @@ pub struct SearchResultDto {
     pub snippet: Option<String>,
 }
 
-/// Top-level search response wrapping the resolved mode, optional AI summary, and matched hits.
+/// Top-level search response wrapping the resolved mode, optional AI summary, citations, and matched hits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchResponseDto {
     pub mode: SearchQueryMode,
     pub ai_answer: Option<String>,
+    #[serde(default)]
+    pub citations: Vec<SearchResultDto>,
     pub results: Vec<SearchResultDto>,
 }
 
@@ -400,6 +404,7 @@ mod tests {
             chat_id: Uuid::new_v4(),
             title: "Database Architecture".to_owned(),
             summary: Some("Discussing pgvector HNSW indexes".to_owned()),
+            color_idx: 2,
             message_count: 14,
             last_message_at: Some(sample_time()),
         };
@@ -457,7 +462,8 @@ mod tests {
 
         let search_response = SearchResponseDto {
             mode: SearchQueryMode::Semantic,
-            ai_answer: None,
+            ai_answer: Some("We decided to use pgvector HNSW.".to_owned()),
+            citations: vec![search_result.clone()],
             results: vec![search_result],
         };
         assert_json_roundtrip(&search_response);

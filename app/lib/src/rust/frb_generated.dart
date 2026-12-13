@@ -1795,12 +1795,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SearchResponseDto dco_decode_search_response_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return SearchResponseDto(
       mode: dco_decode_search_query_mode(arr[0]),
       aiAnswer: dco_decode_opt_String(arr[1]),
-      results: dco_decode_list_search_result_dto(arr[2]),
+      citations: dco_decode_list_search_result_dto(arr[2]),
+      results: dco_decode_list_search_result_dto(arr[3]),
     );
   }
 
@@ -1902,15 +1903,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ThreadDto dco_decode_thread_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return ThreadDto(
       id: dco_decode_Uuid(arr[0]),
       chatId: dco_decode_Uuid(arr[1]),
       title: dco_decode_String(arr[2]),
       summary: dco_decode_opt_String(arr[3]),
-      messageCount: dco_decode_u_32(arr[4]),
-      lastMessageAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[5]),
+      colorIdx: dco_decode_u_8(arr[4]),
+      messageCount: dco_decode_u_32(arr[5]),
+      lastMessageAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[6]),
     );
   }
 
@@ -2540,10 +2542,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_mode = sse_decode_search_query_mode(deserializer);
     var var_aiAnswer = sse_decode_opt_String(deserializer);
+    var var_citations = sse_decode_list_search_result_dto(deserializer);
     var var_results = sse_decode_list_search_result_dto(deserializer);
     return SearchResponseDto(
       mode: var_mode,
       aiAnswer: var_aiAnswer,
+      citations: var_citations,
       results: var_results,
     );
   }
@@ -2662,6 +2666,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_chatId = sse_decode_Uuid(deserializer);
     var var_title = sse_decode_String(deserializer);
     var var_summary = sse_decode_opt_String(deserializer);
+    var var_colorIdx = sse_decode_u_8(deserializer);
     var var_messageCount = sse_decode_u_32(deserializer);
     var var_lastMessageAt = sse_decode_opt_box_autoadd_Chrono_Utc(deserializer);
     return ThreadDto(
@@ -2669,6 +2674,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       chatId: var_chatId,
       title: var_title,
       summary: var_summary,
+      colorIdx: var_colorIdx,
       messageCount: var_messageCount,
       lastMessageAt: var_lastMessageAt,
     );
@@ -3266,6 +3272,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_search_query_mode(self.mode, serializer);
     sse_encode_opt_String(self.aiAnswer, serializer);
+    sse_encode_list_search_result_dto(self.citations, serializer);
     sse_encode_list_search_result_dto(self.results, serializer);
   }
 
@@ -3370,6 +3377,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_Uuid(self.chatId, serializer);
     sse_encode_String(self.title, serializer);
     sse_encode_opt_String(self.summary, serializer);
+    sse_encode_u_8(self.colorIdx, serializer);
     sse_encode_u_32(self.messageCount, serializer);
     sse_encode_opt_box_autoadd_Chrono_Utc(self.lastMessageAt, serializer);
   }
