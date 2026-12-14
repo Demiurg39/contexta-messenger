@@ -1,76 +1,107 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart' as mui;
 
 import '../router/app_router.dart';
+import '../state/auth_controller.dart';
 import '../state/chat_controller.dart';
+import '../state/theme_notifier.dart';
 
 class ChatsScreen extends ConsumerWidget {
   const ChatsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  mui.Widget build(mui.BuildContext context, WidgetRef ref) {
     final chatsAsync = ref.watch(chatsProvider);
+    final themeState = ref.watch(themeNotifierProvider);
+    final authState = ref.watch(authControllerProvider);
+    final username = authState.profile?.username;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Contexta'),
+    return mui.Scaffold(
+      appBar: mui.AppBar(
+        title: mui.Column(
+          crossAxisAlignment: mui.CrossAxisAlignment.start,
+          mainAxisSize: mui.MainAxisSize.min,
+          children: [
+            const mui.Text('Contexta'),
+            if (themeState.showUsernameInHeader &&
+                username != null &&
+                username.isNotEmpty)
+              mui.Text(
+                username.startsWith('@') ? username : '@$username',
+                style: mui.Theme.of(context).textTheme.bodySmall,
+              ),
+          ],
+        ),
         actions: [
-          IconButton(
+          mui.IconButton(
             tooltip: 'Поиск и память',
-            icon: const Icon(Icons.search),
+            icon: const mui.Icon(mui.Icons.search),
             onPressed: () => context.push(AppRoutes.search),
           ),
-          IconButton(
+          mui.IconButton(
             tooltip: 'Настройки и двойник',
-            icon: const Icon(Icons.settings),
+            icon: const mui.Icon(mui.Icons.settings),
             onPressed: () => context.push(AppRoutes.settings),
           ),
         ],
       ),
       body: chatsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+        loading: () => const mui.Center(child: mui.CircularProgressIndicator()),
+        error: (err, _) => mui.Center(
+          child: mui.Column(
+            mainAxisSize: mui.MainAxisSize.min,
             children: [
-              Text('Ошибка загрузки чатов: $err'),
-              const SizedBox(height: 12),
-              FilledButton(
+              mui.Text('Ошибка загрузки чатов: $err'),
+              const mui.SizedBox(height: 12),
+              mui.FilledButton(
                 onPressed: () => ref.read(chatsProvider.notifier).refresh(),
-                child: const Text('Повторить'),
+                child: const mui.Text('Повторить'),
               ),
             ],
           ),
         ),
         data: (chats) {
           if (chats.isEmpty) {
-            return const Center(child: Text('Чатов пока нет'));
+            return const mui.Center(child: mui.Text('Чатов пока нет'));
           }
-          return RefreshIndicator(
+          return mui.RefreshIndicator(
             onRefresh: () => ref.read(chatsProvider.notifier).refresh(),
-            child: ListView.separated(
+            child: mui.ListView.separated(
               itemCount: chats.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
+              separatorBuilder: (_, _) => const mui.Divider(height: 1),
               itemBuilder: (context, index) {
                 final chat = chats[index];
                 final title = chat.title;
-                return ListTile(
-                  leading: CircleAvatar(
-                    child: Text(
+                return mui.ListTile(
+                  leading: mui.CircleAvatar(
+                    child: mui.Text(
                       title.isNotEmpty ? title[0].toUpperCase() : '?',
                     ),
                   ),
-                  title: Text(title),
-                  subtitle: Text(
+                  title: mui.Row(
+                    children: [
+                      mui.Expanded(child: mui.Text(title)),
+                      if (chat.twinEnabled)
+                        const mui.Padding(
+                          padding: mui.EdgeInsets.only(left: 6),
+                          child: mui.Icon(
+                            mui.Icons.auto_awesome,
+                            size: 16,
+                          ),
+                        ),
+                    ],
+                  ),
+                  subtitle: mui.Text(
                     chat.lastMessagePreview ?? 'Нет сообщений',
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    overflow: mui.TextOverflow.ellipsis,
                   ),
                   trailing: chat.unreadCount > 0
-                      ? Badge(label: Text('${chat.unreadCount}'))
+                      ? mui.Badge(label: mui.Text('${chat.unreadCount}'))
                       : null,
-                  onTap: () => context.push('/chats/${chat.id}'),
+                  onTap: () =>
+                      context.push(AppRoutes.chatDetailPath(chat.id.uuid)),
                 );
               },
             ),

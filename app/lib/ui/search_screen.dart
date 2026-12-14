@@ -1,6 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart' as fw;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart' as mui;
 
+import '../router/app_router.dart';
+import '../src/rust/third_party/contexta_common/models.dart';
 import '../state/twin_memory_controller.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
@@ -11,7 +15,7 @@ class SearchScreen extends ConsumerStatefulWidget {
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
-  final _queryController = TextEditingController();
+  final _queryController = mui.TextEditingController();
 
   @override
   void dispose() {
@@ -20,78 +24,96 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Future<void> _submit() async {
+    await ref.read(hasSeenSearchOnboardingProvider.notifier).markSeen();
     await ref
         .read(searchControllerProvider.notifier)
         .runSearch(_queryController.text);
   }
 
   @override
-  Widget build(BuildContext context) {
+  fw.Widget build(fw.BuildContext context) {
     final searchState = ref.watch(searchControllerProvider);
-    final toggleMemory = ref.watch(memoryToggleProvider);
+    final hasSeenOnboarding = ref.watch(hasSeenSearchOnboardingProvider);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Поиск и память')),
-      body: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
+    return mui.Scaffold(
+      appBar: mui.AppBar(title: const mui.Text('Поиск и память')),
+      body: mui.Padding(
+        padding: const mui.EdgeInsets.all(12),
+        child: mui.Column(
           children: [
-            Row(
+            if (!hasSeenOnboarding)
+              mui.Card(
+                margin: const mui.EdgeInsets.only(bottom: 10),
+                child: mui.ListTile(
+                  leading: const mui.Icon(mui.Icons.tips_and_updates),
+                  title: const mui.Text('Совет по поиску'),
+                  subtitle: const mui.Text(
+                    'Обычный запрос ищет по смыслу, а запрос в кавычках "фраза" — точное совпадение.',
+                  ),
+                  trailing: mui.TextButton(
+                    onPressed: () => ref
+                        .read(hasSeenSearchOnboardingProvider.notifier)
+                        .markSeen(),
+                    child: const mui.Text('Понятно'),
+                  ),
+                ),
+              ),
+            mui.Row(
               children: [
-                Expanded(
-                  child: TextField(
+                mui.Expanded(
+                  child: mui.TextField(
                     controller: _queryController,
-                    decoration: const InputDecoration(
-                      hintText: 'Найти сообщения или задачи в памяти...',
-                      border: OutlineInputBorder(),
+                    decoration: const mui.InputDecoration(
+                      hintText: 'Найти сообщения или "точную фразу"...',
+                      border: mui.OutlineInputBorder(),
                     ),
                     onSubmitted: (_) => _submit(),
                   ),
                 ),
-                const SizedBox(width: 8),
-                IconButton.filled(
+                const mui.SizedBox(width: 8),
+                mui.IconButton.filled(
                   onPressed: _submit,
-                  icon: const Icon(Icons.search),
+                  icon: const mui.Icon(mui.Icons.search),
                 ),
                 if (searchState.query.isNotEmpty) ...[
-                  const SizedBox(width: 4),
-                  IconButton(
+                  const mui.SizedBox(width: 4),
+                  mui.IconButton(
                     tooltip: 'Очистить',
                     onPressed: () {
                       _queryController.clear();
                       ref.read(searchControllerProvider.notifier).clear();
                     },
-                    icon: const Icon(Icons.clear),
+                    icon: const mui.Icon(mui.Icons.clear),
                   ),
                 ],
               ],
             ),
             if (searchState.parsed != null) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Распознано: ${searchState.parsed}',
-                  style: Theme.of(context).textTheme.bodySmall,
+              const mui.SizedBox(height: 8),
+              mui.Align(
+                alignment: mui.Alignment.centerLeft,
+                child: mui.Text(
+                  searchState.isExactMode
+                      ? 'Режим: точное совпадение ("${searchState.parsed!.query}")'
+                      : 'Режим: семантический (${searchState.parsed!.query})',
+                  style: mui.Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             ],
-            const SizedBox(height: 12),
-            Expanded(
+            const mui.SizedBox(height: 12),
+            mui.Expanded(
               child: searchState.isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const mui.Center(child: mui.CircularProgressIndicator())
                   : searchState.error != null
-                      ? Center(child: Text('Ошибка поиска: ${searchState.error}'))
+                      ? mui.Center(
+                          child: mui.Text('Ошибка поиска: ${searchState.error}'),
+                        )
                       : searchState.response == null
-                          ? const Center(
-                              child: Text('Введите запрос для поиска'),
+                          ? const mui.Center(
+                              child: mui.Text('Введите запрос для поиска'),
                             )
                           : _SearchResultsList(
                               response: searchState.response!,
-                              onToggleMemory: (id, done) async {
-                                await toggleMemory(memoryId: id, isDone: done);
-                                await _submit();
-                              },
                             ),
             ),
           ],
@@ -101,68 +123,47 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 }
 
-class _SearchResultsList extends StatelessWidget {
-  const _SearchResultsList({
-    required this.response,
-    required this.onToggleMemory,
-  });
+class _SearchResultsList extends fw.StatelessWidget {
+  const _SearchResultsList({required this.response});
 
-  final dynamic response;
-  final Future<void> Function(dynamic id, bool isDone) onToggleMemory;
+  final SearchResponseDto response;
 
   @override
-  Widget build(BuildContext context) {
-    final messages = (response.messages as List?) ?? const [];
-    final memories = (response.memories as List?) ?? const [];
+  fw.Widget build(fw.BuildContext context) {
+    final results = response.results;
 
-    if (messages.isEmpty && memories.isEmpty) {
-      return const Center(child: Text('Ничего не найдено'));
+    if (results.isEmpty) {
+      return const mui.Center(child: mui.Text('Ничего не найдено'));
     }
 
-    return ListView(
+    return mui.ListView(
       children: [
-        if (memories.isNotEmpty) ...[
-          Text(
-            'Память (${memories.length})',
-            style: Theme.of(context).textTheme.titleMedium,
+        if (response.aiAnswer != null && response.aiAnswer!.isNotEmpty) ...[
+          mui.Card(
+            child: mui.Padding(
+              padding: const mui.EdgeInsets.all(12),
+              child: mui.Text(response.aiAnswer!),
+            ),
           ),
-          const SizedBox(height: 4),
-          ...memories.map((item) {
-            final title = item.title ?? item.content ?? item.text ?? '$item';
-            final isDone = (item.isDone as bool?) ?? false;
-            return Card(
-              child: CheckboxListTile(
-                value: isDone,
-                title: Text('$title'),
-                onChanged: (val) {
-                  if (val != null) {
-                    onToggleMemory(item.id, val);
-                  }
-                },
-              ),
-            );
-          }),
-          const SizedBox(height: 12),
+          const mui.SizedBox(height: 8),
         ],
-        if (messages.isNotEmpty) ...[
-          Text(
-            'Сообщения (${messages.length})',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 4),
-          ...messages.map((msg) {
-            final body = msg.text ??
-                msg.transcript ??
-                msg.attachment?.fileName ??
-                '$msg';
-            return Card(
-              child: ListTile(
-                title: Text('$body'),
-                subtitle: Text('${msg.createdAt ?? ''}'),
-              ),
-            );
-          }),
-        ],
+        ...results.map((item) {
+          final msg = item.message;
+          final body = item.snippet ??
+              msg.text ??
+              msg.transcript ??
+              msg.attachment?.fileName ??
+              '[Сообщение]';
+          return mui.Card(
+            margin: const mui.EdgeInsets.symmetric(vertical: 4),
+            child: mui.ListTile(
+              title: mui.Text(body),
+              subtitle: mui.Text('${item.chatTitle} • ${msg.createdAt}'),
+              onTap: () =>
+                  context.push(AppRoutes.chatDetailPath(msg.chatId.uuid)),
+            ),
+          );
+        }),
       ],
     );
   }

@@ -1,42 +1,88 @@
-import 'package:flutter/material.dart';
+import 'package:dynamic_color/dynamic_color.dart';
+import 'package:flutter/material.dart' as fm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' as mui;
 
-import 'data/app_config.dart';
 import 'router/app_router.dart';
-import 'src/rust/frb_generated.dart';
 import 'state/theme_notifier.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  if (!AppConfig.useMock) {
-    await RustLib.init();
-  }
-  runApp(const ProviderScope(child: ContextaApp()));
+void main() {
+  fm.WidgetsFlutterBinding.ensureInitialized();
+  fm.runApp(
+    const ProviderScope(
+      child: ContextaApp(),
+    ),
+  );
 }
 
 class ContextaApp extends ConsumerWidget {
   const ContextaApp({super.key});
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final router = ref.watch(appRouterProvider);
-    final themeMode = ref.watch(themeNotifierProvider);
+  mui.ThemeMode _mapThemeMode(fm.ThemeMode mode) {
+    return switch (mode) {
+      fm.ThemeMode.light => mui.ThemeMode.light,
+      fm.ThemeMode.dark => mui.ThemeMode.dark,
+      fm.ThemeMode.system => mui.ThemeMode.system,
+    };
+  }
 
-    return MaterialApp.router(
-      title: 'Contexta Messenger',
-      themeMode: themeMode,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.indigo,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
-      routerConfig: router,
+  fm.ColorScheme? _toFlutterColorScheme(mui.ColorScheme? scheme) {
+    if (scheme == null) return null;
+    return fm.ColorScheme.fromSeed(
+      seedColor: fm.Color(scheme.primary.toARGB32()),
+      brightness: scheme.brightness == mui.Brightness.dark
+          ? fm.Brightness.dark
+          : fm.Brightness.light,
+    );
+  }
+
+  mui.ColorScheme? _toMuiColorScheme(fm.ColorScheme? scheme) {
+    if (scheme == null) return null;
+    return mui.ColorScheme.fromSeed(
+      seedColor: mui.Color(scheme.primary.toARGB32()),
+      brightness: scheme.brightness == fm.Brightness.dark
+          ? mui.Brightness.dark
+          : mui.Brightness.light,
+    );
+  }
+
+  @override
+  fm.Widget build(fm.BuildContext context, WidgetRef ref) {
+    final router = ref.watch(appRouterProvider);
+    final themeState = ref.watch(themeNotifierProvider);
+    final themeCache = ref.read(themeDataCacheProvider);
+
+    return DynamicColorBuilder(
+      builder: (mui.ColorScheme? lightDynamic, mui.ColorScheme? darkDynamic) {
+        final effectiveLight = themeState.useDynamicColor
+            ? _toFlutterColorScheme(lightDynamic)
+            : null;
+        final effectiveDark = themeState.useDynamicColor
+            ? _toFlutterColorScheme(darkDynamic)
+            : null;
+
+        final lightFlutterTheme =
+            themeCache.lightTheme(dynamicLight: effectiveLight);
+        final darkFlutterTheme =
+            themeCache.darkTheme(dynamicDark: effectiveDark);
+
+        final muiLight = mui.ThemeData(
+          useMaterial3: true,
+          colorScheme: _toMuiColorScheme(lightFlutterTheme.colorScheme),
+        );
+        final muiDark = mui.ThemeData(
+          useMaterial3: true,
+          colorScheme: _toMuiColorScheme(darkFlutterTheme.colorScheme),
+        );
+
+        return mui.MaterialApp.router(
+          title: 'Contexta Messenger',
+          themeMode: _mapThemeMode(themeState.themeMode),
+          theme: muiLight,
+          darkTheme: muiDark,
+          routerConfig: router,
+        );
+      },
     );
   }
 }

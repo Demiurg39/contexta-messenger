@@ -1,8 +1,11 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart' as mui;
 import 'package:uuid/uuid.dart';
 
+import '../router/app_router.dart';
 import '../state/chat_controller.dart';
+import '../state/twin_memory_controller.dart';
 
 class ChatDetailScreen extends ConsumerStatefulWidget {
   const ChatDetailScreen({super.key, required this.chatId});
@@ -14,7 +17,7 @@ class ChatDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
-  final _textController = TextEditingController();
+  final _textController = mui.TextEditingController();
   bool _sending = false;
 
   @override
@@ -38,24 +41,69 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  mui.Widget build(mui.BuildContext context) {
     final query = ChatMessagesQuery(chatId: widget.chatId);
     final messagesAsync = ref.watch(chatMessagesProvider(query));
+    final twinFraudState = ref.watch(twinAndFraudProvider);
+    final suggestedDraft = twinFraudState.draftByChat[widget.chatId];
 
-    return Scaffold(
-      appBar: AppBar(title: Text('Чат ${widget.chatId}')),
-      body: Column(
+    return mui.Scaffold(
+      appBar: mui.AppBar(
+        title: mui.Text('Чат ${widget.chatId.uuid.substring(0, 8)}'),
+        actions: [
+          mui.IconButton(
+            tooltip: 'Информация о чате',
+            icon: const mui.Icon(mui.Icons.info_outline),
+            onPressed: () =>
+                context.push(AppRoutes.chatInfoPath(widget.chatId.uuid)),
+          ),
+        ],
+      ),
+      body: mui.Column(
         children: [
-          Expanded(
+          if (suggestedDraft != null && suggestedDraft.isNotEmpty)
+            mui.Container(
+              width: double.infinity,
+              margin: const mui.EdgeInsets.fromLTRB(12, 8, 12, 0),
+              padding: const mui.EdgeInsets.all(10),
+              decoration: mui.BoxDecoration(
+                color: mui.Theme.of(context).colorScheme.secondaryContainer,
+                borderRadius: mui.BorderRadius.circular(12),
+              ),
+              child: mui.Row(
+                children: [
+                  const mui.Icon(mui.Icons.auto_awesome, size: 18),
+                  const mui.SizedBox(width: 8),
+                  mui.Expanded(
+                    child: mui.Text(
+                      'Черновик двойника: $suggestedDraft',
+                      maxLines: 2,
+                      overflow: mui.TextOverflow.ellipsis,
+                    ),
+                  ),
+                  mui.TextButton(
+                    onPressed: () {
+                      _textController.text = suggestedDraft;
+                      ref
+                          .read(twinAndFraudProvider.notifier)
+                          .consumeDraft(widget.chatId);
+                    },
+                    child: const mui.Text('Вставить'),
+                  ),
+                ],
+              ),
+            ),
+          mui.Expanded(
             child: messagesAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (err, _) => Center(child: Text('Ошибка: $err')),
+              loading: () =>
+                  const mui.Center(child: mui.CircularProgressIndicator()),
+              error: (err, _) => mui.Center(child: mui.Text('Ошибка: $err')),
               data: (messages) {
                 if (messages.isEmpty) {
-                  return const Center(child: Text('Сообщений пока нет'));
+                  return const mui.Center(child: mui.Text('Сообщений пока нет'));
                 }
-                return ListView.builder(
-                  padding: const EdgeInsets.all(12),
+                return mui.ListView.builder(
+                  padding: const mui.EdgeInsets.all(12),
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
                     final msg = messages[index];
@@ -63,11 +111,15 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
                         msg.transcript ??
                         msg.attachment?.fileName ??
                         '[Вложение]';
-                    return Card(
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      child: ListTile(
-                        title: Text(body),
-                        subtitle: Text('${msg.createdAt}'),
+                    return mui.Card(
+                      margin: const mui.EdgeInsets.symmetric(vertical: 4),
+                      child: mui.ListTile(
+                        title: mui.Text(body),
+                        subtitle: mui.Text(
+                          msg.sentByTwin
+                              ? 'Двойник • ${msg.createdAt}'
+                              : '${msg.createdAt}',
+                        ),
                       ),
                     );
                   },
@@ -75,25 +127,25 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
               },
             ),
           ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Row(
+          mui.SafeArea(
+            child: mui.Padding(
+              padding: const mui.EdgeInsets.all(8),
+              child: mui.Row(
                 children: [
-                  Expanded(
-                    child: TextField(
+                  mui.Expanded(
+                    child: mui.TextField(
                       controller: _textController,
-                      decoration: const InputDecoration(
+                      decoration: const mui.InputDecoration(
                         hintText: 'Введите сообщение...',
-                        border: OutlineInputBorder(),
+                        border: mui.OutlineInputBorder(),
                       ),
                       onSubmitted: (_) => _send(),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
+                  const mui.SizedBox(width: 8),
+                  mui.IconButton.filled(
                     onPressed: _sending ? null : _send,
-                    icon: const Icon(Icons.send),
+                    icon: const mui.Icon(mui.Icons.send),
                   ),
                 ],
               ),

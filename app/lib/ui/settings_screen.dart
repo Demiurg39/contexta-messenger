@@ -1,8 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' as fm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart' as mui;
 
+import '../router/app_router.dart';
 import '../services/platform_services.dart';
 import '../src/rust/third_party/contexta_common/models.dart';
+import '../state/auth_controller.dart';
 import '../state/theme_notifier.dart';
 import '../state/twin_memory_controller.dart';
 
@@ -14,9 +18,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  final _personaController = TextEditingController();
-  final _delayController = TextEditingController(text: '15');
-  final _tokenController = TextEditingController();
+  final _personaController = mui.TextEditingController();
+  final _delayController = mui.TextEditingController(text: '15');
+  final _tokenController = mui.TextEditingController();
 
   bool _initializedFromDto = false;
   bool _twinEnabled = false;
@@ -52,8 +56,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             autoReplyDelaySecs: delay < 0 ? 0 : delay,
           );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Настройки двойника сохранены')),
+        mui.ScaffoldMessenger.of(context).showSnackBar(
+          const mui.SnackBar(content: mui.Text('Настройки двойника сохранены')),
         );
       }
     } finally {
@@ -66,76 +70,117 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (token.isEmpty) return;
     await ref.read(platformServicesProvider).registerPushToken(token);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Токен устройства зарегистрирован')),
+      mui.ScaffoldMessenger.of(context).showSnackBar(
+        const mui.SnackBar(content: mui.Text('Токен устройства зарегистрирован')),
       );
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final themeMode = ref.watch(themeNotifierProvider);
+  mui.Widget build(mui.BuildContext context) {
+    final themeState = ref.watch(themeNotifierProvider);
     final twinAsync = ref.watch(twinSettingsProvider);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Настройки и ИИ-двойник')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+    return mui.Scaffold(
+      appBar: mui.AppBar(title: const mui.Text('Настройки и ИИ-двойник')),
+      body: mui.ListView(
+        padding: const mui.EdgeInsets.all(16),
         children: [
-          Text('Тема оформления', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          SegmentedButton<ThemeMode>(
+          mui.ListTile(
+            contentPadding: mui.EdgeInsets.zero,
+            leading: const mui.Icon(mui.Icons.person_outline),
+            title: const mui.Text('Профиль'),
+            trailing: const mui.Icon(mui.Icons.chevron_right),
+            onTap: () => context.push(AppRoutes.profile),
+          ),
+          mui.ListTile(
+            contentPadding: mui.EdgeInsets.zero,
+            leading: const mui.Icon(mui.Icons.contacts_outlined),
+            title: const mui.Text('Контакты'),
+            trailing: const mui.Icon(mui.Icons.chevron_right),
+            onTap: () => context.push(AppRoutes.contacts),
+          ),
+          const mui.Divider(height: 24),
+          mui.Text(
+            'Тема оформления',
+            style: mui.Theme.of(context).textTheme.titleMedium,
+          ),
+          const mui.SizedBox(height: 8),
+          mui.SegmentedButton<fm.ThemeMode>(
             segments: const [
-              ButtonSegment(
-                value: ThemeMode.system,
-                label: Text('Система'),
-                icon: Icon(Icons.brightness_auto),
+              mui.ButtonSegment(
+                value: fm.ThemeMode.system,
+                label: mui.Text('Система'),
+                icon: mui.Icon(mui.Icons.brightness_auto),
               ),
-              ButtonSegment(
-                value: ThemeMode.light,
-                label: Text('Светлая'),
-                icon: Icon(Icons.light_mode),
+              mui.ButtonSegment(
+                value: fm.ThemeMode.light,
+                label: mui.Text('Светлая'),
+                icon: mui.Icon(mui.Icons.light_mode),
               ),
-              ButtonSegment(
-                value: ThemeMode.dark,
-                label: Text('Тёмная'),
-                icon: Icon(Icons.dark_mode),
+              mui.ButtonSegment(
+                value: fm.ThemeMode.dark,
+                label: mui.Text('Тёмная'),
+                icon: mui.Icon(mui.Icons.dark_mode),
               ),
             ],
-            selected: {themeMode},
+            selected: {themeState.themeMode},
             onSelectionChanged: (selection) {
-              ref.read(themeNotifierProvider.notifier).setThemeMode(selection.first);
+              ref
+                  .read(themeNotifierProvider.notifier)
+                  .setThemeMode(selection.first);
             },
           ),
-          const Divider(height: 32),
-          Text('ИИ-двойник', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
+          const mui.SizedBox(height: 8),
+          mui.SwitchListTile(
+            contentPadding: mui.EdgeInsets.zero,
+            title: const mui.Text('Показывать @username в шапке'),
+            value: themeState.showUsernameInHeader,
+            onChanged: (val) => ref
+                .read(themeNotifierProvider.notifier)
+                .setShowUsernameInHeader(val),
+          ),
+          mui.SwitchListTile(
+            contentPadding: mui.EdgeInsets.zero,
+            title: const mui.Text('Системная палитра Material You'),
+            value: themeState.useDynamicColor,
+            onChanged: (val) => ref
+                .read(themeNotifierProvider.notifier)
+                .setUseDynamicColor(val),
+          ),
+          const mui.Divider(height: 32),
+          mui.Text(
+            'ИИ-двойник',
+            style: mui.Theme.of(context).textTheme.titleMedium,
+          ),
+          const mui.SizedBox(height: 8),
           twinAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (err, _) => Text('Ошибка настроек двойника: $err'),
+            loading: () =>
+                const mui.Center(child: mui.CircularProgressIndicator()),
+            error: (err, _) => mui.Text('Ошибка настроек двойника: $err'),
             data: (dto) {
               _syncOnce(dto);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              return mui.Column(
+                crossAxisAlignment: mui.CrossAxisAlignment.stretch,
                 children: [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Включить автоответ двойника'),
+                  mui.SwitchListTile(
+                    contentPadding: mui.EdgeInsets.zero,
+                    title: const mui.Text('Включить автоответ двойника'),
                     value: _twinEnabled,
                     onChanged: (val) => setState(() => _twinEnabled = val),
                   ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<TwinMode>(
+                  const mui.SizedBox(height: 8),
+                  mui.DropdownButtonFormField<TwinMode>(
                     initialValue: _twinMode,
-                    decoration: const InputDecoration(
+                    decoration: const mui.InputDecoration(
                       labelText: 'Режим двойника',
-                      border: OutlineInputBorder(),
+                      border: mui.OutlineInputBorder(),
                     ),
                     items: TwinMode.values
                         .map(
-                          (m) => DropdownMenuItem(
+                          (m) => mui.DropdownMenuItem(
                             value: m,
-                            child: Text(m.name),
+                            child: mui.Text(m.name),
                           ),
                         )
                         .toList(),
@@ -143,53 +188,62 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       if (val != null) setState(() => _twinMode = val);
                     },
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
+                  const mui.SizedBox(height: 12),
+                  mui.TextField(
                     controller: _delayController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
+                    keyboardType: mui.TextInputType.number,
+                    decoration: const mui.InputDecoration(
                       labelText: 'Задержка автоответа (сек)',
-                      border: OutlineInputBorder(),
+                      border: mui.OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
+                  const mui.SizedBox(height: 12),
+                  mui.TextField(
                     controller: _personaController,
                     maxLines: 3,
-                    decoration: const InputDecoration(
+                    decoration: const mui.InputDecoration(
                       labelText: 'Промпт / стиль поведения',
-                      border: OutlineInputBorder(),
+                      border: mui.OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  FilledButton(
+                  const mui.SizedBox(height: 12),
+                  mui.FilledButton(
                     onPressed: _saving ? null : _saveTwin,
-                    child: const Text('Сохранить настройки двойника'),
+                    child: const mui.Text('Сохранить настройки двойника'),
                   ),
                 ],
               );
             },
           ),
-          const Divider(height: 32),
-          Text('Устройство', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Row(
+          const mui.Divider(height: 32),
+          mui.Text(
+            'Устройство и сессия',
+            style: mui.Theme.of(context).textTheme.titleMedium,
+          ),
+          const mui.SizedBox(height: 8),
+          mui.Row(
             children: [
-              Expanded(
-                child: TextField(
+              mui.Expanded(
+                child: mui.TextField(
                   controller: _tokenController,
-                  decoration: const InputDecoration(
+                  decoration: const mui.InputDecoration(
                     hintText: 'Push token (опционально)',
-                    border: OutlineInputBorder(),
+                    border: mui.OutlineInputBorder(),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              OutlinedButton(
+              const mui.SizedBox(width: 8),
+              mui.OutlinedButton(
                 onPressed: _registerToken,
-                child: const Text('Регистрация'),
+                child: const mui.Text('Регистрация'),
               ),
             ],
+          ),
+          const mui.SizedBox(height: 16),
+          mui.OutlinedButton.icon(
+            onPressed: () => ref.read(authControllerProvider.notifier).logout(),
+            icon: const mui.Icon(mui.Icons.logout),
+            label: const mui.Text('Выйти из аккаунта'),
           ),
         ],
       ),

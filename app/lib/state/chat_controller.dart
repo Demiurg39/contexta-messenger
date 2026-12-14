@@ -96,6 +96,44 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
       state = AsyncData(current.where((c) => c.id != chatId).toList());
     }
   }
+
+  Future<void> clearChatHistory(UuidValue chatId) async {
+    await ref.read(chatRepositoryProvider).clearChatHistory(chatId: chatId);
+    ref.invalidate(chatMessagesProvider);
+  }
+
+  Future<void> setTwinEnabled({
+    required List<UuidValue> chatIds,
+    required bool enabled,
+  }) async {
+    await ref.read(chatRepositoryProvider).setTwinForChats(
+          chatIds: chatIds,
+          enabled: enabled,
+        );
+    final current = state.asData?.value;
+    if (current == null) return;
+    final setIds = chatIds.toSet();
+    state = AsyncData(
+      current
+          .map(
+            (chat) => setIds.contains(chat.id)
+                ? ChatSummary(
+                    id: chat.id,
+                    kind: chat.kind,
+                    title: chat.title,
+                    avatarUrl: chat.avatarUrl,
+                    lastMessagePreview: chat.lastMessagePreview,
+                    lastMessageAt: chat.lastMessageAt,
+                    unreadCount: chat.unreadCount,
+                    twinEnabled: enabled,
+                    isMuted: chat.isMuted,
+                    isArchived: chat.isArchived,
+                  )
+                : chat,
+          )
+          .toList(),
+    );
+  }
 }
 
 final chatsProvider = AsyncNotifierProvider<ChatsNotifier, List<ChatSummary>>(
@@ -225,4 +263,61 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
 final chatMessagesProvider = AsyncNotifierProvider.family<
     ChatMessagesNotifier, List<MessageDto>, ChatMessagesQuery>(
   ChatMessagesNotifier.new,
+);
+
+class ChatInfoNotifier extends AsyncNotifier<ChatInfoDto> {
+  ChatInfoNotifier(this._chatId);
+
+  final UuidValue _chatId;
+
+  @override
+  Future<ChatInfoDto> build() async {
+    ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
+      next.whenData((event) {
+        if (event case ServerEvent_MemoryUpdated(:final memory)) {
+          if (memory.chatId != _chatId) return;
+          final current = state.asData?.value;
+          if (current == null) return;
+          final updatedMemories = current.memories.map((m) {
+            return m.id == memory.id ? memory : m;
+          }).toList();
+          state = AsyncData(
+            ChatInfoDto(
+              chat: current.chat,
+              peerProfile: current.peerProfile,
+              description: current.description,
+              memberCount: current.memberCount,
+              memories: updatedMemories,
+              media: current.media,
+              files: current.files,
+              links: current.links,
+              sharedGroups: current.sharedGroups,
+            ),
+          );
+        }
+      });
+    });
+
+    return ref.read(chatRepositoryProvider).getChatInfo(chatId: _chatId);
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(
+      () => ref.read(chatRepositoryProvider).getChatInfo(chatId: _chatId),
+    );
+  }
+
+  Future<void> setTwinEnabled(bool enabled) async {
+    await ref.read(chatsProvider.notifier).setTwinEnabled(
+          chatIds: [_chatId],
+          enabled: enabled,
+        );
+    await refresh();
+  }
+}
+
+final chatInfoProvider =
+    AsyncNotifierProvider.family<ChatInfoNotifier, ChatInfoDto, UuidValue>(
+  ChatInfoNotifier.new,
 );

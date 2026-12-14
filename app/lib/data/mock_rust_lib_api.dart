@@ -19,6 +19,9 @@ class MockRustLibApi implements RustLibApi {
   final StreamController<ServerEvent> _eventsController =
       StreamController<ServerEvent>.broadcast();
 
+  final List<FraudAlertDto> _fraudAlerts = [];
+  final Set<UuidValue> _blockedUserIds = {};
+
   late UserProfile _me = UserProfile(
     id: currentUserId,
     phone: '+996555000111',
@@ -133,6 +136,11 @@ class MockRustLibApi implements RustLibApi {
     ),
   ];
 
+  List<FraudAlertDto> get activeFraudAlerts =>
+      _fraudAlerts.where((a) => !a.isDismissed).toList(growable: false);
+
+  Set<UuidValue> get blockedUserIds => Set.unmodifiable(_blockedUserIds);
+
   void emitGhostText({required UuidValue chatId, required String suggestedText}) {
     _eventsController.add(
       ServerEvent.twinDraftSuggested(
@@ -143,21 +151,23 @@ class MockRustLibApi implements RustLibApi {
   }
 
   void emitFraudAlert({required UuidValue chatId, String? messageId}) {
-    _eventsController.add(
-      ServerEvent.fraudAlertRaised(
-        alert: FraudAlertDto(
-          id: UuidValue.fromString(_uuid.v4()),
-          chatId: chatId,
-          messageId: messageId != null ? UuidValue.fromString(messageId) : null,
-          severity: FraudSeverity.high,
-          category: 'phishing',
-          reason: 'Запрос кодов подтверждения или подозрительная ссылка',
-          confidence: 0.94,
-          isDismissed: false,
-          createdAt: DateTime.now(),
-        ),
-      ),
+    final alert = FraudAlertDto(
+      id: UuidValue.fromString(_uuid.v4()),
+      chatId: chatId,
+      messageId: messageId != null ? UuidValue.fromString(messageId) : null,
+      severity: FraudSeverity.high,
+      category: 'phishing',
+      reason: 'Запрос кодов подтверждения или подозрительная ссылка',
+      confidence: 0.94,
+      isDismissed: false,
+      createdAt: DateTime.now(),
     );
+    _fraudAlerts.add(alert);
+    _eventsController.add(ServerEvent.fraudAlertRaised(alert: alert));
+  }
+
+  Future<void> dispose() async {
+    await _eventsController.close();
   }
 
   @override
@@ -226,9 +236,28 @@ class MockRustLibApi implements RustLibApi {
   Future<UserProfile> crateApiAuthGetMyProfile() async => _me;
 
   @override
-  Future<UserProfile> crateApiAuthLookupUser({required String query}) async =>
-      _me;
-
+  Future<UserProfile> crateApiAuthLookupUser({required String query}) async {
+    final normalized = query.trim().toLowerCase();
+    if (normalized.isEmpty ||
+        normalized == _me.username?.toLowerCase() ||
+        normalized == _me.phone.toLowerCase()) {
+      return _me;
+    }
+    return UserProfile(
+      id: UuidValue.fromString(_uuid.v4()),
+      phone: query.startsWith('+') ? query.trim() : '+996555000199',
+      firstName: query,
+      lastName: null,
+      displayName: query,
+      username: query.startsWith('@') ? query.substring(1) : query,
+      bio: 'Найденный пользователь (mock)',
+      birthday: null,
+      avatarUrl: null,
+      isProfileComplete: true,
+      isOnline: false,
+      lastSeenAt: DateTime.now().subtract(const Duration(minutes: 10)),
+    );
+  }
   @override
   Future<UserProfile> crateApiAuthUpdateProfile({
     String? firstName,
@@ -318,7 +347,26 @@ class MockRustLibApi implements RustLibApi {
   Future<void> crateApiChatsSetTwinForChats({
     required List<UuidValue> chatIds,
     required bool enabled,
-  }) async {}
+  }) async {
+    final targetSet = chatIds.toSet();
+    for (var i = 0; i < _chats.length; i++) {
+      final item = _chats[i];
+      if (targetSet.contains(item.id)) {
+        _chats[i] = ChatSummary(
+          id: item.id,
+          kind: item.kind,
+          title: item.title,
+          avatarUrl: item.avatarUrl,
+          lastMessagePreview: item.lastMessagePreview,
+          lastMessageAt: item.lastMessageAt,
+          unreadCount: item.unreadCount,
+          twinEnabled: enabled,
+          isMuted: item.isMuted,
+          isArchived: item.isArchived,
+        );
+      }
+    }
+  }
 
   @override
   Future<List<MessageDto>> crateApiMessagesGetMessages({
@@ -540,10 +588,27 @@ class MockRustLibApi implements RustLibApi {
   @override
   Future<void> crateApiTwinDismissFraudAlert({
     required UuidValue alertId,
-  }) async {}
+  }) async {
+    final idx = _fraudAlerts.indexWhere((a) => a.id == alertId);
+    if (idx == -1) return;
+    final old = _fraudAlerts[idx];
+    _fraudAlerts[idx] = FraudAlertDto(
+      id: old.id,
+      chatId: old.chatId,
+      messageId: old.messageId,
+      severity: old.severity,
+      category: old.category,
+      reason: old.reason,
+      confidence: old.confidence,
+      isDismissed: true,
+      createdAt: old.createdAt,
+    );
+  }
 
   @override
-  Future<void> crateApiTwinBlockUser({required UuidValue userId}) async {}
+  Future<void> crateApiTwinBlockUser({required UuidValue userId}) async {
+    _blockedUserIds.add(userId);
+  }
 
   @override
   Future<void> crateApiTwinRegisterDevice({
