@@ -1,0 +1,402 @@
+import 'package:flutter/material.dart';
+
+import '../../models/ui_models.dart';
+import '../../theme/app_tokens.dart';
+import '../../theme/messenger_theme_ext.dart';
+import '../../widgets/antifraud_banner.dart';
+import '../../widgets/chat_input_bar.dart';
+import '../../widgets/message_bubble.dart';
+import '../../widgets/thread_filter_bar.dart';
+
+enum ChatHeaderMenuAction {
+  notifications,
+  search,
+  toggleTwin,
+  clearHistory,
+  deleteChat,
+}
+
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({
+    super.key,
+    required this.chatTitle,
+    required this.messages,
+    required this.threads,
+    required this.onSendText,
+    required this.onVoiceRecorded,
+    required this.onAttachPressed,
+    this.chatSubtitle,
+    this.avatarUrl,
+    this.initials = '',
+    this.isTwinActive = false,
+    this.isMuted = false,
+    this.selectedThreadId,
+    this.onSelectThread,
+    this.onTapThreadMessage,
+    this.fraudAlert,
+    this.onBlockFraud,
+    this.onDismissFraud,
+    this.ghostText,
+    this.onGhostTextAccepted,
+    this.onGhostTextDismissed,
+    this.onToggleVoicePlay,
+    this.onSeekVoice,
+    this.onOpenProfile,
+    this.onBack,
+    this.onMenuAction,
+    this.showBackButton = true,
+  });
+
+  final String chatTitle;
+  final String? chatSubtitle;
+  final String? avatarUrl;
+  final String initials;
+  final List<ChatMessageItemModel> messages;
+  final List<ChatThreadChip> threads;
+  final ValueChanged<String> onSendText;
+  final ValueChanged<Duration> onVoiceRecorded;
+  final VoidCallback onAttachPressed;
+
+  final bool isTwinActive;
+  final bool isMuted;
+  final String? selectedThreadId;
+  final ValueChanged<String?>? onSelectThread;
+  final ValueChanged<String>? onTapThreadMessage;
+
+  final FraudAlertModel? fraudAlert;
+  final VoidCallback? onBlockFraud;
+  final VoidCallback? onDismissFraud;
+
+  final String? ghostText;
+  final ValueChanged<String>? onGhostTextAccepted;
+  final VoidCallback? onGhostTextDismissed;
+
+  final ValueChanged<String>? onToggleVoicePlay;
+  final void Function(String messageId, double fraction)? onSeekVoice;
+
+  final VoidCallback? onOpenProfile;
+  final VoidCallback? onBack;
+  final ValueChanged<ChatHeaderMenuAction>? onMenuAction;
+  final bool showBackButton;
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  String? _localSelectedThreadId;
+
+  String? get _activeThreadId => widget.onSelectThread != null
+      ? widget.selectedThreadId
+      : _localSelectedThreadId;
+
+  void _handleSelectThread(String? threadId) {
+    if (widget.onSelectThread != null) {
+      widget.onSelectThread!(threadId);
+    } else {
+      setState(() => _localSelectedThreadId = threadId);
+    }
+  }
+
+  String _computedInitials() {
+    if (widget.initials.trim().isNotEmpty) return widget.initials.trim();
+    final parts = widget.chatTitle
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) return parts.first.characters.take(2).toString();
+    return '${parts.first.characters.first}${parts.last.characters.first}'
+        .toUpperCase();
+  }
+
+  List<ChatMessageItemModel> _filteredMessages() {
+    final threadId = _activeThreadId;
+    if (threadId == null || threadId.isEmpty) return widget.messages;
+    return widget.messages.where((m) => m.threadId == threadId).toList();
+  }
+
+  Widget _buildEmptyFeed(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isThreadFiltered =
+        _activeThreadId != null && _activeThreadId!.isNotEmpty;
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 280),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isThreadFiltered
+                    ? Icons.forum_outlined
+                    : Icons.chat_bubble_outline_rounded,
+                size: 28,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                isThreadFiltered
+                    ? 'В этой ветке пока нет сообщений'
+                    : 'Сообщений пока нет',
+                textAlign: TextAlign.center,
+                style: textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                isThreadFiltered
+                    ? 'Выберите другую ветку сверху или вернитесь ко всей переписке.'
+                    : 'Напишите первое сообщение в поле ниже.',
+                textAlign: TextAlign.center,
+                style: textTheme.bodySmall,
+              ),
+              if (isThreadFiltered) ...[
+                const SizedBox(height: AppSpacing.md),
+                OutlinedButton(
+                  onPressed: () => _handleSelectThread(null),
+                  child: const Text('Показать все'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final ext = context.messengerExt;
+
+    final visibleMessages = _filteredMessages();
+
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        titleSpacing: widget.showBackButton ? 0 : AppSpacing.md,
+        leading: widget.showBackButton
+            ? IconButton(
+          onPressed:
+          widget.onBack ?? () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.arrow_back_rounded),
+          tooltip: 'Назад',
+        )
+            : null,
+        title: InkWell(
+          onTap: widget.onOpenProfile,
+          borderRadius: AppRadii.chipRadius,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xs,
+              vertical: AppSpacing.xxs,
+            ),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 18,
+                  backgroundColor: scheme.secondaryContainer,
+                  foregroundColor: scheme.onSecondaryContainer,
+                  backgroundImage:
+                  widget.avatarUrl != null && widget.avatarUrl!.isNotEmpty
+                      ? NetworkImage(widget.avatarUrl!)
+                      : null,
+                  child: widget.avatarUrl == null || widget.avatarUrl!.isEmpty
+                      ? Text(
+                    _computedInitials(),
+                    style: textTheme.labelMedium?.copyWith(
+                      color: scheme.onSecondaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  )
+                      : null,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              widget.chatTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleSmall,
+                            ),
+                          ),
+                          if (widget.isTwinActive) ...[
+                            const SizedBox(width: 5),
+                            Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 14,
+                              color: ext.twinIndicator,
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (widget.chatSubtitle != null &&
+                          widget.chatSubtitle!.isNotEmpty)
+                        Text(
+                          widget.chatSubtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.labelSmall,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          PopupMenuButton<ChatHeaderMenuAction>(
+            icon: const Icon(Icons.more_vert_rounded),
+            tooltip: 'Меню чата',
+            onSelected: (action) => widget.onMenuAction?.call(action),
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: ChatHeaderMenuAction.notifications,
+                child: Row(
+                  children: [
+                    Icon(
+                      widget.isMuted
+                          ? Icons.notifications_active_outlined
+                          : Icons.notifications_off_outlined,
+                      size: 18,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(
+                      widget.isMuted ? 'Включить уведомления' : 'Уведомления',
+                    ),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: ChatHeaderMenuAction.search,
+                child: Row(
+                  children: [
+                    Icon(Icons.search_rounded, size: 18),
+                    SizedBox(width: AppSpacing.sm),
+                    Text('Поиск'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: ChatHeaderMenuAction.toggleTwin,
+                child: Row(
+                  children: [
+                    const Icon(Icons.auto_awesome_rounded, size: 18),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(
+                      widget.isTwinActive
+                          ? 'Выключить двойника'
+                          : 'Включить двойника',
+                    ),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: ChatHeaderMenuAction.clearHistory,
+                child: Row(
+                  children: [
+                    Icon(Icons.cleaning_services_outlined, size: 18),
+                    SizedBox(width: AppSpacing.sm),
+                    Text('Очистить историю'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: ChatHeaderMenuAction.deleteChat,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: scheme.error,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(
+                      'Удалить чат',
+                      style: TextStyle(color: scheme.error),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: ext.hairlineBorder),
+        ),
+      ),
+      body: Column(
+        children: [
+          if (widget.fraudAlert != null)
+            AntifraudBanner(
+              alert: widget.fraudAlert!,
+              onBlock: widget.onBlockFraud ?? () {},
+              onDismiss: widget.onDismissFraud ?? () {},
+            ),
+          ThreadFilterBar(
+            threads: widget.threads,
+            selectedThreadId: _activeThreadId,
+            onSelectThread: _handleSelectThread,
+          ),
+          Expanded(
+            child: visibleMessages.isEmpty
+                ? _buildEmptyFeed(context)
+                : ListView.builder(
+              reverse: true,
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+              itemCount: visibleMessages.length,
+              itemBuilder: (context, index) {
+                final msg = visibleMessages[index];
+                return MessageBubble(
+                  message: msg,
+                  onTapThreadTag: (threadId) {
+                    _handleSelectThread(threadId);
+                    widget.onTapThreadMessage?.call(msg.id);
+                  },
+                  onToggleVoicePlay: widget.onToggleVoicePlay == null
+                      ? null
+                      : () => widget.onToggleVoicePlay!(msg.id),
+                  onSeekVoice: widget.onSeekVoice == null
+                      ? null
+                      : (fraction) =>
+                      widget.onSeekVoice!(msg.id, fraction),
+                );
+              },
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: scheme.surface,
+              border: Border(
+                top: BorderSide(color: ext.hairlineBorder),
+              ),
+            ),
+            child: ChatInputBar(
+              onSendText: widget.onSendText,
+              onAttachPressed: widget.onAttachPressed,
+              onVoiceRecorded: widget.onVoiceRecorded,
+              ghostText: widget.ghostText,
+              onGhostTextAccepted: widget.onGhostTextAccepted,
+              onGhostTextDismissed: widget.onGhostTextDismissed,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
