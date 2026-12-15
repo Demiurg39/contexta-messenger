@@ -11,6 +11,7 @@ import 'data/app_config.dart';
 import 'router/app_router.dart';
 import 'src/rust/frb_generated.dart';
 import 'state/theme_notifier.dart';
+import 'services/biometric_and_push_service.dart';
 
 void main() {
   fm.WidgetsFlutterBinding.ensureInitialized();
@@ -42,6 +43,10 @@ String _resolveDbPath(String configuredPath) {
   if (file.isAbsolute) return configuredPath;
   return '${Directory.systemTemp.path}${Platform.pathSeparator}$configuredPath';
 }
+
+final _pushDeepLinkStreamProvider = StreamProvider<String>((ref) {
+  return ref.watch(pushNotificationsServiceProvider).chatDeepLinks;
+});
 
 class ContextaApp extends ConsumerWidget {
   const ContextaApp({super.key});
@@ -79,6 +84,15 @@ class ContextaApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
     final themeState = ref.watch(themeNotifierProvider);
     final themeCache = ref.read(themeDataCacheProvider);
+
+    ref.listen<AsyncValue<String>>(_pushDeepLinkStreamProvider, (_, next) {
+      next.whenData((chatId) {
+        final cleaned = chatId.trim();
+        if (cleaned.isNotEmpty) {
+          router.go(AppRoutes.chatDetailPath(cleaned));
+        }
+      });
+    });
 
     return DynamicColorBuilder(
       builder: (mui.ColorScheme? lightDynamic, mui.ColorScheme? darkDynamic) {

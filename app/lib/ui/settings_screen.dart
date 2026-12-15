@@ -27,6 +27,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _twinEnabled = false;
   TwinMode _twinMode = TwinMode.values.first;
   bool _saving = false;
+  bool _biometricAvailable = false;
+  bool _biometricUnlocked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(_checkBiometrics);
+  }
+
+  Future<void> _checkBiometrics() async {
+    final bio = ref.read(biometricAuthServiceProvider);
+    final available = await bio.isBiometricAvailable();
+    if (mounted) {
+      setState(() => _biometricAvailable = available);
+    }
+  }
+
+  Future<void> _authenticateBiometric() async {
+    final bio = ref.read(biometricAuthServiceProvider);
+    final ok = await bio.authenticate(
+      localizedReason: 'Подтвердите вход с помощью биометрии',
+    );
+    if (!mounted) return;
+    setState(() => _biometricUnlocked = ok);
+    mui.ScaffoldMessenger.of(context).showSnackBar(
+      mui.SnackBar(
+        content: mui.Text(
+          ok
+              ? 'Биометрическая проверка пройдена'
+              : 'Биометрия недоступна или отменена',
+        ),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -242,6 +276,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 child: const mui.Text('Регистрация'),
               ),
             ],
+          ),
+          const mui.SizedBox(height: 12),
+          mui.OutlinedButton.icon(
+            onPressed: _authenticateBiometric,
+            icon: const mui.Icon(mui.Icons.fingerprint),
+            label: mui.Text(
+              _biometricUnlocked
+                  ? 'Биометрия подтверждена (проверить снова)'
+                  : _biometricAvailable
+                      ? 'Проверить биометрию'
+                      : 'Биометрия / защита сессии',
+            ),
           ),
           const mui.SizedBox(height: 16),
           mui.OutlinedButton.icon(
