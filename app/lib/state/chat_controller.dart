@@ -3,20 +3,35 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../data/app_config.dart';
 import '../src/rust/api/events.dart';
+import '../src/rust/third_party/contexta_common/events.dart';
 import '../src/rust/third_party/contexta_common/models.dart';
 import 'app_providers.dart';
+import 'auth_controller.dart';
 
 final serverEventsStreamProvider = StreamProvider<ServerEvent>((ref) {
+  if (!AppConfig.useMock) {
+    final auth = ref.watch(authControllerProvider);
+    if (!auth.isAuthenticated || auth.accessToken == null) {
+      return const Stream.empty();
+    }
+  }
+
   final repo = ref.watch(twinAndEventsRepositoryProvider);
   final controller = StreamController<ServerEvent>();
   StreamSubscription<ServerEvent>? sub;
 
-  sub = repo.subscribeEvents().listen(
-    controller.add,
-    onError: controller.addError,
-    onDone: controller.close,
-  );
+  try {
+    sub = repo.subscribeEvents().listen(
+      controller.add,
+      onError: controller.addError,
+      onDone: controller.close,
+    );
+  } catch (e, st) {
+    controller.addError(e, st);
+    unawaited(controller.close());
+  }
 
   ref.onDispose(() async {
     await sub?.cancel();
@@ -258,6 +273,43 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
       state = AsyncData([...current, sent]);
     }
   }
+
+  UuidValue? _targetMessageId;
+  UuidValue? get targetMessageId => _targetMessageId;
+
+  // Запрашивает программный скролл к конкретному messageId (из поиска или «Памяти»)
+  void requestScrollToMessage(UuidValue messageId) {
+    _targetMessageId = messageId;
+    final current = state.asData?.value;
+    if (current != null) {
+      state = AsyncData(List<MessageDto>.from(current));
+    }
+  }
+
+  void clearTargetMessage() {
+    _targetMessageId = null;
+  }
+
+  // Загружает более старые сообщения по курсору beforeId без дублей
+  Future<void> loadMore() async {
+    final current = state.asData?.value;
+    if (current == null || current.isEmpty) return;
+
+    final oldestId = current.first.id;
+    final older = await ref.read(messageRepositoryProvider).getMessages(
+          chatId: _query.chatId,
+          threadId: _query.threadId,
+          beforeId: oldestId,
+          limit: _query.limit,
+        );
+    if (older.isEmpty) return;
+
+    final existingIds = current.map((m) => m.id).toSet();
+    final uniqueOlder = older.where((m) => !existingIds.contains(m.id)).toList();
+    if (uniqueOlder.isNotEmpty) {
+      state = AsyncData([...uniqueOlder, ...current]);
+    }
+  }
 }
 
 final chatMessagesProvider = AsyncNotifierProvider.family<
@@ -320,4 +372,92 @@ class ChatInfoNotifier extends AsyncNotifier<ChatInfoDto> {
 final chatInfoProvider =
     AsyncNotifierProvider.family<ChatInfoNotifier, ChatInfoDto, UuidValue>(
   ChatInfoNotifier.new,
+);
+
+
+enum ChatInfoTab { memories, media, files, links, sharedGroups }
+
+extension ChatInfoDtoTabs on ChatInfoDto {
+  // Вычисляет только непустые вкладки карточки чата
+  List<ChatInfoTab> get nonEmptyTabs {
+    return [
+      if (memories.isNotEmpty) ChatInfoTab.memories,
+      if (media.isNotEmpty) ChatInfoTab.media,
+      if (files.isNotEmpty) ChatInfoTab.files,
+      if (links.isNotEmpty) ChatInfoTab.links,
+      if (sharedGroups.isNotEmpty) ChatInfoTab.sharedGroups,
+    ];
+  }
+}
+
+class ChatSelectionNotifier extends Notifier<Set<UuidValue>> {
+  @override
+  Set<UuidValue> build() => const <UuidValue>{};
+
+  void toggle(UuidValue chatId) {
+    final next = Set<UuidValue>.from(state);
+    if (!next.add(chatId)) {
+      next.remove(chatId);
+    }
+    state = next;
+  }
+
+  void selectAll(Iterable<UuidValue> chatIds) {
+    state = Set<UuidValue>.from(chatIds);
+  }
+
+  void clear() {
+    if (state.isNotEmpty) {
+      state = const <UuidValue>{};
+    }
+  }
+
+  // Массовое включение/выключение ИИ-двойника для выбранных чатов
+  Future<void> setTwinForSelected(bool enabled) async {
+    if (state.isEmpty) return;
+    await ref.read(chatsProvider.notifier).setTwinEnabled(
+          chatIds: state.toList(),
+          enabled: enabled,
+        );
+    clear();
+  }
+}
+
+final chatSelectionProvider =
+    NotifierProvider<ChatSelectionNotifier, Set<UuidValue>>(
+  ChatSelectionNotifier.new,
+);
+
+
+class WsConnectionNotifier extends Notifier<ConnectionState> {
+  ConnectionState? _previous;
+
+  @override
+  ConnectionState build() {
+    ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
+      next.whenData((event) {
+        if (event case ServerEvent_ConnectionStateChanged(:final state)) {
+          final prev = _previous;
+          _previous = state;
+          this.state = state;
+
+          final recovered = state == ConnectionState.connected &&
+              (prev == ConnectionState.reconnecting ||
+                  prev == ConnectionState.disconnected);
+          if (recovered) {
+            Future<void>.microtask(() async {
+              await ref.read(chatsProvider.notifier).refresh();
+              ref.invalidate(chatMessagesProvider);
+            });
+          }
+        }
+      });
+    });
+    return ConnectionState.connecting;
+  }
+}
+
+final wsConnectionStateProvider =
+    NotifierProvider<WsConnectionNotifier, ConnectionState>(
+  WsConnectionNotifier.new,
 );

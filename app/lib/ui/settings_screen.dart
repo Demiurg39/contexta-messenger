@@ -1,3 +1,4 @@
+import '../services/biometric_and_push_service.dart';
 import 'package:flutter/material.dart' as fm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -68,7 +69,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _registerToken() async {
     final token = _tokenController.text.trim();
     if (token.isEmpty) return;
-    await ref.read(platformServicesProvider).registerPushToken(token);
+    await ref.read(pushNotificationsServiceProvider).syncTokenWithBackend(
+      token,
+      ref.read(platformServicesProvider).registerPushToken,
+    );
     if (mounted) {
       mui.ScaffoldMessenger.of(context).showSnackBar(
         const mui.SnackBar(content: mui.Text('Токен устройства зарегистрирован')),

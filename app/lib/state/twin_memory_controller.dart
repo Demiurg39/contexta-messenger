@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -196,13 +198,30 @@ class TwinAndFraudNotifier extends Notifier<TwinAndFraudState> {
       :final chatId,
       :final suggestedText,
     )) {
-      final nextDrafts = Map<UuidValue, String>.from(state.draftByChat);
-      nextDrafts[chatId] = suggestedText;
-      state = state.copyWith(draftByChat: nextDrafts);
+      _scheduleDraftUpdate(chatId, suggestedText);
     }
   }
 
+  final Map<UuidValue, Timer> _draftDebounceTimers = <UuidValue, Timer>{};
+  final Map<UuidValue, String> _pendingDrafts = <UuidValue, String>{};
+
+  void _scheduleDraftUpdate(UuidValue chatId, String suggestedText) {
+    _pendingDrafts[chatId] = suggestedText;
+    _draftDebounceTimers[chatId]?.cancel();
+    _draftDebounceTimers[chatId] = Timer(const Duration(milliseconds: 250), () {
+      final text = _pendingDrafts.remove(chatId);
+      _draftDebounceTimers.remove(chatId);
+      if (text == null) return;
+      final nextDrafts = Map<UuidValue, String>.from(state.draftByChat);
+      nextDrafts[chatId] = text;
+      state = state.copyWith(draftByChat: nextDrafts);
+    });
+  }
+
   void consumeDraft(UuidValue chatId) {
+    _draftDebounceTimers[chatId]?.cancel();
+    _draftDebounceTimers.remove(chatId);
+    _pendingDrafts.remove(chatId);
     if (!state.draftByChat.containsKey(chatId)) return;
     final nextDrafts = Map<UuidValue, String>.from(state.draftByChat);
     nextDrafts.remove(chatId);

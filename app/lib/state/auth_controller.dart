@@ -1,6 +1,11 @@
+import '../services/secure_token_storage.dart';
+import 'dart:async' show unawaited;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/app_config.dart';
+import '../src/rust/frb_generated.dart';
 import '../src/rust/third_party/contexta_common/models.dart';
 import 'app_providers.dart';
 
@@ -68,10 +73,29 @@ final routerRefreshNotifierProvider = Provider<RouterRefreshNotifier>((ref) {
 class AuthController extends Notifier<AuthSessionState> {
   @override
   AuthSessionState build() {
+    if (!AppConfig.useMock) {
+      return const AuthSessionState(
+        isAuthenticated: false,
+        isProfileComplete: false,
+      );
+    }
     return const AuthSessionState(
       isAuthenticated: true,
       isProfileComplete: true,
     );
+  }
+
+  void _syncAuthToken(String? token) {
+    unawaited(ref.read(secureTokenStorageProvider).writeAccessToken(token));
+    if (AppConfig.useMock) return;
+    // ignore: invalid_use_of_internal_member
+    unawaited(RustLib.instance.api.crateApiClientSetAuthToken(token: token));
+  }
+
+  void _clearLocalCache() {
+    if (AppConfig.useMock) return;
+    // ignore: invalid_use_of_internal_member
+    unawaited(RustLib.instance.api.crateApiClientClearLocalCache());
   }
 
   Future<void> requestOtp(String phone) async {
@@ -96,6 +120,7 @@ class AuthController extends Notifier<AuthSessionState> {
       final result = await ref
           .read(authRepositoryProvider)
           .verifyOtp(phone: phone.trim(), code: code.trim());
+      _syncAuthToken(result.accessToken);
       state = state.copyWith(
         isAuthenticated: true,
         isProfileComplete: result.user.isProfileComplete,
@@ -196,6 +221,9 @@ class AuthController extends Notifier<AuthSessionState> {
   }
 
   void logout() {
+    _syncAuthToken(null);
+    unawaited(ref.read(secureTokenStorageProvider).clearAccessToken());
+    _clearLocalCache();
     state = const AuthSessionState(
       isAuthenticated: false,
       isProfileComplete: false,
@@ -208,4 +236,8 @@ final authControllerProvider =
 
 final isAuthenticatedProvider = Provider<bool>(
   (ref) => ref.watch(authControllerProvider).isAuthenticated,
+);
+
+final isProfileCompleteProvider = Provider<bool>(
+  (ref) => ref.watch(authControllerProvider).isProfileComplete,
 );

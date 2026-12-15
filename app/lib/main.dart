@@ -1,18 +1,46 @@
+import 'dart:async' show unawaited;
+import 'dart:io';
+
 import 'package:dynamic_color/dynamic_color.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' as fm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' as mui;
 
+import 'data/app_config.dart';
 import 'router/app_router.dart';
+import 'src/rust/frb_generated.dart';
 import 'state/theme_notifier.dart';
 
 void main() {
   fm.WidgetsFlutterBinding.ensureInitialized();
+
+  if (!AppConfig.useMock) {
+    unawaited(_initBackend());
+  }
+
   fm.runApp(
     const ProviderScope(
       child: ContextaApp(),
     ),
   );
+}
+
+Future<void> _initBackend() async {
+  await RustLib.init();
+  final resolvedDbPath = _resolveDbPath(AppConfig.dbPath);
+  // ignore: invalid_use_of_internal_member
+  await RustLib.instance.api.crateApiClientInitClient(
+    serverUrl: AppConfig.serverUrl,
+    dbPath: resolvedDbPath,
+  );
+}
+
+String _resolveDbPath(String configuredPath) {
+  if (kIsWeb) return configuredPath;
+  final file = File(configuredPath);
+  if (file.isAbsolute) return configuredPath;
+  return '${Directory.systemTemp.path}${Platform.pathSeparator}$configuredPath';
 }
 
 class ContextaApp extends ConsumerWidget {
@@ -41,8 +69,8 @@ class ContextaApp extends ConsumerWidget {
     return mui.ColorScheme.fromSeed(
       seedColor: mui.Color(scheme.primary.toARGB32()),
       brightness: scheme.brightness == fm.Brightness.dark
-          ? mui.Brightness.dark
-          : mui.Brightness.light,
+          ? fm.Brightness.dark
+          : fm.Brightness.light,
     );
   }
 
