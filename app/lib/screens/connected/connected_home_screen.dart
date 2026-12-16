@@ -1,0 +1,343 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../models/ui_models.dart' as ui;
+import '../../router/app_router.dart';
+import '../../src/rust/third_party/contexta_common/models.dart' as rust;
+import '../../state/app_providers.dart';
+import '../../state/auth_controller.dart';
+import '../../state/chat_controller.dart';
+import '../../state/theme_notifier.dart';
+import '../../theme/app_tokens.dart';
+import '../home/chats_tab.dart';
+import '../home/contacts_tab.dart';
+import '../home/home_screen.dart';
+import '../home/settings_tab.dart';
+import '../profile/edit_profile_screen.dart';
+import 'connected_chat_screen.dart';
+import 'ui_mappers.dart';
+
+class ConnectedHomeScreen extends ConsumerStatefulWidget {
+  const ConnectedHomeScreen({
+    super.key,
+    this.initialTab = ui.MainNavTab.chats,
+  });
+
+  final ui.MainNavTab initialTab;
+
+  @override
+  ConsumerState<ConnectedHomeScreen> createState() =>
+      _ConnectedHomeScreenState();
+}
+
+class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
+  late ui.MainNavTab _currentTab = widget.initialTab;
+  UuidValue? _activeChatId;
+
+  Future<void> _showCreateChatDialog(BuildContext context) async {
+    final lookupCtrl = TextEditingController();
+    final titleCtrl = TextEditingController();
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Новый чат'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: lookupCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Телефон (+...) или @username собеседника',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Название (опционально, для группы)',
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  error!,
+                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final q = lookupCtrl.text.trim();
+                if (q.isEmpty) {
+                  setDialogState(() => error = 'Введите телефон или @username');
+                  return;
+                }
+                try {
+                  final peer = await ref
+                      .read(authRepositoryProvider)
+                      .lookupUser(query: q);
+                  final groupTitle = titleCtrl.text.trim();
+                  final created = await ref
+                      .read(chatsProvider.notifier)
+                      .createChat(
+                        kind: groupTitle.isEmpty
+                            ? rust.ChatKind.direct
+                            : rust.ChatKind.group,
+                        memberIds: [peer.id],
+                        title: groupTitle.isEmpty ? null : groupTitle,
+                      );
+                  if (!ctx.mounted) return;
+                  Navigator.of(ctx).pop();
+                  setState(() => _activeChatId = created.id);
+                  if (mounted) {
+                    context.push(AppRoutes.chatDetailPath(created.id.uuid));
+                  }
+                } catch (e) {
+                  setDialogState(() => error = e.toString());
+                }
+              },
+              child: const Text('Создать'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAddContactDialog(BuildContext context) async {
+    final lookupCtrl = TextEditingController();
+    final nickCtrl = TextEditingController();
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Добавить контакт'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: lookupCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Телефон (+...) или @username',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: nickCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Имя / заметка (опционально)',
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  error!,
+                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final q = lookupCtrl.text.trim();
+                if (q.isEmpty) {
+                  setDialogState(() => error = 'Введите телефон или @username');
+                  return;
+                }
+                try {
+                  final peer = await ref
+                      .read(authRepositoryProvider)
+                      .lookupUser(query: q);
+                  await ref.read(chatRepositoryProvider).addContact(
+                        contactUserId: peer.id,
+                        nickname: nickCtrl.text.trim().isEmpty
+                            ? null
+                            : nickCtrl.text.trim(),
+                      );
+                  if (!ctx.mounted) return;
+                  Navigator.of(ctx).pop();
+                } catch (e) {
+                  setDialogState(() => error = e.toString());
+                }
+              },
+              child: const Text('Добавить'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chatsAsync = ref.watch(chatsProvider);
+    final selectedUuids = ref.watch(chatSelectionProvider);
+    final themeState = ref.watch(themeNotifierProvider);
+    final authState = ref.watch(authControllerProvider);
+
+    final chats = chatsAsync.asData?.value ?? const <rust.ChatSummary>[];
+    final uiChats = chats.map(mapChatSummary).toList();
+    final selectedStrIds = selectedUuids.map((u) => u.uuid).toSet();
+    final unreadChatsCount = chats.where((c) => c.unreadCount > 0).length;
+
+    final activeChatId = _activeChatId ?? (chats.isNotEmpty ? chats.first.id : null);
+
+    final profile = authState.profile;
+    final headerTitle = themeState.showUsernameInHeader &&
+            profile?.username != null &&
+            profile!.username!.isNotEmpty
+        ? (profile.username!.startsWith('@')
+            ? profile.username!
+            : '@${profile.username!}')
+        : (profile?.displayName ?? profile?.firstName ?? 'Contexta');
+
+    final isDesktop =
+        MediaQuery.sizeOf(context).width >= AppSpacing.desktopSplitBreakpoint;
+
+    final contactsFromChats = chats
+        .where((c) => c.kind == rust.ChatKind.direct)
+        .map(
+          (c) => ContactItemModel(
+            id: c.id.uuid,
+            displayName: c.title,
+            username: c.lastMessagePreview ?? '',
+            isTwinEnabled: c.twinEnabled,
+          ),
+        )
+        .toList();
+
+    final Widget tabBody = switch (_currentTab) {
+      ui.MainNavTab.chats => ChatsTab(
+          headerTitle: headerTitle,
+          chats: uiChats,
+          selectedChatIds: selectedStrIds,
+          activeChatId: isDesktop ? activeChatId?.uuid : null,
+          onOpenSearch: () => context.push(AppRoutes.search),
+          onCreateChat: () => _showCreateChatDialog(context),
+          onOpenHeaderMenu: () => ref.read(chatsProvider.notifier).refresh(),
+          onExitSelection: () =>
+              ref.read(chatSelectionProvider.notifier).clear(),
+          onChatLongPress: (item) => ref
+              .read(chatSelectionProvider.notifier)
+              .toggle(UuidValue.fromString(item.id)),
+          onBulkAction: (action) async {
+            final ids = ref.read(chatSelectionProvider).toList();
+            switch (action) {
+              case ChatsBulkAction.enableTwin:
+                await ref
+                    .read(chatSelectionProvider.notifier)
+                    .setTwinForSelected(true);
+              case ChatsBulkAction.disableTwin:
+                await ref
+                    .read(chatSelectionProvider.notifier)
+                    .setTwinForSelected(false);
+              case ChatsBulkAction.delete:
+                for (final id in ids) {
+                  await ref.read(chatsProvider.notifier).deleteChat(id);
+                }
+                ref.read(chatSelectionProvider.notifier).clear();
+              case ChatsBulkAction.mute:
+                ref.read(chatSelectionProvider.notifier).clear();
+            }
+          },
+          onChatTap: (item) {
+            final chatUuid = UuidValue.fromString(item.id);
+            if (selectedUuids.isNotEmpty) {
+              ref.read(chatSelectionProvider.notifier).toggle(chatUuid);
+              return;
+            }
+            ref.read(chatsProvider.notifier).markChatRead(chatUuid);
+            setState(() => _activeChatId = chatUuid);
+            if (!isDesktop) {
+              context.push(AppRoutes.chatDetailPath(chatUuid.uuid));
+            }
+          },
+        ),
+      ui.MainNavTab.contacts => ContactsTab(
+          contacts: contactsFromChats,
+          onInviteContact: () => _showAddContactDialog(context),
+          onContactTap: (contact) {
+            final chatUuid = UuidValue.fromString(contact.id);
+            setState(() {
+              _activeChatId = chatUuid;
+              _currentTab = ui.MainNavTab.chats;
+            });
+            if (!isDesktop) {
+              context.push(AppRoutes.chatDetailPath(chatUuid.uuid));
+            }
+          },
+        ),
+      ui.MainNavTab.settings => SettingsTab(
+          themeVariant: themeState.variant,
+          onChangeThemeVariant: (v) =>
+              ref.read(themeNotifierProvider.notifier).setThemeVariant(v),
+          useDynamicColor: themeState.useDynamicColor,
+          onToggleDynamicColor: (v) =>
+              ref.read(themeNotifierProvider.notifier).setUseDynamicColor(v),
+          showUsernameInHeader: themeState.showUsernameInHeader,
+          onToggleHeaderDisplay: (v) => ref
+              .read(themeNotifierProvider.notifier)
+              .setShowUsernameInHeader(v),
+          onOpenTwinSettings: () => context.push(AppRoutes.settingsTwin),
+          onOpenEditProfile: () =>
+              setState(() => _currentTab = ui.MainNavTab.profile),
+          onLogout: () {
+            ref.read(authControllerProvider.notifier).logout();
+            context.go(AppRoutes.authPhone);
+          },
+        ),
+      ui.MainNavTab.profile => EditProfileScreen(
+          initialData: mapProfileToFormData(profile),
+          isSaving: authState.isLoading,
+          errorText: authState.error?.toString(),
+          onBack: () => setState(() => _currentTab = ui.MainNavTab.chats),
+          onSave: (form) async {
+            final updated =
+                await ref.read(authControllerProvider.notifier).updateProfile(
+                      firstName: form.firstName,
+                      lastName: form.lastName,
+                      username: form.username,
+                      bio: form.bio,
+                      birthday: form.birthDate,
+                      avatarUrl: form.avatarUrl,
+                    );
+            if (mounted && updated != null) {
+              setState(() => _currentTab = ui.MainNavTab.chats);
+            }
+          },
+        ),
+    };
+
+    return HomeScreen(
+      currentTab: _currentTab,
+      unreadChatsCount: unreadChatsCount,
+      onSelectTab: (tab) => setState(() => _currentTab = tab),
+      tabBody: tabBody,
+      detailPane: isDesktop && activeChatId != null
+          ? ConnectedChatScreen(
+              key: ValueKey(activeChatId.uuid),
+              chatId: activeChatId,
+              showBackButton: false,
+            )
+          : null,
+    );
+  }
+}

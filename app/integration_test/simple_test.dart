@@ -9,6 +9,7 @@ void main() {
   testWidgets('App starts', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: ContextaApp()));
     await tester.pumpAndSettle();
-    expect(find.text('Chats'), findsOneWidget);
+    expect(find.byType(ContextaApp), findsOneWidget);
+    expect(find.text('Чаты'), findsOneWidget);
   });
 }

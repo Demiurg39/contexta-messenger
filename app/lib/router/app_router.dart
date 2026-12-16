@@ -3,15 +3,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import '../models/ui_models.dart';
+import '../screens/connected/connected_auth_screens.dart';
+import '../screens/connected/connected_chat_profile_screen.dart';
+import '../screens/connected/connected_chat_screen.dart';
+import '../screens/connected/connected_home_screen.dart';
+import '../screens/connected/connected_search_screen.dart';
+import '../screens/connected/connected_twin_settings_screen.dart';
 import '../state/auth_controller.dart';
-import '../ui/auth_screens.dart';
-import '../ui/chat_detail_screen.dart';
-import '../ui/chat_info_screen.dart';
-import '../ui/chats_screen.dart';
-import '../ui/profile_contacts_screens.dart';
-import '../ui/search_screen.dart';
-import '../ui/settings_screen.dart';
-import '../ui/twin_settings_screen.dart';
 
 class AppRoutes {
   static const String authPhone = '/auth/phone';
@@ -60,53 +59,68 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: AppRoutes.authPhone,
-        builder: (context, state) => const AuthPhoneScreen(),
+        builder: (context, state) => const ConnectedPhoneScreen(),
       ),
       GoRoute(
         path: AppRoutes.authOtp,
-        builder: (context, state) => const AuthOtpScreen(),
+        builder: (context, state) => const ConnectedOtpScreen(),
       ),
       GoRoute(
         path: AppRoutes.authProfileSetup,
-        builder: (context, state) => const AuthProfileSetupScreen(),
+        builder: (context, state) => const ConnectedCreateProfileScreen(),
       ),
       GoRoute(
         path: AppRoutes.chats,
-        builder: (context, state) => const ChatsScreen(),
+        builder: (context, state) =>
+            const ConnectedHomeScreen(initialTab: MainNavTab.chats),
       ),
       GoRoute(
         path: AppRoutes.chatDetail,
         builder: (context, state) {
           final rawId = state.pathParameters['id'] ?? '';
-          return ChatDetailScreen(chatId: UuidValue.fromString(rawId));
+          return ConnectedChatScreen(chatId: UuidValue.fromString(rawId));
         },
       ),
       GoRoute(
         path: AppRoutes.chatInfo,
         builder: (context, state) {
           final rawId = state.pathParameters['id'] ?? '';
-          return ChatInfoScreen(chatId: UuidValue.fromString(rawId));
+          return ConnectedChatProfileScreen(
+            chatId: UuidValue.fromString(rawId),
+          );
         },
       ),
       GoRoute(
         path: AppRoutes.contacts,
-        builder: (context, state) => const ContactsScreen(),
+        builder: (context, state) =>
+            const ConnectedHomeScreen(initialTab: MainNavTab.contacts),
       ),
       GoRoute(
         path: AppRoutes.settings,
-        builder: (context, state) => const SettingsScreen(),
+        builder: (context, state) =>
+            const ConnectedHomeScreen(initialTab: MainNavTab.settings),
       ),
       GoRoute(
         path: AppRoutes.settingsTwin,
-        builder: (context, state) => const TwinSettingsScreen(),
+        builder: (context, state) => const ConnectedTwinSettingsScreen(),
       ),
       GoRoute(
         path: AppRoutes.profile,
-        builder: (context, state) => const ProfileScreen(),
+        builder: (context, state) =>
+            const ConnectedHomeScreen(initialTab: MainNavTab.profile),
       ),
       GoRoute(
         path: AppRoutes.search,
-        builder: (context, state) => const SearchScreen(),
+        builder: (context, state) {
+          final rawChatId = state.uri.queryParameters['chatId'];
+          final scopeTitle = state.uri.queryParameters['title'];
+          return ConnectedSearchScreen(
+            chatId: rawChatId != null && rawChatId.isNotEmpty
+                ? UuidValue.fromString(rawChatId)
+                : null,
+            scopeLabel: scopeTitle,
+          );
+        },
       ),
     ],
   );
