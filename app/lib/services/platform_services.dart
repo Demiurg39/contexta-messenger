@@ -8,21 +8,24 @@ import '../state/app_providers.dart';
 
 class PlatformServices {
   PlatformServices({
-    required this._messageRepository,
-    required this._twinAndEventsRepository,
-  });
+    required MessageRepository messageRepository,
+    required TwinAndEventsRepository twinAndEventsRepository,
+  })  : _messageRepository = messageRepository,
+        _twinAndEventsRepository = twinAndEventsRepository;
 
   final MessageRepository _messageRepository;
   final TwinAndEventsRepository _twinAndEventsRepository;
 
   String currentPlatformName() {
+    if (kIsWeb) return 'web';
     return switch (defaultTargetPlatform) {
       TargetPlatform.android => 'android',
       TargetPlatform.iOS => 'ios',
-      TargetPlatform.linux => 'linux',
-      TargetPlatform.macOS => 'macos',
-      TargetPlatform.windows => 'windows',
-      TargetPlatform.fuchsia => 'fuchsia',
+      TargetPlatform.linux ||
+      TargetPlatform.macOS ||
+      TargetPlatform.windows =>
+        'desktop',
+      TargetPlatform.fuchsia => 'desktop',
     };
   }
 

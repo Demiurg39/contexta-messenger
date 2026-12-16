@@ -74,15 +74,69 @@ class AuthController extends Notifier<AuthSessionState> {
   @override
   AuthSessionState build() {
     if (!AppConfig.useMock) {
+      Future.microtask(_restoreSession);
       return const AuthSessionState(
         isAuthenticated: false,
         isProfileComplete: false,
       );
     }
+    Future.microtask(_loadMockProfile);
     return const AuthSessionState(
       isAuthenticated: true,
       isProfileComplete: true,
     );
+  }
+
+  Future<void> _loadMockProfile() async {
+    try {
+      final me = await ref.read(authRepositoryProvider).getMyProfile();
+      state = state.copyWith(
+        isAuthenticated: true,
+        isProfileComplete: me.isProfileComplete,
+        profile: me,
+      );
+    } catch (_) {
+      // Ignore transient startup error in mock mode.
+    }
+  }
+
+  Future<void> _restoreSession() async {
+    final savedToken =
+        await ref.read(secureTokenStorageProvider).readAccessToken();
+    if (savedToken == null || savedToken.trim().isEmpty) return;
+
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      // ignore: invalid_use_of_internal_member
+      await RustLib.instance.api.crateApiClientSetAuthToken(token: savedToken);
+      final me = await ref.read(authRepositoryProvider).getMyProfile();
+      state = state.copyWith(
+        isAuthenticated: true,
+        isProfileComplete: me.isProfileComplete,
+        accessToken: savedToken,
+        profile: me,
+        isLoading: false,
+        error: null,
+      );
+    } catch (_) {
+      await ref.read(secureTokenStorageProvider).clearAccessToken();
+      state = const AuthSessionState(
+        isAuthenticated: false,
+        isProfileComplete: false,
+      );
+    }
+  }
+
+  static String? _cleanOptional(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
+
+  static String? _cleanUsername(String? raw) {
+    final trimmed = raw?.trim().replaceFirst(RegExp(r'^@+'), '');
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
   }
 
   void _syncAuthToken(String? token) {
@@ -149,11 +203,11 @@ class AuthController extends Notifier<AuthSessionState> {
     try {
       final updated = await ref.read(authRepositoryProvider).completeProfile(
             firstName: firstName.trim(),
-            lastName: lastName?.trim(),
-            username: username?.trim(),
-            bio: bio?.trim(),
-            birthday: birthday?.trim(),
-            avatarUrl: avatarUrl,
+            lastName: _cleanOptional(lastName),
+            username: _cleanUsername(username),
+            bio: _cleanOptional(bio),
+            birthday: _cleanOptional(birthday),
+            avatarUrl: _cleanOptional(avatarUrl),
           );
       state = state.copyWith(
         isAuthenticated: true,
@@ -180,12 +234,12 @@ class AuthController extends Notifier<AuthSessionState> {
     state = state.copyWith(isLoading: true, error: null);
     try {
       final updated = await ref.read(authRepositoryProvider).updateProfile(
-            firstName: firstName?.trim(),
-            lastName: lastName?.trim(),
-            username: username?.trim(),
-            bio: bio?.trim(),
-            birthday: birthday?.trim(),
-            avatarUrl: avatarUrl,
+            firstName: _cleanOptional(firstName),
+            lastName: _cleanOptional(lastName),
+            username: _cleanUsername(username),
+            bio: _cleanOptional(bio),
+            birthday: _cleanOptional(birthday),
+            avatarUrl: _cleanOptional(avatarUrl),
           );
       state = state.copyWith(
         isProfileComplete: updated.isProfileComplete,
@@ -221,6 +275,7 @@ class AuthController extends Notifier<AuthSessionState> {
   }
 
   void logout() {
+    unawaited(ref.read(twinAndEventsRepositoryProvider).disconnectEvents());
     _syncAuthToken(null);
     unawaited(ref.read(secureTokenStorageProvider).clearAccessToken());
     _clearLocalCache();

@@ -179,6 +179,13 @@ class TwinAndFraudState {
 class TwinAndFraudNotifier extends Notifier<TwinAndFraudState> {
   @override
   TwinAndFraudState build() {
+    ref.onDispose(() {
+      for (final timer in _draftDebounceTimers.values) {
+        timer.cancel();
+      }
+      _draftDebounceTimers.clear();
+      _pendingDrafts.clear();
+    });
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData(_onEvent);
     });

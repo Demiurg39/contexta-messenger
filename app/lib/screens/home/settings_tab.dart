@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
@@ -15,6 +15,7 @@ class SettingsTab extends StatelessWidget {
     required this.onToggleHeaderDisplay,
     required this.onOpenTwinSettings,
     this.onOpenEditProfile,
+    this.onLogout,
     this.bottomPadding = AppSpacing.xxl + AppSpacing.xl,
   });
 
@@ -26,6 +27,7 @@ class SettingsTab extends StatelessWidget {
   final ValueChanged<bool> onToggleHeaderDisplay;
   final VoidCallback onOpenTwinSettings;
   final VoidCallback? onOpenEditProfile;
+  final VoidCallback? onLogout;
   final double bottomPadding;
 
   @override
@@ -138,6 +140,17 @@ class SettingsTab extends StatelessWidget {
                     title: const Text('Редактировать профиль'),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: onOpenEditProfile,
+                  ),
+                ],
+                if (onLogout != null) ...[
+                  Divider(indent: AppSpacing.md, endIndent: AppSpacing.md),
+                  ListTile(
+                    leading: Icon(Icons.logout_rounded, color: scheme.error),
+                    title: Text(
+                      'Выйти из аккаунта',
+                      style: TextStyle(color: scheme.error),
+                    ),
+                    onTap: onLogout,
                   ),
                 ],
               ],

@@ -1,29 +1,35 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../theme/app_theme.dart';
+
+const _kThemeVariantKey = 'theme_variant';
 const _kThemeModeKey = 'theme_mode';
 const _kShowUsernameKey = 'show_username_in_header';
 const _kUseDynamicColorKey = 'use_dynamic_color';
 
 class AppThemeState {
   const AppThemeState({
-    this.themeMode = ThemeMode.system,
-    this.showUsernameInHeader = false,
-    this.useDynamicColor = true,
+    this.variant = AppThemeVariant.light,
+    this.showUsernameInHeader = true,
+    this.useDynamicColor = false,
   });
 
-  final ThemeMode themeMode;
+  final AppThemeVariant variant;
   final bool showUsernameInHeader;
   final bool useDynamicColor;
 
+  ThemeMode get themeMode =>
+      variant == AppThemeVariant.light ? ThemeMode.light : ThemeMode.dark;
+
   AppThemeState copyWith({
-    ThemeMode? themeMode,
+    AppThemeVariant? variant,
     bool? showUsernameInHeader,
     bool? useDynamicColor,
   }) {
     return AppThemeState(
-      themeMode: themeMode ?? this.themeMode,
+      variant: variant ?? this.variant,
       showUsernameInHeader: showUsernameInHeader ?? this.showUsernameInHeader,
       useDynamicColor: useDynamicColor ?? this.useDynamicColor,
     );
@@ -31,48 +37,28 @@ class AppThemeState {
 }
 
 class ThemeDataCache {
-  ThemeData? _lightCache;
-  ThemeData? _darkCache;
-  ColorScheme? _lastLightDynamic;
-  ColorScheme? _lastDarkDynamic;
+  final Map<AppThemeVariant, ThemeData> _cache = <AppThemeVariant, ThemeData>{};
+  final Map<AppThemeVariant, ColorScheme?> _lastDynamic =
+      <AppThemeVariant, ColorScheme?>{};
 
-  ThemeData lightTheme({ColorScheme? dynamicLight}) {
-    if (_lightCache == null || _lastLightDynamic != dynamicLight) {
-      _lastLightDynamic = dynamicLight;
-      final scheme = dynamicLight ??
-          ColorScheme.fromSeed(
-            seedColor: Colors.indigo,
-            brightness: Brightness.light,
-          );
-      _lightCache = ThemeData(
-        useMaterial3: true,
-        colorScheme: scheme,
+  ThemeData resolveTheme({
+    required AppThemeVariant variant,
+    ColorScheme? dynamicScheme,
+  }) {
+    final cached = _cache[variant];
+    if (cached == null || _lastDynamic[variant] != dynamicScheme) {
+      _lastDynamic[variant] = dynamicScheme;
+      _cache[variant] = AppTheme.buildTheme(
+        variant: variant,
+        dynamicScheme: dynamicScheme,
       );
     }
-    return _lightCache!;
-  }
-
-  ThemeData darkTheme({ColorScheme? dynamicDark}) {
-    if (_darkCache == null || _lastDarkDynamic != dynamicDark) {
-      _lastDarkDynamic = dynamicDark;
-      final scheme = dynamicDark ??
-          ColorScheme.fromSeed(
-            seedColor: Colors.indigo,
-            brightness: Brightness.dark,
-          );
-      _darkCache = ThemeData(
-        useMaterial3: true,
-        colorScheme: scheme,
-      );
-    }
-    return _darkCache!;
+    return _cache[variant]!;
   }
 
   void clear() {
-    _lightCache = null;
-    _darkCache = null;
-    _lastLightDynamic = null;
-    _lastDarkDynamic = null;
+    _cache.clear();
+    _lastDynamic.clear();
   }
 }
 
@@ -85,27 +71,34 @@ class ThemeNotifier extends Notifier<AppThemeState> {
 
   Future<void> _loadSavedPreferences() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedMode = prefs.getString(_kThemeModeKey);
-    final showUsername = prefs.getBool(_kShowUsernameKey) ?? false;
-    final useDynamic = prefs.getBool(_kUseDynamicColorKey) ?? true;
+    final savedVariant =
+        prefs.getString(_kThemeVariantKey) ?? prefs.getString(_kThemeModeKey);
+    final showUsername = prefs.getBool(_kShowUsernameKey) ?? true;
+    final useDynamic = prefs.getBool(_kUseDynamicColorKey) ?? false;
 
-    final mode = switch (savedMode) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
+    final variant = switch (savedVariant) {
+      'dark' => AppThemeVariant.dark,
+      'amoled' => AppThemeVariant.amoled,
+      _ => AppThemeVariant.light,
     };
 
     state = state.copyWith(
-      themeMode: mode,
+      variant: variant,
       showUsernameInHeader: showUsername,
       useDynamicColor: useDynamic,
     );
   }
 
-  Future<void> setThemeMode(ThemeMode mode) async {
-    state = state.copyWith(themeMode: mode);
+  Future<void> setThemeVariant(AppThemeVariant variant) async {
+    state = state.copyWith(variant: variant);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kThemeModeKey, mode.name);
+    await prefs.setString(_kThemeVariantKey, variant.name);
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    final variant =
+        mode == ThemeMode.dark ? AppThemeVariant.dark : AppThemeVariant.light;
+    await setThemeVariant(variant);
   }
 
   Future<void> setShowUsernameInHeader(bool value) async {

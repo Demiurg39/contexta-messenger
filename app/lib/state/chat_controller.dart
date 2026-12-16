@@ -117,6 +117,31 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
     ref.invalidate(chatMessagesProvider);
   }
 
+  Future<void> markChatRead(UuidValue chatId) async {
+    final current = state.asData?.value;
+    if (current == null) return;
+    state = AsyncData(
+      current
+          .map(
+            (chat) => chat.id == chatId
+                ? ChatSummary(
+                    id: chat.id,
+                    kind: chat.kind,
+                    title: chat.title,
+                    avatarUrl: chat.avatarUrl,
+                    lastMessagePreview: chat.lastMessagePreview,
+                    lastMessageAt: chat.lastMessageAt,
+                    unreadCount: 0,
+                    twinEnabled: chat.twinEnabled,
+                    isMuted: chat.isMuted,
+                    isArchived: chat.isArchived,
+                  )
+                : chat,
+          )
+          .toList(),
+    );
+  }
+
   Future<void> setTwinEnabled({
     required List<UuidValue> chatIds,
     required bool enabled,
@@ -183,31 +208,86 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
 
   final ChatMessagesQuery _query;
 
+  static List<MessageDto> _sortChronologically(List<MessageDto> items) {
+    final copy = List<MessageDto>.from(items);
+    copy.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return copy;
+  }
+
   @override
   Future<List<MessageDto>> build() async {
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData((event) {
-        if (event case ServerEvent_MessageReceived(:final message)) {
-          if (message.chatId != _query.chatId) return;
-          if (_query.threadId != null && message.threadId != _query.threadId) {
-            return;
-          }
-          final current = state.asData?.value;
-          if (current == null) return;
-          final alreadyExists = current.any((m) => m.id == message.id);
-          if (!alreadyExists) {
-            state = AsyncData([...current, message]);
-          }
+        final current = state.asData?.value;
+        if (current == null) return;
+
+        switch (event) {
+          case ServerEvent_MessageReceived(:final message):
+            if (message.chatId != _query.chatId) return;
+            if (_query.threadId != null &&
+                message.threadId != _query.threadId) {
+              return;
+            }
+            if (!current.any((m) => m.id == message.id)) {
+              state = AsyncData(_sortChronologically([...current, message]));
+            }
+          case ServerEvent_MessageUpdated(:final message):
+            if (message.chatId != _query.chatId) return;
+            final exists = current.any((m) => m.id == message.id);
+            if (exists) {
+              state = AsyncData(
+                current.map((m) => m.id == message.id ? message : m).toList(),
+              );
+            } else if (_query.threadId == null ||
+                message.threadId == _query.threadId) {
+              state = AsyncData(_sortChronologically([...current, message]));
+            }
+          case ServerEvent_MessageDeleted(:final chatId, :final messageId):
+            if (chatId != _query.chatId) return;
+            state =
+                AsyncData(current.where((m) => m.id != messageId).toList());
+          case ServerEvent_DeliveryStatusUpdated(
+              :final chatId,
+              :final messageId,
+              :final status
+            ):
+            if (chatId != _query.chatId) return;
+            state = AsyncData(
+              current
+                  .map(
+                    (m) => m.id == messageId
+                        ? MessageDto(
+                            id: m.id,
+                            chatId: m.chatId,
+                            senderId: m.senderId,
+                            threadId: m.threadId,
+                            replyToId: m.replyToId,
+                            kind: m.kind,
+                            text: m.text,
+                            transcript: m.transcript,
+                            sentByTwin: m.sentByTwin,
+                            deliveryStatus: status,
+                            attachment: m.attachment,
+                            createdAt: m.createdAt,
+                            editedAt: m.editedAt,
+                          )
+                        : m,
+                  )
+                  .toList(),
+            );
+          default:
+            break;
         }
       });
     });
 
-    return ref.read(messageRepositoryProvider).getMessages(
+    final loaded = await ref.read(messageRepositoryProvider).getMessages(
           chatId: _query.chatId,
           threadId: _query.threadId,
           beforeId: null,
           limit: _query.limit,
         );
+    return _sortChronologically(loaded);
   }
 
   Future<void> sendText({
@@ -307,7 +387,7 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
     final existingIds = current.map((m) => m.id).toSet();
     final uniqueOlder = older.where((m) => !existingIds.contains(m.id)).toList();
     if (uniqueOlder.isNotEmpty) {
-      state = AsyncData([...uniqueOlder, ...current]);
+      state = AsyncData(_sortChronologically([...uniqueOlder, ...current]));
     }
   }
 }
@@ -315,6 +395,35 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
 final chatMessagesProvider = AsyncNotifierProvider.family<
     ChatMessagesNotifier, List<MessageDto>, ChatMessagesQuery>(
   ChatMessagesNotifier.new,
+);
+
+class ChatThreadsNotifier extends Notifier<Map<UuidValue, List<ThreadDto>>> {
+  @override
+  Map<UuidValue, List<ThreadDto>> build() {
+    ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
+      next.whenData((event) {
+        if (event case ServerEvent_ThreadUpdated(:final thread)) {
+          final currentForChat =
+              List<ThreadDto>.from(state[thread.chatId] ?? const <ThreadDto>[]);
+          final idx = currentForChat.indexWhere((t) => t.id == thread.id);
+          if (idx >= 0) {
+            currentForChat[idx] = thread;
+          } else {
+            currentForChat.add(thread);
+          }
+          final nextMap = Map<UuidValue, List<ThreadDto>>.from(state);
+          nextMap[thread.chatId] = currentForChat;
+          state = nextMap;
+        }
+      });
+    });
+    return const <UuidValue, List<ThreadDto>>{};
+  }
+}
+
+final chatThreadsProvider =
+    NotifierProvider<ChatThreadsNotifier, Map<UuidValue, List<ThreadDto>>>(
+  ChatThreadsNotifier.new,
 );
 
 class ChatInfoNotifier extends AsyncNotifier<ChatInfoDto> {
@@ -326,10 +435,27 @@ class ChatInfoNotifier extends AsyncNotifier<ChatInfoDto> {
   Future<ChatInfoDto> build() async {
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData((event) {
-        if (event case ServerEvent_MemoryUpdated(:final memory)) {
+        final current = state.asData?.value;
+        if (current == null) return;
+
+        if (event case ServerEvent_MemoryExtracted(:final memory)) {
           if (memory.chatId != _chatId) return;
-          final current = state.asData?.value;
-          if (current == null) return;
+          if (current.memories.any((m) => m.id == memory.id)) return;
+          state = AsyncData(
+            ChatInfoDto(
+              chat: current.chat,
+              peerProfile: current.peerProfile,
+              description: current.description,
+              memberCount: current.memberCount,
+              memories: [memory, ...current.memories],
+              media: current.media,
+              files: current.files,
+              links: current.links,
+              sharedGroups: current.sharedGroups,
+            ),
+          );
+        } else if (event case ServerEvent_MemoryUpdated(:final memory)) {
+          if (memory.chatId != _chatId) return;
           final updatedMemories = current.memories.map((m) {
             return m.id == memory.id ? memory : m;
           }).toList();
