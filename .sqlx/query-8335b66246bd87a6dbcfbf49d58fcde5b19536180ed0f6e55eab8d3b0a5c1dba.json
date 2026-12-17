@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT sender_id, text, transcript\n        FROM messages\n        WHERE chat_id = $1\n          AND deleted_at IS NULL\n          AND (text IS NOT NULL OR transcript IS NOT NULL)\n        ORDER BY created_at DESC\n        LIMIT 10\n        ",
+  "query": "\n            SELECT sender_id, text, transcript\n            FROM messages\n            WHERE chat_id = $1\n              AND deleted_at IS NULL\n              AND (text IS NOT NULL OR transcript IS NOT NULL)\n            ORDER BY created_at DESC\n            LIMIT 12\n            ",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       true
     ]
   },
-  "hash": "958a673c6905e1dc94f6dfe2cd95f194ea1b22a9ca40c2754c5cda82f707ba1b"
+  "hash": "8335b66246bd87a6dbcfbf49d58fcde5b19536180ed0f6e55eab8d3b0a5c1dba"
 }

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO messages (chat_id, sender_id, kind, text, sent_by_twin) VALUES ($1, $2, 'text', 'I am here now!', FALSE)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0760b12a37570ea2688551aed859dd219ece88ba58353a47e57a190a0394e51e"
+}

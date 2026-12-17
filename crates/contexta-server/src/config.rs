@@ -35,6 +35,9 @@ pub const DEFAULT_AI_THREAD_SIMILARITY_THRESHOLD: f32 = 0.55;
 /// Default number of new text/voice messages per chat before triggering batch memory extraction.
 pub const DEFAULT_AI_MEMORY_BATCH_SIZE: u32 = 5;
 
+/// Default debounce window in milliseconds before the Digital Twin evaluates incoming bursts.
+pub const DEFAULT_AI_TWIN_DEBOUNCE_MS: u64 = 3_000;
+
 /// Errors raised while loading and validating [`ServerConfig`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ConfigError {
@@ -84,6 +87,7 @@ pub struct AiConfig {
     pub transcription_model: String,
     pub thread_similarity_threshold: f32,
     pub memory_batch_size: u32,
+    pub twin_debounce_ms: u64,
 }
 
 impl Default for AiConfig {
@@ -97,6 +101,7 @@ impl Default for AiConfig {
             transcription_model: DEFAULT_AI_TRANSCRIPTION_MODEL.to_owned(),
             thread_similarity_threshold: DEFAULT_AI_THREAD_SIMILARITY_THRESHOLD,
             memory_batch_size: DEFAULT_AI_MEMORY_BATCH_SIZE,
+            twin_debounce_ms: DEFAULT_AI_TWIN_DEBOUNCE_MS,
         }
     }
 }
@@ -181,6 +186,14 @@ impl AiConfig {
             None => DEFAULT_AI_MEMORY_BATCH_SIZE,
         };
 
+        let twin_debounce_ms = match non_empty(lookup("AI_TWIN_DEBOUNCE_MS")) {
+            Some(raw) => raw.parse::<u64>().map_err(|err| ConfigError::Invalid {
+                var: "AI_TWIN_DEBOUNCE_MS",
+                reason: err.to_string(),
+            })?,
+            None => DEFAULT_AI_TWIN_DEBOUNCE_MS,
+        };
+
         Ok(Self {
             enabled,
             base_url,
@@ -190,6 +203,7 @@ impl AiConfig {
             transcription_model,
             thread_similarity_threshold,
             memory_batch_size,
+            twin_debounce_ms,
         })
     }
 }

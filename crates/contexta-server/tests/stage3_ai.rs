@@ -46,6 +46,7 @@ async fn setup_ai_state(mock: MockAiProvider) -> (AppState, TempDir) {
     let ai_cfg = AiConfig {
         enabled: true,
         api_key: Some("mock-key".to_owned()),
+        twin_debounce_ms: 25,
         ..AiConfig::default()
     };
     let ai = AiServices::new(
@@ -603,6 +604,113 @@ async fn digital_twin_ghost_text_auto_reply_and_recursion_guard() {
     .unwrap()
     .count;
     assert_eq!(twin_count_after, 1);
+
+    // Presence/activity guard: u2 sends a human message now -> u1's next message must NOT trigger AutoReply
+    sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text, sent_by_twin) VALUES ($1, $2, 'text', 'I am here now!', FALSE)",
+        chat_id,
+        u2
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let msg3_id = sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Great, let us start') RETURNING id",
+        chat_id,
+        u1
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .id;
+
+    process_job(
+        &state,
+        AiJob::ProcessMessage {
+            message_id: msg3_id,
+            chat_id,
+            sender_id: u1,
+        },
+    )
+    .await;
+
+    let twin_count_when_active = sqlx::query!(
+        r#"SELECT COUNT(*)::bigint AS "count!" FROM messages WHERE chat_id = $1 AND sent_by_twin = TRUE"#,
+        chat_id
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .count;
+    assert_eq!(
+        twin_count_when_active, 1,
+        "AutoReply must be suppressed when target user sent a human message within last 90s"
+    );
+
+    // Burst debounce: backdate u2's human message > 2 min ago, insert 3 rapid messages from u1,
+    // and verify processing all 3 produces only ONE new twin AutoReply.
+    sqlx::query!(
+        "UPDATE messages SET created_at = NOW() - INTERVAL '5 minutes' WHERE chat_id = $1 AND sender_id = $2 AND sent_by_twin = FALSE",
+        chat_id,
+        u2
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let burst_1 = sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Hey') RETURNING id",
+        chat_id,
+        u1
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .id;
+    let burst_2 = sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Are you free?') RETURNING id",
+        chat_id,
+        u1
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .id;
+    let burst_3 = sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Want to grab coffee at 5?') RETURNING id",
+        chat_id,
+        u1
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .id;
+
+    for bid in [burst_1, burst_2, burst_3] {
+        process_job(
+            &state,
+            AiJob::ProcessMessage {
+                message_id: bid,
+                chat_id,
+                sender_id: u1,
+            },
+        )
+        .await;
+    }
+
+    let twin_count_after_burst = sqlx::query!(
+        r#"SELECT COUNT(*)::bigint AS "count!" FROM messages WHERE chat_id = $1 AND sent_by_twin = TRUE"#,
+        chat_id
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .count;
+    assert_eq!(
+        twin_count_after_burst, 2,
+        "3 rapid peer messages should trigger only ONE Digital Twin reply"
+    );
 }
 
 #[tokio::test]
