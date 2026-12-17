@@ -13,6 +13,7 @@ use url::Url;
 
 use crate::db::LocalDb;
 use crate::frb_generated::StreamSink;
+use crate::http::ApiClient;
 use crate::runtime::ClientContext;
 
 /// Exponential backoff configuration for WebSocket reconnections.
@@ -86,6 +87,7 @@ impl EventSink for FrbEventSink {
 /// before notifying the UI layer.
 pub async fn apply_event_to_cache(db: &LocalDb, event: &ServerEvent) {
     let result = match event {
+        ServerEvent::ChatCreated { chat } => db.upsert_chat(chat.clone()).await,
         ServerEvent::MessageReceived { message } | ServerEvent::MessageUpdated { message } => {
             db.upsert_message(message.clone()).await
         }
@@ -212,6 +214,20 @@ pub async fn run_ws_loop(
                                             }
                                         }
                                         Ok(event) => {
+                                            if let ServerEvent::MessageReceived { ref message } = event {
+                                                let has_chat = ctx.db.has_chat(message.chat_id).await.unwrap_or(true);
+                                                if !has_chat {
+                                                    if let Ok(chats) = ApiClient::new(Arc::clone(&ctx)).get_chats().await {
+                                                        let _ = ctx.db.upsert_chats(chats.clone()).await;
+                                                        if let Some(new_chat) = chats.into_iter().find(|c| c.id == message.chat_id) {
+                                                            if sink.emit(ServerEvent::ChatCreated { chat: new_chat }).is_err() {
+                                                                sink_closed = true;
+                                                                break;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                             apply_event_to_cache(&ctx.db, &event).await;
                                             if sink.emit(event).is_err() {
                                                 sink_closed = true;
@@ -280,10 +296,11 @@ mod tests {
     use axum::http::{HeaderMap, StatusCode};
     use axum::response::IntoResponse;
     use axum::routing::get;
-    use axum::Router;
+    use axum::{Json, Router};
     use chrono::Utc;
     use contexta_common::{
-        DeliveryStatus, MemoryItemDto, MemoryKind, MessageDto, MessageKind, ThreadDto,
+        ChatKind, ChatSummary, DeliveryStatus, MemoryItemDto, MemoryKind, MessageDto, MessageKind,
+        ThreadDto,
     };
     use tokio::net::TcpListener;
     use tokio::sync::Notify;
@@ -529,5 +546,141 @@ mod tests {
         let cached_memories = ctx.db.list_memories(chat_id).await.unwrap();
         assert_eq!(cached_memories.len(), 1);
         assert!(cached_memories[0].is_done);
+    }
+
+    #[tokio::test]
+    async fn ws_client_caches_chat_created_and_fetches_unknown_chat_on_message_received() {
+        let created_chat_id = Uuid::new_v4();
+        let unknown_chat_id = Uuid::new_v4();
+
+        let direct_chat = ChatSummary {
+            id: created_chat_id,
+            kind: ChatKind::Direct,
+            title: "Alice".to_owned(),
+            avatar_url: None,
+            last_message_preview: None,
+            last_message_at: None,
+            unread_count: 0,
+            twin_enabled: false,
+            is_muted: false,
+            is_archived: false,
+        };
+        let discovered_chat = ChatSummary {
+            id: unknown_chat_id,
+            kind: ChatKind::Direct,
+            title: "Bob".to_owned(),
+            avatar_url: None,
+            last_message_preview: Some("Hey there!".to_owned()),
+            last_message_at: Some(Utc::now()),
+            unread_count: 1,
+            twin_enabled: false,
+            is_muted: false,
+            is_archived: false,
+        };
+        let msg_for_unknown = MessageDto {
+            id: Uuid::new_v4(),
+            chat_id: unknown_chat_id,
+            sender_id: Uuid::new_v4(),
+            thread_id: None,
+            reply_to_id: None,
+            kind: MessageKind::Text,
+            text: Some("Hey there!".to_owned()),
+            transcript: None,
+            sent_by_twin: false,
+            delivery_status: DeliveryStatus::Sent,
+            attachment: None,
+            created_at: Utc::now(),
+            edited_at: None,
+        };
+
+        let chat_list_resp = vec![direct_chat.clone(), discovered_chat.clone()];
+        let app = Router::new()
+            .route(
+                "/api/v1/chats",
+                get(move || {
+                    let list = chat_list_resp.clone();
+                    async move { Json(list) }
+                }),
+            )
+            .route(
+                "/ws",
+                get(move |ws: WebSocketUpgrade| {
+                    let c1 = direct_chat.clone();
+                    let m1 = msg_for_unknown.clone();
+                    async move {
+                        ws.on_upgrade(move |mut socket: WebSocket| async move {
+                            for ev in [
+                                ServerEvent::ChatCreated { chat: c1 },
+                                ServerEvent::MessageReceived { message: m1 },
+                            ] {
+                                let json = serde_json::to_string(&ev).unwrap();
+                                let _ = socket.send(AxumWsMessage::Text(json.into())).await;
+                            }
+                            while let Some(Ok(_)) = socket.recv().await {}
+                        })
+                    }
+                }),
+            );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let ctx = Arc::new(
+            ClientContext::new(
+                &format!("http://{addr}"),
+                ":memory:",
+                Some("ws-test-jwt".to_owned()),
+            )
+            .await
+            .unwrap(),
+        );
+        let sink = Arc::new(MockEventSink::new());
+        let cancel_rx = ctx.reset_ws_cancellation().await;
+
+        let ws_task = tokio::spawn(run_ws_loop(
+            Arc::clone(&ctx),
+            sink.clone(),
+            cancel_rx,
+            BackoffConfig {
+                initial: Duration::from_millis(20),
+                max: Duration::from_millis(100),
+            },
+        ));
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let events = sink.snapshot();
+                if events
+                    .iter()
+                    .any(|e| matches!(e, ServerEvent::MessageReceived { .. }))
+                {
+                    break;
+                }
+                sink.notify.notified().await;
+            }
+        })
+        .await
+        .expect("timed out waiting for ChatCreated + MessageReceived");
+
+        ctx.cancel_ws().await;
+        ws_task.await.expect("ws task finished");
+        server.abort();
+
+        assert!(ctx.db.has_chat(created_chat_id).await.unwrap());
+        assert!(ctx.db.has_chat(unknown_chat_id).await.unwrap());
+
+        let events = sink.snapshot();
+        let created_ids: Vec<Uuid> = events
+            .iter()
+            .filter_map(|e| match e {
+                ServerEvent::ChatCreated { chat } => Some(chat.id),
+                _ => None,
+            })
+            .collect();
+        assert!(created_ids.contains(&created_chat_id));
+        assert!(created_ids.contains(&unknown_chat_id));
     }
 }

@@ -941,3 +941,78 @@ async fn websocket_e2e_rest_message_broadcasts_to_peer() {
     let _ = ws_b.close(None).await;
     server_handle.abort();
 }
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn create_chat_broadcasts_chat_created_to_creator_and_peer() {
+    let h = TestHarness::new().await;
+    let (tok_a, _user_a) = h.register_user("Alice", &random_username("alice_cc")).await;
+    let (tok_b, user_b) = h.register_user("Bob", &random_username("bob_cc")).await;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind port 0");
+    let addr = listener.local_addr().expect("local addr");
+    let server_app = h.app.clone();
+    let server_handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, server_app).await;
+    });
+
+    let (mut ws_a, _) = tokio_tungstenite::connect_async(&format!("ws://{addr}/ws?token={tok_a}"))
+        .await
+        .expect("connect ws A");
+    let (mut ws_b, _) = tokio_tungstenite::connect_async(&format!("ws://{addr}/ws?token={tok_b}"))
+        .await
+        .expect("connect ws B");
+
+    // Drain initial Connected frames
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), ws_a.next()).await;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), ws_b.next()).await;
+
+    // Alice creates a direct chat with Bob
+    let (status, body) = h
+        .send_json(
+            Method::POST,
+            "/api/v1/chats",
+            Some(&tok_a),
+            Some(json!({ "kind": "direct", "member_ids": [user_b.id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let created: ChatSummary = serde_json::from_value(body).expect("direct chat");
+    assert_eq!(created.title, "Bob");
+
+    // Creator receives ChatCreated with peer title "Bob"
+    let frame_a = tokio::time::timeout(std::time::Duration::from_secs(5), ws_a.next())
+        .await
+        .expect("timeout ws A ChatCreated")
+        .expect("frame A")
+        .expect("ok frame A");
+    let ev_a: ServerEvent =
+        serde_json::from_str(frame_a.to_text().expect("text A")).expect("parse ev A");
+    match ev_a {
+        ServerEvent::ChatCreated { chat } => {
+            assert_eq!(chat.id, created.id);
+            assert_eq!(chat.title, "Bob");
+        }
+        other => panic!("expected ChatCreated for creator, got {other:?}"),
+    }
+
+    // Peer receives ChatCreated with creator title "Alice"
+    let frame_b = tokio::time::timeout(std::time::Duration::from_secs(5), ws_b.next())
+        .await
+        .expect("timeout ws B ChatCreated")
+        .expect("frame B")
+        .expect("ok frame B");
+    let ev_b: ServerEvent =
+        serde_json::from_str(frame_b.to_text().expect("text B")).expect("parse ev B");
+    match ev_b {
+        ServerEvent::ChatCreated { chat } => {
+            assert_eq!(chat.id, created.id);
+            assert_eq!(chat.title, "Alice");
+        }
+        other => panic!("expected ChatCreated for peer, got {other:?}"),
+    }
+
+    let _ = ws_a.close(None).await;
+    let _ = ws_b.close(None).await;
+    server_handle.abort();
+}

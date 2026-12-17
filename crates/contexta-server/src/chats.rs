@@ -8,7 +8,8 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use contexta_common::{
-    AttachmentDto, ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MemoryKind, SharedLinkDto,
+    AttachmentDto, ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MemoryKind, ServerEvent,
+    SharedLinkDto,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -398,6 +399,14 @@ async fn create_chat(
             tx.commit().await?;
 
             let summary = build_chat_summary(&state.db, auth.user_id, chat.id).await?;
+            notify_chat_created(
+                &state,
+                chat.id,
+                &[auth.user_id, peer_id],
+                auth.user_id,
+                &summary,
+            )
+            .await;
             Ok(Json(summary))
         }
         ChatKind::Group => {
@@ -440,7 +449,7 @@ async fn create_chat(
             .execute(&mut *tx)
             .await?;
 
-            for peer_id in unique_peers {
+            for peer_id in &unique_peers {
                 sqlx::query!(
                     r#"
                     INSERT INTO chat_members (chat_id, user_id, role)
@@ -455,8 +464,40 @@ async fn create_chat(
             tx.commit().await?;
 
             let summary = build_chat_summary(&state.db, auth.user_id, chat.id).await?;
+            let mut all_members = Vec::with_capacity(unique_peers.len() + 1);
+            all_members.push(auth.user_id);
+            all_members.extend(unique_peers);
+            notify_chat_created(&state, chat.id, &all_members, auth.user_id, &summary).await;
             Ok(Json(summary))
         }
+    }
+}
+
+/// Broadcasts a per-member `ServerEvent::ChatCreated` via [`WsHub`] so both creator devices and
+/// invited peers immediately receive the new chat with the correct localized direct-chat title.
+async fn notify_chat_created(
+    state: &AppState,
+    chat_id: Uuid,
+    member_ids: &[Uuid],
+    creator_id: Uuid,
+    creator_summary: &ChatSummary,
+) {
+    for &member_id in member_ids {
+        let summary = if member_id == creator_id {
+            creator_summary.clone()
+        } else {
+            match build_chat_summary(&state.db, member_id, chat_id).await {
+                Ok(s) => s,
+                Err(err) => {
+                    tracing::warn!(%chat_id, %member_id, error = %err, "failed building ChatCreated summary for member");
+                    continue;
+                }
+            }
+        };
+        state
+            .ws
+            .send_to_user(member_id, ServerEvent::ChatCreated { chat: summary })
+            .await;
     }
 }
 

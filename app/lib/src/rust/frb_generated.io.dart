@@ -12,16 +12,12 @@ import 'api/messages.dart';
 import 'api/search.dart';
 import 'api/simple.dart';
 import 'api/twin.dart';
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
-
 import 'frb_generated.dart';
-
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 import 'package:uuid/uuid.dart';
-
 import 'third_party/contexta_common/events.dart';
 import 'third_party/contexta_common/models.dart';
 
@@ -64,6 +60,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AttachmentDto dco_decode_box_autoadd_attachment_dto(dynamic raw);
+
+  @protected
+  ChatSummary dco_decode_box_autoadd_chat_summary(dynamic raw);
 
   @protected
   FraudAlertDto dco_decode_box_autoadd_fraud_alert_dto(dynamic raw);
@@ -248,6 +247,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AttachmentDto sse_decode_box_autoadd_attachment_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ChatSummary sse_decode_box_autoadd_chat_summary(SseDeserializer deserializer);
 
   @protected
   FraudAlertDto sse_decode_box_autoadd_fraud_alert_dto(
@@ -458,6 +460,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_attachment_dto(
     AttachmentDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_chat_summary(
+    ChatSummary self,
     SseSerializer serializer,
   );
 

@@ -4,7 +4,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::models::{DeliveryStatus, FraudAlertDto, MemoryItemDto, MessageDto, ThreadDto};
+use crate::models::{
+    ChatSummary, DeliveryStatus, FraudAlertDto, MemoryItemDto, MessageDto, ThreadDto,
+};
 
 /// Real-time transport connection lifecycle state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +24,9 @@ pub enum ConnectionState {
 pub enum ServerEvent {
     ConnectionStateChanged {
         state: ConnectionState,
+    },
+    ChatCreated {
+        chat: ChatSummary,
     },
     MessageReceived {
         message: MessageDto,
@@ -71,7 +76,7 @@ mod tests {
     use chrono::TimeZone;
 
     use super::*;
-    use crate::models::{FraudSeverity, MemoryKind, MessageKind};
+    use crate::models::{ChatKind, FraudSeverity, MemoryKind, MessageKind};
 
     fn sample_time() -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 12, 13, 12, 30, 0).unwrap()
@@ -145,10 +150,24 @@ mod tests {
             created_at: sample_time(),
         };
 
+        let chat = ChatSummary {
+            id: chat_id,
+            kind: ChatKind::Direct,
+            title: "Alice".to_owned(),
+            avatar_url: None,
+            last_message_preview: None,
+            last_message_at: None,
+            unread_count: 0,
+            twin_enabled: false,
+            is_muted: false,
+            is_archived: false,
+        };
+
         let events = vec![
             ServerEvent::ConnectionStateChanged {
                 state: ConnectionState::Connected,
             },
+            ServerEvent::ChatCreated { chat },
             ServerEvent::MessageReceived {
                 message: message.clone(),
             },

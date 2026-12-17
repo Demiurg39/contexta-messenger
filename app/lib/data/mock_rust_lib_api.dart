@@ -301,6 +301,7 @@ class MockRustLibApi implements RustLibApi {
       isArchived: false,
     );
     _chats.insert(0, chat);
+    _eventsController.add(ServerEvent.chatCreated(chat: chat));
     return chat;
   }
 

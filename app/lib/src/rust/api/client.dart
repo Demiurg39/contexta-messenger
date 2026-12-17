@@ -5,7 +5,6 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
-
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// Initializes the Contexta Rust client core with server base URL, local SQLite cache path,

@@ -12,17 +12,13 @@ import 'api/messages.dart';
 import 'api/search.dart';
 import 'api/simple.dart';
 import 'api/twin.dart';
-
 import 'dart:async';
 import 'dart:convert';
-
 import 'frb_generated.dart';
 import 'frb_generated.io.dart'
     if (dart.library.js_interop) 'frb_generated.web.dart';
-
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
-
 import 'third_party/contexta_common/events.dart';
 import 'third_party/contexta_common/models.dart';
 
@@ -1464,6 +1460,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ChatSummary dco_decode_box_autoadd_chat_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_chat_summary(raw);
+  }
+
+  @protected
   FraudAlertDto dco_decode_box_autoadd_fraud_alert_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_fraud_alert_dto(raw);
@@ -1829,53 +1831,57 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           state: dco_decode_connection_state(raw[1]),
         );
       case 1:
+        return ServerEvent_ChatCreated(
+          chat: dco_decode_box_autoadd_chat_summary(raw[1]),
+        );
+      case 2:
         return ServerEvent_MessageReceived(
           message: dco_decode_box_autoadd_message_dto(raw[1]),
         );
-      case 2:
+      case 3:
         return ServerEvent_MessageUpdated(
           message: dco_decode_box_autoadd_message_dto(raw[1]),
         );
-      case 3:
+      case 4:
         return ServerEvent_MessageDeleted(
           chatId: dco_decode_Uuid(raw[1]),
           messageId: dco_decode_Uuid(raw[2]),
         );
-      case 4:
+      case 5:
         return ServerEvent_DeliveryStatusUpdated(
           chatId: dco_decode_Uuid(raw[1]),
           messageId: dco_decode_Uuid(raw[2]),
           status: dco_decode_delivery_status(raw[3]),
         );
-      case 5:
+      case 6:
         return ServerEvent_TypingIndicator(
           chatId: dco_decode_Uuid(raw[1]),
           userId: dco_decode_Uuid(raw[2]),
           isTyping: dco_decode_bool(raw[3]),
         );
-      case 6:
+      case 7:
         return ServerEvent_PresenceUpdated(
           userId: dco_decode_Uuid(raw[1]),
           isOnline: dco_decode_bool(raw[2]),
           lastSeenAt: dco_decode_opt_box_autoadd_Chrono_Utc(raw[3]),
         );
-      case 7:
+      case 8:
         return ServerEvent_ThreadUpdated(
           thread: dco_decode_box_autoadd_thread_dto(raw[1]),
         );
-      case 8:
+      case 9:
         return ServerEvent_MemoryExtracted(
           memory: dco_decode_box_autoadd_memory_item_dto(raw[1]),
         );
-      case 9:
+      case 10:
         return ServerEvent_MemoryUpdated(
           memory: dco_decode_box_autoadd_memory_item_dto(raw[1]),
         );
-      case 10:
+      case 11:
         return ServerEvent_FraudAlertRaised(
           alert: dco_decode_box_autoadd_fraud_alert_dto(raw[1]),
         );
-      case 11:
+      case 12:
         return ServerEvent_TwinDraftSuggested(
           chatId: dco_decode_Uuid(raw[1]),
           suggestedText: dco_decode_String(raw[2]),
@@ -2069,6 +2075,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_attachment_dto(deserializer));
+  }
+
+  @protected
+  ChatSummary sse_decode_box_autoadd_chat_summary(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_chat_summary(deserializer));
   }
 
   @protected
@@ -2579,19 +2593,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_state = sse_decode_connection_state(deserializer);
         return ServerEvent_ConnectionStateChanged(state: var_state);
       case 1:
-        var var_message = sse_decode_box_autoadd_message_dto(deserializer);
-        return ServerEvent_MessageReceived(message: var_message);
+        var var_chat = sse_decode_box_autoadd_chat_summary(deserializer);
+        return ServerEvent_ChatCreated(chat: var_chat);
       case 2:
         var var_message = sse_decode_box_autoadd_message_dto(deserializer);
-        return ServerEvent_MessageUpdated(message: var_message);
+        return ServerEvent_MessageReceived(message: var_message);
       case 3:
+        var var_message = sse_decode_box_autoadd_message_dto(deserializer);
+        return ServerEvent_MessageUpdated(message: var_message);
+      case 4:
         var var_chatId = sse_decode_Uuid(deserializer);
         var var_messageId = sse_decode_Uuid(deserializer);
         return ServerEvent_MessageDeleted(
           chatId: var_chatId,
           messageId: var_messageId,
         );
-      case 4:
+      case 5:
         var var_chatId = sse_decode_Uuid(deserializer);
         var var_messageId = sse_decode_Uuid(deserializer);
         var var_status = sse_decode_delivery_status(deserializer);
@@ -2600,7 +2617,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           messageId: var_messageId,
           status: var_status,
         );
-      case 5:
+      case 6:
         var var_chatId = sse_decode_Uuid(deserializer);
         var var_userId = sse_decode_Uuid(deserializer);
         var var_isTyping = sse_decode_bool(deserializer);
@@ -2609,7 +2626,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           userId: var_userId,
           isTyping: var_isTyping,
         );
-      case 6:
+      case 7:
         var var_userId = sse_decode_Uuid(deserializer);
         var var_isOnline = sse_decode_bool(deserializer);
         var var_lastSeenAt = sse_decode_opt_box_autoadd_Chrono_Utc(
@@ -2620,19 +2637,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           isOnline: var_isOnline,
           lastSeenAt: var_lastSeenAt,
         );
-      case 7:
+      case 8:
         var var_thread = sse_decode_box_autoadd_thread_dto(deserializer);
         return ServerEvent_ThreadUpdated(thread: var_thread);
-      case 8:
-        var var_memory = sse_decode_box_autoadd_memory_item_dto(deserializer);
-        return ServerEvent_MemoryExtracted(memory: var_memory);
       case 9:
         var var_memory = sse_decode_box_autoadd_memory_item_dto(deserializer);
-        return ServerEvent_MemoryUpdated(memory: var_memory);
+        return ServerEvent_MemoryExtracted(memory: var_memory);
       case 10:
+        var var_memory = sse_decode_box_autoadd_memory_item_dto(deserializer);
+        return ServerEvent_MemoryUpdated(memory: var_memory);
+      case 11:
         var var_alert = sse_decode_box_autoadd_fraud_alert_dto(deserializer);
         return ServerEvent_FraudAlertRaised(alert: var_alert);
-      case 11:
+      case 12:
         var var_chatId = sse_decode_Uuid(deserializer);
         var var_suggestedText = sse_decode_String(deserializer);
         return ServerEvent_TwinDraftSuggested(
@@ -2852,6 +2869,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_attachment_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_chat_summary(
+    ChatSummary self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_chat_summary(self, serializer);
   }
 
   @protected
@@ -3296,17 +3322,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case ServerEvent_ConnectionStateChanged(state: final state):
         sse_encode_i_32(0, serializer);
         sse_encode_connection_state(state, serializer);
-      case ServerEvent_MessageReceived(message: final message):
+      case ServerEvent_ChatCreated(chat: final chat):
         sse_encode_i_32(1, serializer);
+        sse_encode_box_autoadd_chat_summary(chat, serializer);
+      case ServerEvent_MessageReceived(message: final message):
+        sse_encode_i_32(2, serializer);
         sse_encode_box_autoadd_message_dto(message, serializer);
       case ServerEvent_MessageUpdated(message: final message):
-        sse_encode_i_32(2, serializer);
+        sse_encode_i_32(3, serializer);
         sse_encode_box_autoadd_message_dto(message, serializer);
       case ServerEvent_MessageDeleted(
         chatId: final chatId,
         messageId: final messageId,
       ):
-        sse_encode_i_32(3, serializer);
+        sse_encode_i_32(4, serializer);
         sse_encode_Uuid(chatId, serializer);
         sse_encode_Uuid(messageId, serializer);
       case ServerEvent_DeliveryStatusUpdated(
@@ -3314,7 +3343,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         messageId: final messageId,
         status: final status,
       ):
-        sse_encode_i_32(4, serializer);
+        sse_encode_i_32(5, serializer);
         sse_encode_Uuid(chatId, serializer);
         sse_encode_Uuid(messageId, serializer);
         sse_encode_delivery_status(status, serializer);
@@ -3323,7 +3352,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         userId: final userId,
         isTyping: final isTyping,
       ):
-        sse_encode_i_32(5, serializer);
+        sse_encode_i_32(6, serializer);
         sse_encode_Uuid(chatId, serializer);
         sse_encode_Uuid(userId, serializer);
         sse_encode_bool(isTyping, serializer);
@@ -3332,27 +3361,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         isOnline: final isOnline,
         lastSeenAt: final lastSeenAt,
       ):
-        sse_encode_i_32(6, serializer);
+        sse_encode_i_32(7, serializer);
         sse_encode_Uuid(userId, serializer);
         sse_encode_bool(isOnline, serializer);
         sse_encode_opt_box_autoadd_Chrono_Utc(lastSeenAt, serializer);
       case ServerEvent_ThreadUpdated(thread: final thread):
-        sse_encode_i_32(7, serializer);
+        sse_encode_i_32(8, serializer);
         sse_encode_box_autoadd_thread_dto(thread, serializer);
       case ServerEvent_MemoryExtracted(memory: final memory):
-        sse_encode_i_32(8, serializer);
-        sse_encode_box_autoadd_memory_item_dto(memory, serializer);
-      case ServerEvent_MemoryUpdated(memory: final memory):
         sse_encode_i_32(9, serializer);
         sse_encode_box_autoadd_memory_item_dto(memory, serializer);
-      case ServerEvent_FraudAlertRaised(alert: final alert):
+      case ServerEvent_MemoryUpdated(memory: final memory):
         sse_encode_i_32(10, serializer);
+        sse_encode_box_autoadd_memory_item_dto(memory, serializer);
+      case ServerEvent_FraudAlertRaised(alert: final alert):
+        sse_encode_i_32(11, serializer);
         sse_encode_box_autoadd_fraud_alert_dto(alert, serializer);
       case ServerEvent_TwinDraftSuggested(
         chatId: final chatId,
         suggestedText: final suggestedText,
       ):
-        sse_encode_i_32(11, serializer);
+        sse_encode_i_32(12, serializer);
         sse_encode_Uuid(chatId, serializer);
         sse_encode_String(suggestedText, serializer);
     }

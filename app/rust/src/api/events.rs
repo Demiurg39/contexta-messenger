@@ -3,8 +3,8 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 pub use contexta_common::ServerEvent;
 use contexta_common::{
-    ConnectionState, ContextaError, DeliveryStatus, FraudAlertDto, MemoryItemDto, MessageDto,
-    ThreadDto,
+    ChatSummary, ConnectionState, ContextaError, DeliveryStatus, FraudAlertDto, MemoryItemDto,
+    MessageDto, ThreadDto,
 };
 use flutter_rust_bridge::frb;
 use uuid::Uuid;
@@ -17,6 +17,9 @@ use crate::ws::{self, BackoffConfig, EventSink, FrbEventSink};
 pub enum _ServerEvent {
     ConnectionStateChanged {
         state: ConnectionState,
+    },
+    ChatCreated {
+        chat: ChatSummary,
     },
     MessageReceived {
         message: MessageDto,

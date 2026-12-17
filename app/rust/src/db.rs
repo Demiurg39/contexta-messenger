@@ -266,6 +266,22 @@ impl LocalDb {
     // Chats
     // -------------------------------------------------------------------------
 
+    /// Returns `true` if `chat_id` is already present in `local_chats`.
+    pub async fn has_chat(&self, chat_id: Uuid) -> Result<bool, ContextaError> {
+        self.with_conn(move |conn| {
+            let exists: Option<i64> = conn
+                .query_row(
+                    "SELECT 1 FROM local_chats WHERE id = ?1",
+                    params![chat_id.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| db_err("check has_chat", e))?;
+            Ok(exists.is_some())
+        })
+        .await
+    }
+
     /// Upserts a single chat summary into `local_chats`.
     pub async fn upsert_chat(&self, chat: ChatSummary) -> Result<(), ContextaError> {
         self.with_conn(move |conn| upsert_chat_stmt(conn, &chat))

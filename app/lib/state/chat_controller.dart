@@ -52,31 +52,72 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
     return repo.getChats();
   }
 
+  bool _refreshInFlight = false;
+
   void _handleServerEvent(ServerEvent event) {
     final current = state.asData?.value;
     if (current == null) return;
 
-    if (event case ServerEvent_MessageReceived(:final message)) {
-      final updated = current.map((chat) {
-        if (chat.id != message.chatId) return chat;
+    if (event case ServerEvent_ChatCreated(:final chat)) {
+      final exists = current.any((c) => c.id == chat.id);
+      if (exists) {
+        state = AsyncData(
+          current.map((c) => c.id == chat.id ? chat : c).toList(),
+        );
+      } else {
+        state = AsyncData([chat, ...current]);
+      }
+    } else if (event case ServerEvent_MessageReceived(:final message)) {
+      final hasChat = current.any((c) => c.id == message.chatId);
+      if (!hasChat) {
+        unawaited(_refreshSilently());
+        return;
+      }
+
+      final currentUserId = ref.read(authControllerProvider).profile?.id;
+      final isIncoming =
+          currentUserId == null || message.senderId != currentUserId;
+
+      ChatSummary? updatedChat;
+      final others = <ChatSummary>[];
+      for (final chat in current) {
+        if (chat.id != message.chatId) {
+          others.add(chat);
+          continue;
+        }
         final preview = message.text ??
             message.transcript ??
             message.attachment?.fileName ??
             'Вложение';
-        return ChatSummary(
+        updatedChat = ChatSummary(
           id: chat.id,
           kind: chat.kind,
           title: chat.title,
           avatarUrl: chat.avatarUrl,
           lastMessagePreview: preview,
           lastMessageAt: message.createdAt,
-          unreadCount: chat.unreadCount + 1,
+          unreadCount: isIncoming ? chat.unreadCount + 1 : chat.unreadCount,
           twinEnabled: chat.twinEnabled,
           isMuted: chat.isMuted,
           isArchived: chat.isArchived,
         );
-      }).toList();
-      state = AsyncData(updated);
+      }
+      if (updatedChat != null) {
+        state = AsyncData([updatedChat, ...others]);
+      }
+    }
+  }
+
+  Future<void> _refreshSilently() async {
+    if (_refreshInFlight) return;
+    _refreshInFlight = true;
+    try {
+      final fetched = await ref.read(chatRepositoryProvider).getChats();
+      state = AsyncData(fetched);
+    } catch (_) {
+      // Keep current chat list on transient refresh failure.
+    } finally {
+      _refreshInFlight = false;
     }
   }
 
@@ -100,7 +141,8 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
           description: description,
         );
     final current = state.asData?.value ?? const <ChatSummary>[];
-    state = AsyncData([created, ...current]);
+    final withoutDup = current.where((c) => c.id != created.id).toList();
+    state = AsyncData([created, ...withoutDup]);
     return created;
   }
 

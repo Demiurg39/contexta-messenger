@@ -7,7 +7,6 @@ import '../api.dart';
 import '../frb_generated.dart';
 import '../third_party/contexta_common/events.dart';
 import '../third_party/contexta_common/models.dart';
-
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
@@ -29,6 +28,8 @@ sealed class ServerEvent with _$ServerEvent {
   const factory ServerEvent.connectionStateChanged({
     required ConnectionState state,
   }) = ServerEvent_ConnectionStateChanged;
+  const factory ServerEvent.chatCreated({required ChatSummary chat}) =
+      ServerEvent_ChatCreated;
   const factory ServerEvent.messageReceived({required MessageDto message}) =
       ServerEvent_MessageReceived;
   const factory ServerEvent.messageUpdated({required MessageDto message}) =

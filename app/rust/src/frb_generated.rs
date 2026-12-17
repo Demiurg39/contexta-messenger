@@ -1468,6 +1468,9 @@ const _: fn() = || {
         crate::api::events::ServerEvent::ConnectionStateChanged { state } => {
             let _: contexta_common::events::ConnectionState = state;
         }
+        crate::api::events::ServerEvent::ChatCreated { chat } => {
+            let _: contexta_common::models::ChatSummary = chat;
+        }
         crate::api::events::ServerEvent::MessageReceived { message } => {
             let _: contexta_common::models::MessageDto = message;
         }
@@ -2202,20 +2205,24 @@ impl SseDecode for crate::api::events::ServerEvent {
                 };
             }
             1 => {
+                let mut var_chat = <contexta_common::models::ChatSummary>::sse_decode(deserializer);
+                return crate::api::events::ServerEvent::ChatCreated { chat: var_chat };
+            }
+            2 => {
                 let mut var_message =
                     <contexta_common::models::MessageDto>::sse_decode(deserializer);
                 return crate::api::events::ServerEvent::MessageReceived {
                     message: var_message,
                 };
             }
-            2 => {
+            3 => {
                 let mut var_message =
                     <contexta_common::models::MessageDto>::sse_decode(deserializer);
                 return crate::api::events::ServerEvent::MessageUpdated {
                     message: var_message,
                 };
             }
-            3 => {
+            4 => {
                 let mut var_chatId = <uuid::Uuid>::sse_decode(deserializer);
                 let mut var_messageId = <uuid::Uuid>::sse_decode(deserializer);
                 return crate::api::events::ServerEvent::MessageDeleted {
@@ -2223,7 +2230,7 @@ impl SseDecode for crate::api::events::ServerEvent {
                     message_id: var_messageId,
                 };
             }
-            4 => {
+            5 => {
                 let mut var_chatId = <uuid::Uuid>::sse_decode(deserializer);
                 let mut var_messageId = <uuid::Uuid>::sse_decode(deserializer);
                 let mut var_status =
@@ -2234,7 +2241,7 @@ impl SseDecode for crate::api::events::ServerEvent {
                     status: var_status,
                 };
             }
-            5 => {
+            6 => {
                 let mut var_chatId = <uuid::Uuid>::sse_decode(deserializer);
                 let mut var_userId = <uuid::Uuid>::sse_decode(deserializer);
                 let mut var_isTyping = <bool>::sse_decode(deserializer);
@@ -2244,7 +2251,7 @@ impl SseDecode for crate::api::events::ServerEvent {
                     is_typing: var_isTyping,
                 };
             }
-            6 => {
+            7 => {
                 let mut var_userId = <uuid::Uuid>::sse_decode(deserializer);
                 let mut var_isOnline = <bool>::sse_decode(deserializer);
                 let mut var_lastSeenAt =
@@ -2255,26 +2262,26 @@ impl SseDecode for crate::api::events::ServerEvent {
                     last_seen_at: var_lastSeenAt,
                 };
             }
-            7 => {
+            8 => {
                 let mut var_thread = <contexta_common::models::ThreadDto>::sse_decode(deserializer);
                 return crate::api::events::ServerEvent::ThreadUpdated { thread: var_thread };
-            }
-            8 => {
-                let mut var_memory =
-                    <contexta_common::models::MemoryItemDto>::sse_decode(deserializer);
-                return crate::api::events::ServerEvent::MemoryExtracted { memory: var_memory };
             }
             9 => {
                 let mut var_memory =
                     <contexta_common::models::MemoryItemDto>::sse_decode(deserializer);
-                return crate::api::events::ServerEvent::MemoryUpdated { memory: var_memory };
+                return crate::api::events::ServerEvent::MemoryExtracted { memory: var_memory };
             }
             10 => {
+                let mut var_memory =
+                    <contexta_common::models::MemoryItemDto>::sse_decode(deserializer);
+                return crate::api::events::ServerEvent::MemoryUpdated { memory: var_memory };
+            }
+            11 => {
                 let mut var_alert =
                     <contexta_common::models::FraudAlertDto>::sse_decode(deserializer);
                 return crate::api::events::ServerEvent::FraudAlertRaised { alert: var_alert };
             }
-            11 => {
+            12 => {
                 let mut var_chatId = <uuid::Uuid>::sse_decode(deserializer);
                 let mut var_suggestedText = <String>::sse_decode(deserializer);
                 return crate::api::events::ServerEvent::TwinDraftSuggested {
@@ -2956,17 +2963,20 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::events::ServerEven
             crate::api::events::ServerEvent::ConnectionStateChanged { state } => {
                 [0.into_dart(), state.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::events::ServerEvent::ChatCreated { chat } => {
+                [1.into_dart(), chat.into_into_dart().into_dart()].into_dart()
+            }
             crate::api::events::ServerEvent::MessageReceived { message } => {
-                [1.into_dart(), message.into_into_dart().into_dart()].into_dart()
+                [2.into_dart(), message.into_into_dart().into_dart()].into_dart()
             }
             crate::api::events::ServerEvent::MessageUpdated { message } => {
-                [2.into_dart(), message.into_into_dart().into_dart()].into_dart()
+                [3.into_dart(), message.into_into_dart().into_dart()].into_dart()
             }
             crate::api::events::ServerEvent::MessageDeleted {
                 chat_id,
                 message_id,
             } => [
-                3.into_dart(),
+                4.into_dart(),
                 chat_id.into_into_dart().into_dart(),
                 message_id.into_into_dart().into_dart(),
             ]
@@ -2976,7 +2986,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::events::ServerEven
                 message_id,
                 status,
             } => [
-                4.into_dart(),
+                5.into_dart(),
                 chat_id.into_into_dart().into_dart(),
                 message_id.into_into_dart().into_dart(),
                 status.into_into_dart().into_dart(),
@@ -2987,7 +2997,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::events::ServerEven
                 user_id,
                 is_typing,
             } => [
-                5.into_dart(),
+                6.into_dart(),
                 chat_id.into_into_dart().into_dart(),
                 user_id.into_into_dart().into_dart(),
                 is_typing.into_into_dart().into_dart(),
@@ -2998,29 +3008,29 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::events::ServerEven
                 is_online,
                 last_seen_at,
             } => [
-                6.into_dart(),
+                7.into_dart(),
                 user_id.into_into_dart().into_dart(),
                 is_online.into_into_dart().into_dart(),
                 last_seen_at.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::events::ServerEvent::ThreadUpdated { thread } => {
-                [7.into_dart(), thread.into_into_dart().into_dart()].into_dart()
+                [8.into_dart(), thread.into_into_dart().into_dart()].into_dart()
             }
             crate::api::events::ServerEvent::MemoryExtracted { memory } => {
-                [8.into_dart(), memory.into_into_dart().into_dart()].into_dart()
-            }
-            crate::api::events::ServerEvent::MemoryUpdated { memory } => {
                 [9.into_dart(), memory.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::events::ServerEvent::MemoryUpdated { memory } => {
+                [10.into_dart(), memory.into_into_dart().into_dart()].into_dart()
+            }
             crate::api::events::ServerEvent::FraudAlertRaised { alert } => {
-                [10.into_dart(), alert.into_into_dart().into_dart()].into_dart()
+                [11.into_dart(), alert.into_into_dart().into_dart()].into_dart()
             }
             crate::api::events::ServerEvent::TwinDraftSuggested {
                 chat_id,
                 suggested_text,
             } => [
-                11.into_dart(),
+                12.into_dart(),
                 chat_id.into_into_dart().into_dart(),
                 suggested_text.into_into_dart().into_dart(),
             ]
@@ -3677,19 +3687,23 @@ impl SseEncode for crate::api::events::ServerEvent {
                 <i32>::sse_encode(0, serializer);
                 <contexta_common::events::ConnectionState>::sse_encode(state, serializer);
             }
-            crate::api::events::ServerEvent::MessageReceived { message } => {
+            crate::api::events::ServerEvent::ChatCreated { chat } => {
                 <i32>::sse_encode(1, serializer);
+                <contexta_common::models::ChatSummary>::sse_encode(chat, serializer);
+            }
+            crate::api::events::ServerEvent::MessageReceived { message } => {
+                <i32>::sse_encode(2, serializer);
                 <contexta_common::models::MessageDto>::sse_encode(message, serializer);
             }
             crate::api::events::ServerEvent::MessageUpdated { message } => {
-                <i32>::sse_encode(2, serializer);
+                <i32>::sse_encode(3, serializer);
                 <contexta_common::models::MessageDto>::sse_encode(message, serializer);
             }
             crate::api::events::ServerEvent::MessageDeleted {
                 chat_id,
                 message_id,
             } => {
-                <i32>::sse_encode(3, serializer);
+                <i32>::sse_encode(4, serializer);
                 <uuid::Uuid>::sse_encode(chat_id, serializer);
                 <uuid::Uuid>::sse_encode(message_id, serializer);
             }
@@ -3698,7 +3712,7 @@ impl SseEncode for crate::api::events::ServerEvent {
                 message_id,
                 status,
             } => {
-                <i32>::sse_encode(4, serializer);
+                <i32>::sse_encode(5, serializer);
                 <uuid::Uuid>::sse_encode(chat_id, serializer);
                 <uuid::Uuid>::sse_encode(message_id, serializer);
                 <contexta_common::models::DeliveryStatus>::sse_encode(status, serializer);
@@ -3708,7 +3722,7 @@ impl SseEncode for crate::api::events::ServerEvent {
                 user_id,
                 is_typing,
             } => {
-                <i32>::sse_encode(5, serializer);
+                <i32>::sse_encode(6, serializer);
                 <uuid::Uuid>::sse_encode(chat_id, serializer);
                 <uuid::Uuid>::sse_encode(user_id, serializer);
                 <bool>::sse_encode(is_typing, serializer);
@@ -3718,32 +3732,32 @@ impl SseEncode for crate::api::events::ServerEvent {
                 is_online,
                 last_seen_at,
             } => {
-                <i32>::sse_encode(6, serializer);
+                <i32>::sse_encode(7, serializer);
                 <uuid::Uuid>::sse_encode(user_id, serializer);
                 <bool>::sse_encode(is_online, serializer);
                 <Option<chrono::DateTime<chrono::Utc>>>::sse_encode(last_seen_at, serializer);
             }
             crate::api::events::ServerEvent::ThreadUpdated { thread } => {
-                <i32>::sse_encode(7, serializer);
+                <i32>::sse_encode(8, serializer);
                 <contexta_common::models::ThreadDto>::sse_encode(thread, serializer);
             }
             crate::api::events::ServerEvent::MemoryExtracted { memory } => {
-                <i32>::sse_encode(8, serializer);
-                <contexta_common::models::MemoryItemDto>::sse_encode(memory, serializer);
-            }
-            crate::api::events::ServerEvent::MemoryUpdated { memory } => {
                 <i32>::sse_encode(9, serializer);
                 <contexta_common::models::MemoryItemDto>::sse_encode(memory, serializer);
             }
-            crate::api::events::ServerEvent::FraudAlertRaised { alert } => {
+            crate::api::events::ServerEvent::MemoryUpdated { memory } => {
                 <i32>::sse_encode(10, serializer);
+                <contexta_common::models::MemoryItemDto>::sse_encode(memory, serializer);
+            }
+            crate::api::events::ServerEvent::FraudAlertRaised { alert } => {
+                <i32>::sse_encode(11, serializer);
                 <contexta_common::models::FraudAlertDto>::sse_encode(alert, serializer);
             }
             crate::api::events::ServerEvent::TwinDraftSuggested {
                 chat_id,
                 suggested_text,
             } => {
-                <i32>::sse_encode(11, serializer);
+                <i32>::sse_encode(12, serializer);
                 <uuid::Uuid>::sse_encode(chat_id, serializer);
                 <String>::sse_encode(suggested_text, serializer);
             }
