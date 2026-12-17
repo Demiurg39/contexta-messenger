@@ -34,6 +34,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
   bool _hasManualInput = false;
   bool _ghostDismissedByTyping = false;
+  bool _suppressTypingDismiss = false;
   bool _isRecordingVoice = false;
   bool _cancelVoiceBySwipe = false;
   double _voiceDragDx = 0;
@@ -56,14 +57,15 @@ class _ChatInputBarState extends State<ChatInputBar> {
   @override
   void didUpdateWidget(covariant ChatInputBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.ghostText != widget.ghostText) {
+    if (oldWidget.ghostText != widget.ghostText &&
+        (widget.ghostText?.trim().isNotEmpty ?? false)) {
       _ghostDismissedByTyping = false;
     }
   }
 
   void _handleTextChanged() {
     final nowHasText = _controller.text.isNotEmpty;
-    if (nowHasText && !_ghostDismissedByTyping) {
+    if (nowHasText && !_ghostDismissedByTyping && !_suppressTypingDismiss) {
       _ghostDismissedByTyping = true;
       widget.onGhostTextDismissed?.call();
     }
@@ -75,8 +77,13 @@ class _ChatInputBarState extends State<ChatInputBar> {
   void _acceptGhost() {
     final ghost = _activeGhost;
     if (ghost == null) return;
-    _controller.text = ghost;
-    _controller.selection = TextSelection.collapsed(offset: ghost.length);
+    _suppressTypingDismiss = true;
+    try {
+      _controller.text = ghost;
+      _controller.selection = TextSelection.collapsed(offset: ghost.length);
+    } finally {
+      _suppressTypingDismiss = false;
+    }
     _focusNode.requestFocus();
     widget.onGhostTextAccepted?.call(ghost);
     setState(() {
@@ -85,11 +92,22 @@ class _ChatInputBarState extends State<ChatInputBar> {
     });
   }
 
+  void _dismissGhost() {
+    if (_activeGhost == null) return;
+    setState(() => _ghostDismissedByTyping = true);
+    widget.onGhostTextDismissed?.call();
+  }
+
   void _submitText() {
     final text = _controller.text.trim();
     if (text.isEmpty || !widget.enabled) return;
     widget.onSendText(text);
-    _controller.clear();
+    _suppressTypingDismiss = true;
+    try {
+      _controller.clear();
+    } finally {
+      _suppressTypingDismiss = false;
+    }
     setState(() {
       _hasManualInput = false;
       _ghostDismissedByTyping = false;
@@ -164,7 +182,82 @@ class _ChatInputBarState extends State<ChatInputBar> {
         AppSpacing.sm,
         AppSpacing.xs + 2,
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (ghost != null && !_isRecordingVoice)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+              child: Material(
+                color: ext.twinBadgeBg.withValues(alpha: 0.72),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.chip),
+                  side: BorderSide(color: ext.twinIndicator.withValues(alpha: 0.35)),
+                ),
+                child: InkWell(
+                  key: const Key('ghost_text_chip'),
+                  onTap: _acceptGhost,
+                  borderRadius: BorderRadius.circular(AppRadii.chip),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 16,
+                          color: ext.twinIndicator,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            ghost,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ext.twinBadgeFg,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.surface.withValues(alpha: 0.75),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'Tab',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: ext.twinIndicator,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          key: const Key('ghost_text_dismiss'),
+                          onPressed: _dismissGhost,
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                          color: ext.twinBadgeFg,
+                          tooltip: 'Скрыть подсказку',
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           IconButton(
@@ -238,75 +331,28 @@ class _ChatInputBarState extends State<ChatInputBar> {
                     _acceptGhost();
                   }
                 },
-                child: Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [
-                    if (ghost != null)
-                      IgnorePointer(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md + 1,
-                            vertical: AppSpacing.sm,
-                          ),
-                          child: Text(
-                            ghost,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: ext.ghostText,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                        ),
-                      ),
-                    TextField(
-                      controller: _controller,
-                      focusNode: _focusNode,
-                      enabled: widget.enabled,
-                      minLines: 1,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _submitText(),
-                      style: textTheme.bodyMedium,
-                      decoration: InputDecoration(
-                        hintText: ghost == null ? 'Сообщение' : null,
-                        hintStyle: textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-                        ),
-                        filled: true,
-                        fillColor: Colors.transparent,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                          vertical: AppSpacing.sm,
-                        ),
-                      ),
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  enabled: widget.enabled,
+                  minLines: 1,
+                  maxLines: 5,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _submitText(),
+                  style: textTheme.bodyMedium,
+                  decoration: InputDecoration(
+                    hintText: ghost ?? 'Сообщение',
+                    hintStyle: textTheme.bodyMedium?.copyWith(
+                      color: ghost != null
+                          ? ext.ghostText
+                          : scheme.onSurfaceVariant.withValues(alpha: 0.7),
+                      fontStyle: ghost != null ? FontStyle.italic : FontStyle.normal,
                     ),
-                    if (ghost != null)
-                      Positioned(
-                        right: 6,
-                        child: Material(
-                          color: scheme.secondaryContainer,
-                          borderRadius: BorderRadius.circular(AppRadii.chip),
-                          child: InkWell(
-                            onTap: _acceptGhost,
-                            borderRadius: BorderRadius.circular(AppRadii.chip),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              child: Text(
-                                'Подставить',
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: scheme.onSecondaryContainer,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -358,6 +404,8 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 ),
               ),
             ),
+        ],
+      ),
         ],
       ),
     );

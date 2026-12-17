@@ -5,8 +5,13 @@ import 'package:app/src/rust/api/events.dart';
 import 'package:app/src/rust/third_party/contexta_common/models.dart';
 import 'package:app/state/app_providers.dart';
 import 'package:app/state/chat_controller.dart';
+import 'package:app/state/twin_memory_controller.dart';
+import 'package:app/theme/app_theme.dart';
+import 'package:app/widgets/chat_input_bar.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 class _TestMockRustLibApi extends MockRustLibApi {
@@ -140,5 +145,117 @@ void main() {
     expect(mockApi.getChatsCalls, 2);
     final chats = container.read(chatsProvider).asData!.value;
     expect(chats.any((c) => c.id == unknownChatId), isTrue);
+  });
+
+  test('TwinAndFraudNotifier stores TwinDraftSuggested immediately and clears on consume', () async {
+    final mockApi = _TestMockRustLibApi();
+    final container = ProviderContainer(
+      overrides: [rustLibApiProvider.overrideWithValue(mockApi)],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await mockApi.closeExtra();
+      await mockApi.dispose();
+    });
+
+    final sub = container.listen(twinAndFraudProvider, (_, _) {});
+    addTearDown(sub.close);
+
+    final chatId = UuidValue.fromString(uuid.v4());
+    mockApi.emitGhostText(chatId: chatId, suggestedText: 'Да, буду к 18:00');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    final state = container.read(twinAndFraudProvider);
+    expect(state.draftForChat(chatId), 'Да, буду к 18:00');
+    // Case-insensitive UUID lookup works too
+    expect(
+      state.draftForChat(UuidValue.fromString(chatId.uuid.toUpperCase())),
+      'Да, буду к 18:00',
+    );
+
+    container.read(twinAndFraudProvider.notifier).consumeDraft(chatId);
+    expect(container.read(twinAndFraudProvider).draftForChat(chatId), isNull);
+  });
+
+  testWidgets('ChatInputBar shows ghost-text chip, accepts on tap/Tab, dismisses on X', (tester) async {
+    String? accepted;
+    var dismissedCount = 0;
+    String? sentText;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: Scaffold(
+          body: ChatInputBar(
+            ghostText: 'Ок, скоро буду',
+            onSendText: (t) => sentText = t,
+            onAttachPressed: () {},
+            onVoiceRecorded: (_) {},
+            onGhostTextAccepted: (t) => accepted = t,
+            onGhostTextDismissed: () => dismissedCount++,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('ghost_text_chip')), findsOneWidget);
+    expect(find.text('Ок, скоро буду'), findsWidgets);
+
+    // Tap suggestion chip -> accepts into input without firing dismiss
+    await tester.tap(find.byKey(const Key('ghost_text_chip')));
+    await tester.pump();
+    expect(accepted, 'Ок, скоро буду');
+    expect(dismissedCount, 0);
+    expect(find.byKey(const Key('ghost_text_chip')), findsNothing);
+
+    // Send accepted text -> clears input
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.pump();
+    expect(sentText, 'Ок, скоро буду');
+
+    // Re-pump with a new ghost suggestion and test X dismiss + Tab accept
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: Scaffold(
+          body: ChatInputBar(
+            ghostText: 'Договорились!',
+            onSendText: (t) => sentText = t,
+            onAttachPressed: () {},
+            onVoiceRecorded: (_) {},
+            onGhostTextAccepted: (t) => accepted = t,
+            onGhostTextDismissed: () => dismissedCount++,
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const Key('ghost_text_chip')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('ghost_text_dismiss')));
+    await tester.pump();
+    expect(dismissedCount, 1);
+    expect(find.byKey(const Key('ghost_text_chip')), findsNothing);
+
+    // New suggestion accepted via Tab key
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: Scaffold(
+          body: ChatInputBar(
+            ghostText: 'Увидимся завтра',
+            onSendText: (t) => sentText = t,
+            onAttachPressed: () {},
+            onVoiceRecorded: (_) {},
+            onGhostTextAccepted: (t) => accepted = t,
+            onGhostTextDismissed: () => dismissedCount++,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(accepted, 'Увидимся завтра');
   });
 }

@@ -175,7 +175,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       }
     }
 
-    final ghostText = twinAndFraud.draftByChat[widget.chatId];
+    final ghostText = twinAndFraud.draftForChat(widget.chatId);
     final chatTitle = chat?.title ?? 'Чат';
     final isTwinActive = chat?.twinEnabled ?? false;
 

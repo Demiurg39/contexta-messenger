@@ -10,6 +10,7 @@ import '../../state/app_providers.dart';
 import '../../state/auth_controller.dart';
 import '../../state/chat_controller.dart';
 import '../../state/theme_notifier.dart';
+import '../../state/twin_memory_controller.dart';
 import '../../theme/app_tokens.dart';
 import '../home/chats_tab.dart';
 import '../home/contacts_tab.dart';
@@ -188,6 +189,11 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Keep real-time event listeners active across navigation in Riverpod 3.
+    ref.watch(twinAndFraudProvider);
+    ref.watch(chatThreadsProvider);
+    ref.watch(wsConnectionStateProvider);
+
     final chatsAsync = ref.watch(chatsProvider);
     final selectedUuids = ref.watch(chatSelectionProvider);
     final themeState = ref.watch(themeNotifierProvider);

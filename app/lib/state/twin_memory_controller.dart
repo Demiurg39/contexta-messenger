@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -7,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../src/rust/api/events.dart';
 import '../src/rust/third_party/contexta_common/models.dart';
 import 'app_providers.dart';
+import 'auth_controller.dart';
 import 'chat_controller.dart';
 
 const String _kHasSeenSearchOnboarding = 'has_seen_search_onboarding';
@@ -163,6 +162,18 @@ class TwinAndFraudState {
   final Set<UuidValue> blockedUserIds;
   final Map<UuidValue, String> draftByChat;
 
+  String? draftForChat(UuidValue chatId) {
+    final direct = draftByChat[chatId];
+    if (direct != null) return direct;
+    final target = chatId.uuid.toLowerCase();
+    for (final entry in draftByChat.entries) {
+      if (entry.key.uuid.toLowerCase() == target) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
   TwinAndFraudState copyWith({
     List<FraudAlertDto>? fraudAlerts,
     Set<UuidValue>? blockedUserIds,
@@ -179,13 +190,6 @@ class TwinAndFraudState {
 class TwinAndFraudNotifier extends Notifier<TwinAndFraudState> {
   @override
   TwinAndFraudState build() {
-    ref.onDispose(() {
-      for (final timer in _draftDebounceTimers.values) {
-        timer.cancel();
-      }
-      _draftDebounceTimers.clear();
-      _pendingDrafts.clear();
-    });
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData(_onEvent);
     });
@@ -205,33 +209,29 @@ class TwinAndFraudNotifier extends Notifier<TwinAndFraudState> {
       :final chatId,
       :final suggestedText,
     )) {
-      _scheduleDraftUpdate(chatId, suggestedText);
+      final cleaned = suggestedText.trim();
+      if (cleaned.isEmpty) return;
+      final target = chatId.uuid.toLowerCase();
+      final nextDrafts = Map<UuidValue, String>.from(state.draftByChat)
+        ..removeWhere((key, _) => key.uuid.toLowerCase() == target);
+      nextDrafts[chatId] = cleaned;
+      state = state.copyWith(draftByChat: nextDrafts);
+    } else if (event case ServerEvent_MessageReceived(:final message)) {
+      final myId = ref.read(authControllerProvider).profile?.id;
+      if (myId != null &&
+          message.senderId.uuid.toLowerCase() == myId.uuid.toLowerCase()) {
+        consumeDraft(message.chatId);
+      }
     }
   }
 
-  final Map<UuidValue, Timer> _draftDebounceTimers = <UuidValue, Timer>{};
-  final Map<UuidValue, String> _pendingDrafts = <UuidValue, String>{};
-
-  void _scheduleDraftUpdate(UuidValue chatId, String suggestedText) {
-    _pendingDrafts[chatId] = suggestedText;
-    _draftDebounceTimers[chatId]?.cancel();
-    _draftDebounceTimers[chatId] = Timer(const Duration(milliseconds: 250), () {
-      final text = _pendingDrafts.remove(chatId);
-      _draftDebounceTimers.remove(chatId);
-      if (text == null) return;
-      final nextDrafts = Map<UuidValue, String>.from(state.draftByChat);
-      nextDrafts[chatId] = text;
-      state = state.copyWith(draftByChat: nextDrafts);
-    });
-  }
-
   void consumeDraft(UuidValue chatId) {
-    _draftDebounceTimers[chatId]?.cancel();
-    _draftDebounceTimers.remove(chatId);
-    _pendingDrafts.remove(chatId);
-    if (!state.draftByChat.containsKey(chatId)) return;
-    final nextDrafts = Map<UuidValue, String>.from(state.draftByChat);
-    nextDrafts.remove(chatId);
+    final target = chatId.uuid.toLowerCase();
+    final hasMatch =
+        state.draftByChat.keys.any((k) => k.uuid.toLowerCase() == target);
+    if (!hasMatch) return;
+    final nextDrafts = Map<UuidValue, String>.from(state.draftByChat)
+      ..removeWhere((key, _) => key.uuid.toLowerCase() == target);
     state = state.copyWith(draftByChat: nextDrafts);
   }
 
