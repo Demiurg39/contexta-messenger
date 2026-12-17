@@ -57,6 +57,24 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Compatibility fixes for Windows plugins with newer MSVC toolsets (e.g. VS 18 /
+# MSVC 14.51+) and environments where the optional C++ ATL component is absent.
+if(TARGET local_auth_windows_plugin)
+  target_compile_definitions(local_auth_windows_plugin PRIVATE
+    _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+  )
+endif()
+
+if(TARGET flutter_secure_storage_windows_plugin)
+  include(CheckIncludeFileCXX)
+  check_include_file_cxx("atlstr.h" HAS_ATLSTR_H)
+  if(NOT HAS_ATLSTR_H)
+    target_include_directories(flutter_secure_storage_windows_plugin PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/compat/atl"
+    )
+  endif()
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
