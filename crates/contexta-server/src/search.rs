@@ -25,7 +25,28 @@ const SEARCH_RESULT_LIMIT: i64 = 50;
 /// Number of nearest-neighbor messages retrieved for semantic RAG synthesis.
 const SEMANTIC_TOP_K: i64 = 10;
 
-const RAG_SYSTEM_PROMPT: &str = "Answer the user's question concisely using ONLY the provided chat messages and memories. Cite specific facts directly from the context and do not invent information.";
+const RAG_SYSTEM_PROMPT: &str = "Answer the user's question concisely and naturally using ONLY the provided chat messages and memories.\n\
+CRITICAL RULES:\n\
+- Respond STRICTLY in the same language as the user's question (Russian for Russian queries, English for English queries).\n\
+- Refer to messages naturally by sender name, chat name, and context.\n\
+- STRICTLY FORBID outputting raw message UUIDs, database IDs, or technical metadata (NEVER write \"ID 46a9bb6f-...\" or \"[msg:...]\").\n\
+- Stick strictly to the retrieved facts and do not invent information.";
+
+/// Formats a single retrieved message as a clean, UUID-free context line for RAG synthesis.
+pub fn format_rag_context_line(
+    sender_name: &str,
+    chat_title: &str,
+    created_at: chrono::DateTime<chrono::Utc>,
+    snippet: &str,
+) -> String {
+    format!(
+        "- {} (chat: {}, {}): {}",
+        sender_name.trim(),
+        chat_title.trim(),
+        created_at.format("%Y-%m-%d %H:%M"),
+        snippet.trim()
+    )
+}
 
 /// Query parameters for `GET /api/v1/search`.
 #[derive(Debug, Clone, Deserialize)]
@@ -143,13 +164,39 @@ async fn try_semantic_rag_search(
             m.attachment_duration_ms,
             m.created_at,
             m.edited_at,
-            COALESCE(c.title, 'Direct Chat') AS "chat_title!",
+            COALESCE(
+                CASE WHEN c.kind = 'direct' THEN peer.peer_name ELSE NULL END,
+                NULLIF(TRIM(c.title), ''),
+                'Direct Chat'
+            ) AS "chat_title!",
+            COALESCE(
+                NULLIF(TRIM(su.display_name), ''),
+                NULLIF(TRIM(su.first_name), ''),
+                CASE WHEN NULLIF(TRIM(su.username), '') IS NOT NULL THEN '@' || TRIM(su.username) END,
+                su.phone
+            ) AS "sender_name!",
             (m.embedding <=> $2) AS "distance!: f64"
         FROM messages m
         INNER JOIN chat_members cm
             ON cm.chat_id = m.chat_id AND cm.user_id = $1
         INNER JOIN chats c
             ON c.id = m.chat_id
+        INNER JOIN users su
+            ON su.id = m.sender_id
+        LEFT JOIN LATERAL (
+            SELECT
+                COALESCE(
+                    NULLIF(TRIM(u.display_name), ''),
+                    NULLIF(TRIM(u.first_name), ''),
+                    CASE WHEN NULLIF(TRIM(u.username), '') IS NOT NULL THEN '@' || TRIM(u.username) END,
+                    u.phone
+                ) AS peer_name
+            FROM chat_members pm
+            INNER JOIN users u ON u.id = pm.user_id
+            WHERE pm.chat_id = c.id
+              AND pm.user_id <> $1
+            LIMIT 1
+        ) peer ON c.kind = 'direct'
         WHERE m.deleted_at IS NULL
           AND m.embedding IS NOT NULL
           AND (cm.history_cleared_at IS NULL OR m.created_at > cm.history_cleared_at)
@@ -166,6 +213,7 @@ async fn try_semantic_rag_search(
     .await?;
 
     let mut citations = Vec::with_capacity(rows.len());
+    let mut sender_names = Vec::with_capacity(rows.len());
     for row in rows {
         let snippet = row.text.clone().or_else(|| row.transcript.clone());
         let score = cosine_similarity_from_distance(row.distance);
@@ -191,6 +239,7 @@ async fn try_semantic_rag_search(
             edited_at: row.edited_at,
         };
 
+        sender_names.push(row.sender_name);
         citations.push(SearchResultDto {
             message,
             chat_title: row.chat_title,
@@ -221,12 +270,16 @@ async fn try_semantic_rag_search(
     }
 
     let mut context_lines = Vec::new();
-    for hit in &citations {
+    for (hit, sender_name) in citations.iter().zip(sender_names.iter()) {
         if let Some(ref snip) = hit.snippet {
-            context_lines.push(format!(
-                "[msg:{} in {}] {}",
-                hit.message.id, hit.chat_title, snip
-            ));
+            if !snip.trim().is_empty() {
+                context_lines.push(format_rag_context_line(
+                    sender_name,
+                    &hit.chat_title,
+                    hit.message.created_at,
+                    snip,
+                ));
+            }
         }
     }
     for mem in &memory_rows {
@@ -234,7 +287,7 @@ async fn try_semantic_rag_search(
             .due_at
             .map(|d| format!(" (due {})", d.format("%Y-%m-%d")))
             .unwrap_or_default();
-        context_lines.push(format!("[memory:{}] {}{}", mem.kind, mem.content, due));
+        context_lines.push(format!("- Memory ({}): {}{}", mem.kind, mem.content, due));
     }
 
     let prompt = format!(
@@ -289,7 +342,11 @@ async fn text_search(
             m.attachment_duration_ms,
             m.created_at,
             m.edited_at,
-            COALESCE(c.title, 'Direct Chat') AS "chat_title!",
+            COALESCE(
+                CASE WHEN c.kind = 'direct' THEN peer.peer_name ELSE NULL END,
+                NULLIF(TRIM(c.title), ''),
+                'Direct Chat'
+            ) AS "chat_title!",
             GREATEST(
                 similarity(COALESCE(m.text, ''), $2),
                 similarity(COALESCE(m.transcript, ''), $2)
@@ -299,6 +356,20 @@ async fn text_search(
             ON cm.chat_id = m.chat_id AND cm.user_id = $1
         INNER JOIN chats c
             ON c.id = m.chat_id
+        LEFT JOIN LATERAL (
+            SELECT
+                COALESCE(
+                    NULLIF(TRIM(u.display_name), ''),
+                    NULLIF(TRIM(u.first_name), ''),
+                    CASE WHEN NULLIF(TRIM(u.username), '') IS NOT NULL THEN '@' || TRIM(u.username) END,
+                    u.phone
+                ) AS peer_name
+            FROM chat_members pm
+            INNER JOIN users u ON u.id = pm.user_id
+            WHERE pm.chat_id = c.id
+              AND pm.user_id <> $1
+            LIMIT 1
+        ) peer ON c.kind = 'direct'
         WHERE m.deleted_at IS NULL
           AND (cm.history_cleared_at IS NULL OR m.created_at > cm.history_cleared_at)
           AND ($3::uuid IS NULL OR m.chat_id = $3)
@@ -412,5 +483,20 @@ mod tests {
             build_ilike_pattern("100%_off\\now"),
             "%100\\%\\_off\\\\now%"
         );
+    }
+
+    #[test]
+    fn rag_context_line_and_prompt_exclude_raw_uuids() {
+        use chrono::TimeZone;
+
+        let ts = chrono::Utc
+            .with_ymd_and_hms(2026, 12, 18, 10, 30, 0)
+            .unwrap();
+        let line = format_rag_context_line("Алиса", "Алиса", ts, "Встреча в пятницу в 15:00");
+        assert!(line.contains("Алиса"));
+        assert!(line.contains("Встреча в пятницу в 15:00"));
+        assert!(!line.contains("msg:"));
+        assert!(RAG_SYSTEM_PROMPT.contains("STRICTLY FORBID"));
+        assert!(RAG_SYSTEM_PROMPT.contains("UUID"));
     }
 }

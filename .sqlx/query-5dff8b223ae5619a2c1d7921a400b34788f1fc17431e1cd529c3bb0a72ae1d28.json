@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            m.id,\n            m.chat_id,\n            m.sender_id,\n            m.thread_id,\n            m.reply_to_id,\n            m.kind,\n            m.text,\n            m.transcript,\n            m.sent_by_twin,\n            m.delivery_status,\n            m.attachment_url,\n            m.attachment_mime,\n            m.attachment_name,\n            m.attachment_size,\n            m.attachment_duration_ms,\n            m.created_at,\n            m.edited_at,\n            COALESCE(c.title, 'Direct Chat') AS \"chat_title!\",\n            (m.embedding <=> $2) AS \"distance!: f64\"\n        FROM messages m\n        INNER JOIN chat_members cm\n            ON cm.chat_id = m.chat_id AND cm.user_id = $1\n        INNER JOIN chats c\n            ON c.id = m.chat_id\n        WHERE m.deleted_at IS NULL\n          AND m.embedding IS NOT NULL\n          AND (cm.history_cleared_at IS NULL OR m.created_at > cm.history_cleared_at)\n          AND ($3::uuid IS NULL OR m.chat_id = $3)\n        ORDER BY m.embedding <=> $2 ASC, m.created_at DESC\n        LIMIT $4\n        ",
+  "query": "\n        SELECT\n            m.id,\n            m.chat_id,\n            m.sender_id,\n            m.thread_id,\n            m.reply_to_id,\n            m.kind,\n            m.text,\n            m.transcript,\n            m.sent_by_twin,\n            m.delivery_status,\n            m.attachment_url,\n            m.attachment_mime,\n            m.attachment_name,\n            m.attachment_size,\n            m.attachment_duration_ms,\n            m.created_at,\n            m.edited_at,\n            COALESCE(\n                CASE WHEN c.kind = 'direct' THEN peer.peer_name ELSE NULL END,\n                NULLIF(TRIM(c.title), ''),\n                'Direct Chat'\n            ) AS \"chat_title!\",\n            COALESCE(\n                NULLIF(TRIM(su.display_name), ''),\n                NULLIF(TRIM(su.first_name), ''),\n                CASE WHEN NULLIF(TRIM(su.username), '') IS NOT NULL THEN '@' || TRIM(su.username) END,\n                su.phone\n            ) AS \"sender_name!\",\n            (m.embedding <=> $2) AS \"distance!: f64\"\n        FROM messages m\n        INNER JOIN chat_members cm\n            ON cm.chat_id = m.chat_id AND cm.user_id = $1\n        INNER JOIN chats c\n            ON c.id = m.chat_id\n        INNER JOIN users su\n            ON su.id = m.sender_id\n        LEFT JOIN LATERAL (\n            SELECT\n                COALESCE(\n                    NULLIF(TRIM(u.display_name), ''),\n                    NULLIF(TRIM(u.first_name), ''),\n                    CASE WHEN NULLIF(TRIM(u.username), '') IS NOT NULL THEN '@' || TRIM(u.username) END,\n                    u.phone\n                ) AS peer_name\n            FROM chat_members pm\n            INNER JOIN users u ON u.id = pm.user_id\n            WHERE pm.chat_id = c.id\n              AND pm.user_id <> $1\n            LIMIT 1\n        ) peer ON c.kind = 'direct'\n        WHERE m.deleted_at IS NULL\n          AND m.embedding IS NOT NULL\n          AND (cm.history_cleared_at IS NULL OR m.created_at > cm.history_cleared_at)\n          AND ($3::uuid IS NULL OR m.chat_id = $3)\n        ORDER BY m.embedding <=> $2 ASC, m.created_at DESC\n        LIMIT $4\n        ",
   "describe": {
     "columns": [
       {
@@ -198,6 +198,12 @@
       },
       {
         "ordinal": 18,
+        "name": "sender_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 19,
         "name": "distance!: f64",
         "type_info": "Float8",
         "origin": "Expression"
@@ -235,8 +241,9 @@
       false,
       true,
       null,
+      null,
       null
     ]
   },
-  "hash": "a0cceaaeaefdfdc95751e6876d8c3bd72420b05169ab46dbf5fa7cfea2e75158"
+  "hash": "5dff8b223ae5619a2c1d7921a400b34788f1fc17431e1cd529c3bb0a72ae1d28"
 }

@@ -767,6 +767,7 @@ async fn messages_attachments_search_and_memories_flow() {
     assert!(exact_res.ai_answer.is_none());
     assert_eq!(exact_res.results.len(), 1);
     assert_eq!(exact_res.results[0].message.id, sent_ids[1]);
+    assert_eq!(exact_res.results[0].chat_title, "Alice");
 
     let (status, body) = h
         .send_json(

@@ -405,6 +405,8 @@ async fn live_chat_memory_extraction_deduplicates_and_hybrid_rag_search_synthesi
     );
     assert!(!rag.citations.is_empty());
     assert!(!rag.results.is_empty());
+    // Direct chat title for u1 (Alice) must resolve to peer's name ("Bob"), never "Direct Chat"
+    assert!(rag.citations.iter().all(|c| c.chat_title == "Bob"));
 
     // 3. Quoted exact search continues using ILIKE / pg_trgm with ai_answer = None
     let exact_resp = app
@@ -426,6 +428,7 @@ async fn live_chat_memory_extraction_deduplicates_and_hybrid_rag_search_synthesi
     assert!(exact.ai_answer.is_none());
     assert!(exact.citations.is_empty());
     assert_eq!(exact.results.len(), 2);
+    assert!(exact.results.iter().all(|r| r.chat_title == "Bob"));
 }
 
 #[tokio::test]
