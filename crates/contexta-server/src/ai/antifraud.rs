@@ -116,6 +116,55 @@ pub fn is_suspicious_phishing_url(url: &str) -> Option<&'static str> {
     None
 }
 
+/// Minimum character count below which casual messages without URLs, digits, or scam cues
+/// skip Tier 2 LLM analysis to conserve API quota (Tier 1 heuristics always run).
+pub const TIER2_TRIVIAL_MAX_CHARS: usize = 20;
+
+const SHORT_SCAM_CUES: &[&str] = &[
+    "otp",
+    "код",
+    "sms",
+    "смс",
+    "пароль",
+    "password",
+    "pin",
+    "пин",
+    "карта",
+    "card",
+    "cvv",
+    "перевед",
+    "срочно",
+    "urgent",
+    "bank",
+    "банк",
+    "сбер",
+    "verify",
+    "confirm",
+    "http://",
+    "https://",
+    "www.",
+];
+
+/// Returns `true` when `text` is worth evaluating with Tier 2 LLM anti-fraud analysis.
+/// Very short casual messages (`< 20` chars without URLs, digits, or OTP/scam cues) are skipped.
+pub fn should_run_tier2_llm(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.chars().count() >= TIER2_TRIVIAL_MAX_CHARS {
+        return true;
+    }
+    if trimmed.chars().any(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    if !chats::extract_urls_from_text(trimmed).is_empty() {
+        return true;
+    }
+    let lower = trimmed.to_lowercase();
+    SHORT_SCAM_CUES.iter().any(|cue| lower.contains(cue))
+}
+
 /// Tier 1 instant Rust heuristic check (always runs, even when `AI_ENABLED=false`).
 pub fn check_tier1_heuristics(
     text: Option<&str>,
@@ -235,9 +284,12 @@ pub async fn evaluate_antifraud(state: &AppState, msg: &MessageDto, content: Opt
     // Tier 1: instant local Rust heuristics (always active even when AI_ENABLED=false)
     let mut finding = check_tier1_heuristics(content, attachment_name);
 
-    // Tier 2: LLM social-engineering risk analysis when AI is active
+    // Tier 2: LLM social-engineering risk analysis when AI is active (skip trivial casual text)
     if finding.is_none() && state.ai.config.is_active() {
-        if let Some(text) = content.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(text) = content
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && should_run_tier2_llm(s))
+        {
             match state
                 .ai
                 .llm
@@ -372,5 +424,21 @@ mod tests {
             "reason": "Normal greeting"
         }))
         .is_none());
+    }
+
+    #[test]
+    fn tier2_skips_short_casual_messages_but_keeps_otp_digits_urls_and_longer_text() {
+        assert!(!should_run_tier2_llm(""));
+        assert!(!should_run_tier2_llm("привет"));
+        assert!(!should_run_tier2_llm("как дела?"));
+        assert!(!should_run_tier2_llm("ок, спасибо"));
+
+        assert!(should_run_tier2_llm("скинь код"));
+        assert!(should_run_tier2_llm("send OTP"));
+        assert!(should_run_tier2_llm("код 4829"));
+        assert!(should_run_tier2_llm("http://a.co/x"));
+        assert!(should_run_tier2_llm(
+            "Срочно переведи деньги на другую карту!"
+        ));
     }
 }

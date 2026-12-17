@@ -98,10 +98,38 @@ fn is_date_token(s: &str) -> bool {
     false
 }
 
+/// Messages shorter than this (without commitment cues, digits, or URLs) skip LLM memory extraction.
+pub const TRIVIAL_MESSAGE_MAX_CHARS: usize = 20;
+
+/// Returns `true` when `text` is too short and casual to warrant an LLM memory extraction call.
+pub fn is_trivial_for_memory(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if trimmed.chars().count() >= TRIVIAL_MESSAGE_MAX_CHARS {
+        return false;
+    }
+    if has_commitment_cue(trimmed) {
+        return false;
+    }
+    if trimmed.chars().any(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("http://") || lower.contains("https://") {
+        return false;
+    }
+    true
+}
+
 /// Decides whether memory extraction should run for the current message to conserve API rate limits.
 pub fn should_extract_memory(text: &str, chat_message_count: i64, batch_size: u32) -> bool {
     if has_commitment_cue(text) {
         return true;
+    }
+    if is_trivial_for_memory(text) {
+        return false;
     }
     batch_size > 0 && chat_message_count > 0 && chat_message_count % i64::from(batch_size) == 0
 }
@@ -389,12 +417,26 @@ mod tests {
     }
 
     #[test]
-    fn should_extract_memory_triggers_on_cue_or_batch_size() {
+    fn should_extract_memory_triggers_on_cue_or_batch_size_and_skips_trivial_messages() {
         assert!(should_extract_memory("todo: ship feature", 1, 5));
-        assert!(!should_extract_memory("just chatting", 1, 5));
-        assert!(!should_extract_memory("just chatting", 4, 5));
-        assert!(should_extract_memory("just chatting", 5, 5));
-        assert!(should_extract_memory("just chatting", 10, 5));
+        assert!(should_extract_memory("завтра", 1, 5));
+
+        let substantive = "We discussed the backend architecture updates";
+        assert!(!should_extract_memory(substantive, 1, 5));
+        assert!(!should_extract_memory(substantive, 4, 5));
+        assert!(should_extract_memory(substantive, 5, 5));
+        assert!(should_extract_memory(substantive, 10, 5));
+
+        // Short casual messages (< 20 chars without cues/digits/URLs) skip even on batch boundary
+        assert!(is_trivial_for_memory("привет"));
+        assert!(is_trivial_for_memory("ок, хорошо"));
+        assert!(!should_extract_memory("привет", 5, 5));
+        assert!(!should_extract_memory("как дела?", 10, 5));
+        assert!(!should_extract_memory("just chatting", 5, 5));
+
+        // Short message with digits or URL is not considered trivial
+        assert!(!is_trivial_for_memory("встреча в 18"));
+        assert!(should_extract_memory("встреча в 18", 5, 5));
     }
 
     #[test]

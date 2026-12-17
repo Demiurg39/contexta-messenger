@@ -1,18 +1,33 @@
 //! OpenAI-compatible HTTP client (targeted at OpenRouter) with Matryoshka truncation,
 //! L2 normalization, defensive JSON fence stripping, and graceful 429/5xx error handling.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
+use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, RETRY_AFTER};
 use reqwest::multipart::{Form, Part};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio::time::Instant;
 
 use crate::ai::traits::{AiError, EmbeddingProvider, LlmProvider, TranscriptionProvider};
 use crate::ai::EMBEDDING_DIM;
 use crate::config::AiConfig;
+
+/// Maximum number of concurrent in-flight AI API requests to protect free-tier rate limits.
+pub const MAX_CONCURRENT_AI_REQUESTS: usize = 2;
+
+/// Minimum spacing between consecutive outgoing AI HTTP requests.
+pub const MIN_AI_REQUEST_SPACING: Duration = Duration::from_millis(250);
+
+/// Maximum `Retry-After` duration (in seconds) honored before failing fast with `AiError::RateLimited`.
+pub const MAX_RETRY_AFTER_SECS: u64 = 5;
+
+/// Default backoff before a single retry on HTTP 429 when `Retry-After` is absent.
+pub const DEFAULT_429_BACKOFF: Duration = Duration::from_secs(1);
 
 /// Truncates a Matryoshka embedding vector to [`EMBEDDING_DIM`] and L2-normalizes it to unit length.
 ///
@@ -118,6 +133,30 @@ fn extract_embedded_error(raw_body: &str) -> Option<AiError> {
     }
 }
 
+/// Result of inspecting an HTTP 429 `Retry-After` header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetryAfterDecision {
+    /// Retry after sleeping this duration (always `<= MAX_RETRY_AFTER_SECS`).
+    Wait(Duration),
+    /// Upstream asked to wait longer than `MAX_RETRY_AFTER_SECS`; fail fast instead of stalling.
+    TooLong,
+}
+
+/// Parses an HTTP `Retry-After` header (integer seconds) and decides whether to wait or fail fast.
+pub fn parse_retry_after(headers: &HeaderMap, default_backoff: Duration) -> RetryAfterDecision {
+    let Some(raw) = headers.get(RETRY_AFTER).and_then(|v| v.to_str().ok()) else {
+        return RetryAfterDecision::Wait(default_backoff);
+    };
+    let trimmed = raw.trim();
+    match trimmed.parse::<u64>() {
+        Ok(secs) if secs <= MAX_RETRY_AFTER_SECS => {
+            RetryAfterDecision::Wait(Duration::from_secs(secs))
+        }
+        Ok(_) => RetryAfterDecision::TooLong,
+        Err(_) => RetryAfterDecision::Wait(default_backoff),
+    }
+}
+
 /// OpenAI-compatible HTTP client targeting OpenRouter (`X-Title: Contexta`).
 #[derive(Debug, Clone)]
 pub struct OpenAiCompatibleProvider {
@@ -127,6 +166,10 @@ pub struct OpenAiCompatibleProvider {
     chat_model: String,
     embedding_model: String,
     transcription_model: String,
+    concurrency: Arc<Semaphore>,
+    last_request_at: Arc<Mutex<Option<Instant>>>,
+    min_request_spacing: Duration,
+    default_429_backoff: Duration,
 }
 
 impl OpenAiCompatibleProvider {
@@ -157,7 +200,81 @@ impl OpenAiCompatibleProvider {
             chat_model: config.chat_model.clone(),
             embedding_model: config.embedding_model.clone(),
             transcription_model: config.transcription_model.clone(),
+            concurrency: Arc::new(Semaphore::new(MAX_CONCURRENT_AI_REQUESTS)),
+            last_request_at: Arc::new(Mutex::new(None)),
+            min_request_spacing: MIN_AI_REQUEST_SPACING,
+            default_429_backoff: DEFAULT_429_BACKOFF,
         })
+    }
+
+    async fn acquire_rate_slot(&self) -> Result<OwnedSemaphorePermit, AiError> {
+        let permit = Arc::clone(&self.concurrency)
+            .acquire_owned()
+            .await
+            .map_err(|_| AiError::Upstream("AI rate-limit semaphore closed".to_owned()))?;
+
+        let wait_duration = {
+            let mut guard = self.last_request_at.lock().await;
+            let now = Instant::now();
+            let wait = match *guard {
+                Some(prev) => {
+                    let target = prev + self.min_request_spacing;
+                    target.saturating_duration_since(now)
+                }
+                None => Duration::ZERO,
+            };
+            *guard = Some(now + wait);
+            wait
+        };
+
+        if !wait_duration.is_zero() {
+            tokio::time::sleep(wait_duration).await;
+        }
+
+        Ok(permit)
+    }
+
+    /// Executes an HTTP request builder closure under the concurrency semaphore and spacing guard,
+    /// performing at most one retry with backoff on HTTP 429 (honoring `Retry-After` if `<= 5s`).
+    async fn send_with_rate_guard<F>(
+        &self,
+        mut build_request: F,
+    ) -> Result<reqwest::Response, AiError>
+    where
+        F: FnMut() -> reqwest::RequestBuilder,
+    {
+        for attempt in 0..=1u8 {
+            let _permit = self.acquire_rate_slot().await?;
+            let resp = build_request()
+                .send()
+                .await
+                .map_err(|err| AiError::Upstream(err.to_string()))?;
+
+            if resp.status() == StatusCode::TOO_MANY_REQUESTS && attempt == 0 {
+                match parse_retry_after(resp.headers(), self.default_429_backoff) {
+                    RetryAfterDecision::Wait(delay) => {
+                        tracing::debug!(
+                            delay_ms = delay.as_millis() as u64,
+                            "AI provider returned HTTP 429; retrying once after backoff"
+                        );
+                        drop(_permit);
+                        if !delay.is_zero() {
+                            tokio::time::sleep(delay).await;
+                        }
+                        continue;
+                    }
+                    RetryAfterDecision::TooLong => {
+                        return Err(Self::map_error_response(resp).await);
+                    }
+                }
+            }
+
+            return Ok(resp);
+        }
+
+        Err(AiError::RateLimited(
+            "rate limit retries exhausted".to_owned(),
+        ))
     }
 
     fn endpoint(&self, suffix: &str) -> String {
@@ -252,14 +369,16 @@ impl OpenAiCompatibleProvider {
             reasoning: is_openrouter.then_some(ReasoningConfig { enabled: false }),
         };
 
+        let url = self.endpoint("chat/completions");
+        let auth_header = format!("Bearer {}", self.api_key);
         let resp = self
-            .client
-            .post(self.endpoint("chat/completions"))
-            .header(AUTHORIZATION, format!("Bearer {}", self.api_key))
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|err| AiError::Upstream(err.to_string()))?;
+            .send_with_rate_guard(|| {
+                self.client
+                    .post(&url)
+                    .header(AUTHORIZATION, &auth_header)
+                    .json(&payload)
+            })
+            .await?;
 
         if !resp.status().is_success() {
             return Err(Self::map_error_response(resp).await);
@@ -309,18 +428,21 @@ impl EmbeddingProvider for OpenAiCompatibleProvider {
             embedding: Vec<f32>,
         }
 
+        let url = self.endpoint("embeddings");
+        let auth_header = format!("Bearer {}", self.api_key);
+        let payload = EmbedRequest {
+            model: &self.embedding_model,
+            input: text,
+            dimensions: EMBEDDING_DIM,
+        };
         let resp = self
-            .client
-            .post(self.endpoint("embeddings"))
-            .header(AUTHORIZATION, format!("Bearer {}", self.api_key))
-            .json(&EmbedRequest {
-                model: &self.embedding_model,
-                input: text,
-                dimensions: EMBEDDING_DIM,
+            .send_with_rate_guard(|| {
+                self.client
+                    .post(&url)
+                    .header(AUTHORIZATION, &auth_header)
+                    .json(&payload)
             })
-            .send()
-            .await
-            .map_err(|err| AiError::Upstream(err.to_string()))?;
+            .await?;
 
         if !resp.status().is_success() {
             return Err(Self::map_error_response(resp).await);
@@ -377,23 +499,28 @@ impl TranscriptionProvider for OpenAiCompatibleProvider {
             text: String,
         }
 
-        let file_part = Part::bytes(audio_bytes)
-            .file_name(filename.to_owned())
+        // Validate MIME type once before attempting HTTP calls.
+        let _ = Part::bytes(Vec::new())
             .mime_str(mime)
             .map_err(|err| AiError::InvalidResponse(format!("invalid audio mime type: {err}")))?;
 
-        let form = Form::new()
-            .part("file", file_part)
-            .text("model", self.transcription_model.clone());
-
+        let url = self.endpoint("audio/transcriptions");
+        let auth_header = format!("Bearer {}", self.api_key);
         let resp = self
-            .client
-            .post(self.endpoint("audio/transcriptions"))
-            .header(AUTHORIZATION, format!("Bearer {}", self.api_key))
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|err| AiError::Upstream(err.to_string()))?;
+            .send_with_rate_guard(|| {
+                let file_part = Part::bytes(audio_bytes.clone())
+                    .file_name(filename.to_owned())
+                    .mime_str(mime)
+                    .expect("mime validated above");
+                let form = Form::new()
+                    .part("file", file_part)
+                    .text("model", self.transcription_model.clone());
+                self.client
+                    .post(&url)
+                    .header(AUTHORIZATION, &auth_header)
+                    .multipart(form)
+            })
+            .await?;
 
         if !resp.status().is_success() {
             return Err(Self::map_error_response(resp).await);
@@ -676,6 +803,114 @@ mod tests {
             .await
             .expect("transcribe");
         assert_eq!(transcript, "Meeting moved to Friday at 3pm");
+
+        server.abort();
+    }
+
+    #[test]
+    fn parse_retry_after_honors_short_delays_and_fails_fast_above_5s() {
+        let default = Duration::from_secs(1);
+        let empty = HeaderMap::new();
+        assert_eq!(
+            parse_retry_after(&empty, default),
+            RetryAfterDecision::Wait(default)
+        );
+
+        let mut short = HeaderMap::new();
+        short.insert(RETRY_AFTER, HeaderValue::from_static("3"));
+        assert_eq!(
+            parse_retry_after(&short, default),
+            RetryAfterDecision::Wait(Duration::from_secs(3))
+        );
+
+        let mut boundary = HeaderMap::new();
+        boundary.insert(RETRY_AFTER, HeaderValue::from_static("5"));
+        assert_eq!(
+            parse_retry_after(&boundary, default),
+            RetryAfterDecision::Wait(Duration::from_secs(5))
+        );
+
+        let mut too_long = HeaderMap::new();
+        too_long.insert(RETRY_AFTER, HeaderValue::from_static("60"));
+        assert_eq!(
+            parse_retry_after(&too_long, default),
+            RetryAfterDecision::TooLong
+        );
+    }
+
+    #[tokio::test]
+    async fn openai_provider_retries_once_on_429_and_fails_fast_when_retry_after_exceeds_5s() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_clone = Arc::clone(&attempts);
+
+        let app = Router::new().route(
+            "/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let counter = Arc::clone(&attempts_clone);
+                async move {
+                    let user_msg = body["messages"][1]["content"].as_str().unwrap_or_default();
+                    if user_msg == "retry_after_long" {
+                        let mut headers = AxumHeaderMap::new();
+                        headers.insert(RETRY_AFTER, HeaderValue::from_static("60"));
+                        return (
+                            StatusCode::TOO_MANY_REQUESTS,
+                            headers,
+                            Json(json!({"error": "rate limited for 60s"})),
+                        );
+                    }
+                    let n = counter.fetch_add(1, Ordering::SeqCst);
+                    if n == 0 {
+                        let mut headers = AxumHeaderMap::new();
+                        headers.insert(RETRY_AFTER, HeaderValue::from_static("0"));
+                        return (
+                            StatusCode::TOO_MANY_REQUESTS,
+                            headers,
+                            Json(json!({"error": "brief 429"})),
+                        );
+                    }
+                    (
+                        StatusCode::OK,
+                        AxumHeaderMap::new(),
+                        Json(json!({
+                            "choices": [{ "message": { "content": "Recovered after retry" } }]
+                        })),
+                    )
+                }
+            }),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let cfg = AiConfig {
+            enabled: true,
+            base_url: format!("http://{addr}"),
+            api_key: Some("sk-test-key".to_owned()),
+            ..AiConfig::default()
+        };
+        let provider = OpenAiCompatibleProvider::new(&cfg).expect("provider");
+
+        // Transient 429 with Retry-After: 0 retries once and succeeds
+        let ok = provider
+            .complete_text("sys", "transient_429")
+            .await
+            .expect("should recover on single retry");
+        assert_eq!(ok, "Recovered after retry");
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+
+        // Long Retry-After (> 5s) returns RateLimited immediately without sleeping 60s
+        let start = Instant::now();
+        let err = provider
+            .complete_text("sys", "retry_after_long")
+            .await
+            .expect_err("should fail fast on Retry-After: 60");
+        assert!(matches!(err, AiError::RateLimited(_)));
+        assert!(start.elapsed() < Duration::from_secs(2));
 
         server.abort();
     }
