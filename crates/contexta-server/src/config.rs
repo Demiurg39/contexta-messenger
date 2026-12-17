@@ -30,7 +30,7 @@ pub const DEFAULT_AI_EMBEDDING_MODEL: &str = "nvidia/nemotron-3.5-embed-1b:free"
 pub const DEFAULT_AI_TRANSCRIPTION_MODEL: &str = "fish-audio/transcribe-2-pro:free";
 
 /// Default cosine similarity threshold for attaching a message to an existing thread.
-pub const DEFAULT_AI_THREAD_SIMILARITY_THRESHOLD: f32 = 0.78;
+pub const DEFAULT_AI_THREAD_SIMILARITY_THRESHOLD: f32 = 0.55;
 
 /// Default number of new text/voice messages per chat before triggering batch memory extraction.
 pub const DEFAULT_AI_MEMORY_BATCH_SIZE: u32 = 5;

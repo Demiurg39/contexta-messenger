@@ -196,9 +196,37 @@ async fn voice_transcription_and_auto_threading_group_related_and_split_unrelate
         .thread_id;
     assert_eq!(m2_thread, Some(thread_1));
 
-    // 3. Unrelated message about "vacation" -> spawns thread #2 with color_idx = 1
+    // 2b. Short casual follow-up ("ок, понял") attaches to active thread #1 without spawning a new thread
+    let msg_short_id = sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'ок, понял') RETURNING id",
+        chat_id,
+        u1
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap()
+    .id;
+
+    process_job(
+        &state,
+        AiJob::ProcessMessage {
+            message_id: msg_short_id,
+            chat_id,
+            sender_id: u1,
+        },
+    )
+    .await;
+
+    let m_short_thread = sqlx::query!("SELECT thread_id FROM messages WHERE id = $1", msg_short_id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap()
+        .thread_id;
+    assert_eq!(m_short_thread, Some(thread_1));
+
+    // 3. Substantive unrelated message about "vacation" (>= 45 chars) -> spawns thread #2 with color_idx = 1
     let msg3_id = sqlx::query!(
-        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Where should we go for vacation?') RETURNING id",
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Where should we go for our summer vacation trip next month?') RETURNING id",
         chat_id,
         u1
     )
@@ -234,7 +262,7 @@ async fn voice_transcription_and_auto_threading_group_related_and_split_unrelate
     .unwrap();
     assert_eq!(t1.title, "Budget Planning");
     assert_eq!(t1.color_idx, 0);
-    assert_eq!(t1.message_count, 2);
+    assert_eq!(t1.message_count, 3);
 
     let t2 = sqlx::query!(
         "SELECT title, color_idx, message_count FROM threads WHERE id = $1",

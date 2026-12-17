@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            id,\n            title,\n            summary,\n            color_idx,\n            message_count,\n            centroid AS \"centroid!: Vector\",\n            (centroid <=> $2) AS \"distance!: f64\"\n        FROM threads\n        WHERE chat_id = $1\n          AND centroid IS NOT NULL\n          AND updated_at >= NOW() - INTERVAL '24 hours'\n        ORDER BY centroid <=> $2 ASC\n        LIMIT 1\n        ",
+  "query": "\n        SELECT\n            id,\n            title,\n            summary,\n            color_idx,\n            message_count,\n            updated_at,\n            centroid AS \"centroid!: Vector\",\n            (centroid <=> $2) AS \"distance!: f64\"\n        FROM threads\n        WHERE chat_id = $1\n          AND centroid IS NOT NULL\n          AND updated_at >= NOW() - INTERVAL '24 hours'\n        ORDER BY updated_at DESC\n        LIMIT 25\n        ",
   "describe": {
     "columns": [
       {
@@ -60,6 +60,17 @@
       },
       {
         "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "threads",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "centroid!: Vector",
         "type_info": {
           "Custom": {
@@ -75,7 +86,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "distance!: f64",
         "type_info": "Float8",
         "origin": "Expression"
@@ -98,9 +109,10 @@
       true,
       false,
       false,
+      false,
       true,
       null
     ]
   },
-  "hash": "26c6c73dddbbe67f383d2b24e389eacf69ef829cfa9d9fe8cc95b9e321c31b67"
+  "hash": "d329c527702da950f0b05385e7fcf28a24b0bc31ef12cec8d2e08cb7e928d8df"
 }

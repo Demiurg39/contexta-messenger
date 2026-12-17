@@ -1,5 +1,6 @@
 //! Embedding persistence and semantic auto-threading over `pgvector` cosine distance.
 
+use chrono::{DateTime, Duration, Utc};
 use contexta_common::{ServerEvent, ThreadDto};
 use pgvector::Vector;
 use uuid::Uuid;
@@ -14,7 +15,31 @@ use crate::state::AppState;
 /// Number of rotating accent colors for semantic threads (`0..8`).
 pub const THREAD_COLOR_PALETTE_SIZE: u8 = 8;
 
-const TOPIC_TITLE_SYSTEM_PROMPT: &str = "Generate a concise 2 to 4 word topic title summarizing the user's message. Respond with only the plain title text, no quotes or punctuation.";
+/// Window in minutes during which the most recently updated thread counts as actively ongoing.
+pub const ACTIVE_THREAD_WINDOW_MINS: i64 = 10;
+
+/// Character count ceiling below which messages in an active thread stay grouped without LLM calls.
+pub const SHORT_CONTINUITY_MAX_CHARS: usize = 45;
+
+/// Relaxed cosine similarity threshold for continuing an active thread updated in the last 10 minutes.
+pub const ACTIVE_THREAD_CONTINUITY_SIMILARITY: f32 = 0.45;
+
+/// Minimum character count required for a message to spawn a new thread when an existing 24h thread exists.
+pub const SUBSTANTIVE_THREAD_MIN_CHARS: usize = 25;
+
+const TOPIC_TITLE_SYSTEM_PROMPT: &str = "Generate a concise 2 to 3 word topic title summarizing the user's message.\n\
+CRITICAL RULES:\n\
+- Respond STRICTLY in the exact language of the user's message (if the message is in Russian, respond ONLY in Russian; NEVER output English words like \"Good news\" or \"General\" for Russian messages).\n\
+- Use 2 to 3 natural words.\n\
+- Output ONLY the plain title text: no quotes, no markdown, no prefixes, no trailing punctuation, no English mixing.";
+
+/// Lightweight descriptor of an existing recent thread used by [`select_thread_to_join`].
+#[derive(Debug, Clone)]
+pub struct ThreadCandidate {
+    pub id: Uuid,
+    pub updated_at: DateTime<Utc>,
+    pub similarity: f32,
+}
 
 /// Rotates thread accent color index across `0..8`.
 pub fn next_color_idx(existing_thread_count: i64) -> u8 {
@@ -29,6 +54,60 @@ pub fn cosine_similarity_from_distance(distance: f64) -> f32 {
 /// Returns `true` when `similarity` meets or exceeds the configured auto-threading threshold.
 pub fn should_join_thread(similarity: f32, threshold: f32) -> bool {
     similarity.is_finite() && similarity >= threshold
+}
+
+/// Chooses whether a message should attach to an existing recent thread (returning its index in
+/// `recent_threads`, which must be ordered newest-first by `updated_at`) or spawn a new thread
+/// (`None`).
+///
+/// Grouping rules:
+/// 1. If the most recent thread was updated within the last 10 minutes AND either the message is
+///    short (`< 45` chars) OR has cosine similarity `>= 0.45` to that active thread, attach directly
+///    to it without creating a new thread or calling the LLM.
+/// 2. Otherwise, if any 24-hour thread meets `similarity >= threshold`, attach to the closest one.
+/// 3. Otherwise, only spawn a new thread when the message is substantive (`>= 25` chars) or no
+///    24-hour thread exists; short non-substantive messages attach to the most recent 24h thread.
+pub fn select_thread_to_join(
+    message: &str,
+    recent_threads: &[ThreadCandidate],
+    now: DateTime<Utc>,
+    threshold: f32,
+) -> Option<usize> {
+    if recent_threads.is_empty() {
+        return None;
+    }
+
+    let char_len = message.trim().chars().count();
+    let active_cutoff = now - Duration::minutes(ACTIVE_THREAD_WINDOW_MINS);
+
+    // 1. Conversational continuity with the most recent active thread (updated within 10 minutes).
+    let most_recent = &recent_threads[0];
+    if most_recent.updated_at >= active_cutoff
+        && (char_len < SHORT_CONTINUITY_MAX_CHARS
+            || should_join_thread(most_recent.similarity, ACTIVE_THREAD_CONTINUITY_SIMILARITY))
+    {
+        return Some(0);
+    }
+
+    // 2. Semantic match against any thread updated within the last 24 hours.
+    let best_match = recent_threads
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| should_join_thread(c.similarity, threshold))
+        .max_by(|(_, a), (_, b)| a.similarity.total_cmp(&b.similarity))
+        .map(|(idx, _)| idx);
+
+    if best_match.is_some() {
+        return best_match;
+    }
+
+    // 3. Only spawn a new thread if the message is substantive (>= 25 chars); otherwise attach to
+    // the most recent existing 24h thread.
+    if char_len < SUBSTANTIVE_THREAD_MIN_CHARS {
+        return Some(0);
+    }
+
+    None
 }
 
 /// Updates a thread's running average centroid with `new_vec` and re-normalizes to unit length.
@@ -140,7 +219,7 @@ pub async fn embed_and_assign_thread(
     }
 
     let query_vec = Vector::from(embedding.clone());
-    let closest = match sqlx::query!(
+    let recent_rows = match sqlx::query!(
         r#"
         SELECT
             id,
@@ -148,24 +227,25 @@ pub async fn embed_and_assign_thread(
             summary,
             color_idx,
             message_count,
+            updated_at,
             centroid AS "centroid!: Vector",
             (centroid <=> $2) AS "distance!: f64"
         FROM threads
         WHERE chat_id = $1
           AND centroid IS NOT NULL
           AND updated_at >= NOW() - INTERVAL '24 hours'
-        ORDER BY centroid <=> $2 ASC
-        LIMIT 1
+        ORDER BY updated_at DESC
+        LIMIT 25
         "#,
         chat_id,
         query_vec as Vector
     )
-    .fetch_optional(&state.db)
+    .fetch_all(&state.db)
     .await
     {
-        Ok(opt) => opt,
+        Ok(rows) => rows,
         Err(err) => {
-            tracing::warn!(%chat_id, error = %err, "failed querying nearest thread centroid");
+            tracing::warn!(%chat_id, error = %err, "failed querying recent threads for auto-threading");
             return None;
         }
     };
@@ -174,79 +254,91 @@ pub async fn embed_and_assign_thread(
         .await
         .unwrap_or_default();
 
-    if let Some(candidate) = closest {
-        let similarity = cosine_similarity_from_distance(candidate.distance);
-        if should_join_thread(similarity, state.ai.config.thread_similarity_threshold) {
-            let new_centroid = update_running_centroid(
-                candidate.centroid.as_slice(),
-                candidate.message_count,
-                &embedding,
-            )
-            .unwrap_or_else(|_| embedding.clone());
-            let new_centroid_vec = Vector::from(new_centroid);
+    let candidates: Vec<ThreadCandidate> = recent_rows
+        .iter()
+        .map(|row| ThreadCandidate {
+            id: row.id,
+            updated_at: row.updated_at,
+            similarity: cosine_similarity_from_distance(row.distance),
+        })
+        .collect();
 
-            let updated_thread = sqlx::query!(
-                r#"
-                UPDATE threads
-                SET
-                    centroid = $2,
-                    message_count = message_count + 1,
-                    last_message_at = NOW(),
-                    updated_at = NOW()
-                WHERE id = $1
-                RETURNING id, chat_id, title, summary, color_idx, message_count, last_message_at
-                "#,
-                candidate.id,
-                new_centroid_vec as Vector
-            )
-            .fetch_one(&state.db)
-            .await;
+    if let Some(selected_idx) = select_thread_to_join(
+        trimmed,
+        &candidates,
+        Utc::now(),
+        state.ai.config.thread_similarity_threshold,
+    ) {
+        let candidate = &recent_rows[selected_idx];
+        let new_centroid = update_running_centroid(
+            candidate.centroid.as_slice(),
+            candidate.message_count,
+            &embedding,
+        )
+        .unwrap_or_else(|_| embedding.clone());
+        let new_centroid_vec = Vector::from(new_centroid);
 
-            if let Err(err) = sqlx::query!(
-                r#"
-                UPDATE messages
-                SET thread_id = $2
-                WHERE id = $1
-                "#,
-                message_id,
-                candidate.id
-            )
-            .execute(&state.db)
-            .await
-            {
-                tracing::warn!(%message_id, error = %err, "failed assigning existing thread_id");
-                return None;
-            }
+        let updated_thread = sqlx::query!(
+            r#"
+            UPDATE threads
+            SET
+                centroid = $2,
+                message_count = message_count + 1,
+                last_message_at = NOW(),
+                updated_at = NOW()
+            WHERE id = $1
+            RETURNING id, chat_id, title, summary, color_idx, message_count, last_message_at
+            "#,
+            candidate.id,
+            new_centroid_vec as Vector
+        )
+        .fetch_one(&state.db)
+        .await;
 
-            if let Ok(th) = updated_thread {
-                state
-                    .ws
-                    .broadcast_to_users(
-                        &members,
-                        ServerEvent::ThreadUpdated {
-                            thread: ThreadDto {
-                                id: th.id,
-                                chat_id: th.chat_id,
-                                title: th.title,
-                                summary: th.summary,
-                                color_idx: u8::try_from(th.color_idx).unwrap_or(0),
-                                message_count: u32::try_from(th.message_count).unwrap_or(0),
-                                last_message_at: th.last_message_at,
-                            },
-                        },
-                    )
-                    .await;
-            }
-
-            if let Ok(Some(msg_dto)) = messages::fetch_message_dto(&state.db, message_id).await {
-                state
-                    .ws
-                    .broadcast_to_users(&members, ServerEvent::MessageUpdated { message: msg_dto })
-                    .await;
-            }
-
-            return Some(candidate.id);
+        if let Err(err) = sqlx::query!(
+            r#"
+            UPDATE messages
+            SET thread_id = $2
+            WHERE id = $1
+            "#,
+            message_id,
+            candidate.id
+        )
+        .execute(&state.db)
+        .await
+        {
+            tracing::warn!(%message_id, error = %err, "failed assigning existing thread_id");
+            return None;
         }
+
+        if let Ok(th) = updated_thread {
+            state
+                .ws
+                .broadcast_to_users(
+                    &members,
+                    ServerEvent::ThreadUpdated {
+                        thread: ThreadDto {
+                            id: th.id,
+                            chat_id: th.chat_id,
+                            title: th.title,
+                            summary: th.summary,
+                            color_idx: u8::try_from(th.color_idx).unwrap_or(0),
+                            message_count: u32::try_from(th.message_count).unwrap_or(0),
+                            last_message_at: th.last_message_at,
+                        },
+                    },
+                )
+                .await;
+        }
+
+        if let Ok(Some(msg_dto)) = messages::fetch_message_dto(&state.db, message_id).await {
+            state
+                .ws
+                .broadcast_to_users(&members, ServerEvent::MessageUpdated { message: msg_dto })
+                .await;
+        }
+
+        return Some(candidate.id);
     }
 
     // Spawn a new semantic thread.
@@ -389,5 +481,82 @@ mod tests {
             "Let us plan the"
         );
         assert_eq!(fallback_topic_title("   "), "General Topic");
+    }
+
+    #[test]
+    fn conversational_continuity_groups_short_and_related_messages_without_splitting() {
+        let now = Utc::now();
+        let active_id = Uuid::new_v4();
+        let older_id = Uuid::new_v4();
+
+        // Active thread updated 2 minutes ago
+        let threads = vec![
+            ThreadCandidate {
+                id: active_id,
+                updated_at: now - Duration::minutes(2),
+                similarity: 0.12,
+            },
+            ThreadCandidate {
+                id: older_id,
+                updated_at: now - Duration::hours(2),
+                similarity: 0.10,
+            },
+        ];
+
+        // Short casual follow-up (< 45 chars) attaches to active 10m thread even with low similarity
+        assert_eq!(
+            select_thread_to_join("привет, как дела?", &threads, now, 0.55),
+            Some(0)
+        );
+        assert_eq!(select_thread_to_join("ок", &threads, now, 0.55), Some(0));
+
+        // Substantive message (>= 45 chars) with relaxed similarity >= 0.45 still joins active thread
+        let related_active = vec![ThreadCandidate {
+            id: active_id,
+            updated_at: now - Duration::minutes(5),
+            similarity: 0.46,
+        }];
+        let long_msg = "Давай ещё уточним пару важных деталей по нашему текущему плану";
+        assert!(long_msg.chars().count() >= SHORT_CONTINUITY_MAX_CHARS);
+        assert_eq!(
+            select_thread_to_join(long_msg, &related_active, now, 0.55),
+            Some(0)
+        );
+
+        // Substantive topic shift (>= 45 chars and similarity < 0.45) spawns a new thread
+        let topic_shift = "Кстати, куда мы планируем поехать в отпуск в следующем месяце?";
+        assert!(topic_shift.chars().count() >= SHORT_CONTINUITY_MAX_CHARS);
+        assert_eq!(
+            select_thread_to_join(topic_shift, &threads, now, 0.55),
+            None
+        );
+
+        // Thread older than 10 minutes: short non-substantive (< 25 chars) still attaches to recent 24h thread
+        let stale_threads = vec![ThreadCandidate {
+            id: older_id,
+            updated_at: now - Duration::hours(2),
+            similarity: 0.15,
+        }];
+        assert_eq!(
+            select_thread_to_join("да, спасибо!", &stale_threads, now, 0.55),
+            Some(0)
+        );
+
+        // Thread older than 10 minutes: substantive (>= 25 chars) with low similarity spawns new thread
+        let medium_shift = "Обсудим архитектуру нового сервиса";
+        assert!(medium_shift.chars().count() >= SUBSTANTIVE_THREAD_MIN_CHARS);
+        assert_eq!(
+            select_thread_to_join(medium_shift, &stale_threads, now, 0.55),
+            None
+        );
+
+        // No 24h threads at all -> always spawns first thread even for short greeting
+        assert_eq!(select_thread_to_join("привет", &[], now, 0.55), None);
+    }
+
+    #[test]
+    fn topic_title_prompt_enforces_language_matching() {
+        assert!(TOPIC_TITLE_SYSTEM_PROMPT.contains("Russian"));
+        assert!(TOPIC_TITLE_SYSTEM_PROMPT.contains("2 to 3"));
     }
 }
