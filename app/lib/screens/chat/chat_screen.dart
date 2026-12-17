@@ -291,15 +291,24 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
               PopupMenuItem(
+                key: const Key('chat_menu_twin_toggle'),
                 value: ChatHeaderMenuAction.toggleTwin,
                 child: Row(
                   children: [
-                    const Icon(Icons.auto_awesome_rounded, size: 18),
-                    const SizedBox(width: AppSpacing.sm),
-                    Text(
+                    Icon(
                       widget.isTwinActive
-                          ? 'Выключить двойника'
-                          : 'Включить двойника',
+                          ? Icons.auto_awesome_rounded
+                          : Icons.auto_awesome_outlined,
+                      size: 18,
+                      color: widget.isTwinActive ? ext.twinIndicator : null,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        widget.isTwinActive
+                            ? 'Выключить цифрового двойника'
+                            : 'Включить цифрового двойника',
+                      ),
                     ),
                   ],
                 ),

@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:app/data/mock_rust_lib_api.dart';
+import 'package:app/models/ui_models.dart' show ChatListItemModel;
+import 'package:app/screens/chat/chat_screen.dart';
+import 'package:app/screens/home/chats_tab.dart';
 import 'package:app/src/rust/api/events.dart';
 import 'package:app/src/rust/third_party/contexta_common/models.dart';
 import 'package:app/state/app_providers.dart';
@@ -257,5 +260,120 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
     expect(accepted, 'Увидимся завтра');
+  });
+
+  testWidgets('ChatsTab selection bar shows single stateful Digital Twin toggle', (tester) async {
+    ChatsBulkAction? firedAction;
+    const chatOff = ChatListItemModel(
+      id: 'chat-1',
+      title: 'Алиса',
+      initials: 'А',
+      lastMessagePreview: 'Привет',
+      timeLabel: '12:00',
+      isTwinActive: false,
+    );
+    const chatOn = ChatListItemModel(
+      id: 'chat-1',
+      title: 'Алиса',
+      initials: 'А',
+      lastMessagePreview: 'Привет',
+      timeLabel: '12:00',
+      isTwinActive: true,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ChatsTab(
+          headerTitle: 'Чаты',
+          chats: const [chatOff],
+          selectedChatIds: const {'chat-1'},
+          onChatTap: (_) {},
+          onChatLongPress: (_) {},
+          onBulkAction: (a) => firedAction = a,
+          onExitSelection: () {},
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('chats_bulk_twin_toggle')), findsOneWidget);
+    expect(find.byTooltip('Включить цифрового двойника'), findsOneWidget);
+    expect(find.byTooltip('Выключить цифрового двойника'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('chats_bulk_twin_toggle')));
+    expect(firedAction, ChatsBulkAction.enableTwin);
+
+    // When twin is already enabled on selected chat -> single toggle switches to disable
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ChatsTab(
+          headerTitle: 'Чаты',
+          chats: const [chatOn],
+          selectedChatIds: const {'chat-1'},
+          onChatTap: (_) {},
+          onChatLongPress: (_) {},
+          onBulkAction: (a) => firedAction = a,
+          onExitSelection: () {},
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('chats_bulk_twin_toggle')), findsOneWidget);
+    expect(find.byTooltip('Выключить цифрового двойника'), findsOneWidget);
+    expect(find.byTooltip('Включить цифрового двойника'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('chats_bulk_twin_toggle')));
+    expect(firedAction, ChatsBulkAction.disableTwin);
+  });
+
+  testWidgets('ChatScreen menu shows single stateful Digital Twin toggle', (tester) async {
+    ChatHeaderMenuAction? selectedAction;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ChatScreen(
+          chatTitle: 'Алиса',
+          messages: const [],
+          threads: const [],
+          isTwinActive: false,
+          onSendText: (_) {},
+          onVoiceRecorded: (_) {},
+          onAttachPressed: () {},
+          onMenuAction: (a) => selectedAction = a,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Меню чата'));
+    await tester.pumpAndSettle();
+    expect(find.text('Включить цифрового двойника'), findsOneWidget);
+    expect(find.text('Выключить цифрового двойника'), findsNothing);
+
+    await tester.tap(find.text('Включить цифрового двойника'));
+    await tester.pumpAndSettle();
+    expect(selectedAction, ChatHeaderMenuAction.toggleTwin);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ChatScreen(
+          chatTitle: 'Алиса',
+          messages: const [],
+          threads: const [],
+          isTwinActive: true,
+          onSendText: (_) {},
+          onVoiceRecorded: (_) {},
+          onAttachPressed: () {},
+          onMenuAction: (a) => selectedAction = a,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Меню чата'));
+    await tester.pumpAndSettle();
+    expect(find.text('Выключить цифрового двойника'), findsOneWidget);
+    expect(find.text('Включить цифрового двойника'), findsNothing);
   });
 }

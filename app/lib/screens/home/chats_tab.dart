@@ -44,11 +44,18 @@ class ChatsTab extends StatelessWidget {
 
   bool get _isSelectionMode => selectedChatIds.isNotEmpty;
 
+  bool get _allSelectedHaveTwin {
+    final selected =
+        chats.where((c) => selectedChatIds.contains(c.id)).toList();
+    return selected.isNotEmpty && selected.every((c) => c.isTwinActive);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final ext = context.messengerExt;
+    final allTwinActive = _allSelectedHaveTwin;
 
     return Scaffold(
       appBar: _isSelectionMode
@@ -70,14 +77,21 @@ class ChatsTab extends StatelessWidget {
             tooltip: 'Без звука',
           ),
           IconButton(
-            onPressed: () => onBulkAction(ChatsBulkAction.enableTwin),
-            icon: const Icon(Icons.auto_awesome_rounded),
-            tooltip: 'Включить двойника',
-          ),
-          IconButton(
-            onPressed: () => onBulkAction(ChatsBulkAction.disableTwin),
-            icon: const Icon(Icons.auto_awesome_outlined),
-            tooltip: 'Выключить двойника',
+            key: const Key('chats_bulk_twin_toggle'),
+            onPressed: () => onBulkAction(
+              allTwinActive
+                  ? ChatsBulkAction.disableTwin
+                  : ChatsBulkAction.enableTwin,
+            ),
+            icon: Icon(
+              allTwinActive
+                  ? Icons.auto_awesome_rounded
+                  : Icons.auto_awesome_outlined,
+              color: allTwinActive ? ext.twinIndicator : null,
+            ),
+            tooltip: allTwinActive
+                ? 'Выключить цифрового двойника'
+                : 'Включить цифрового двойника',
           ),
           IconButton(
             onPressed: () => onBulkAction(ChatsBulkAction.delete),
