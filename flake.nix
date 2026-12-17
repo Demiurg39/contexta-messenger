@@ -198,6 +198,29 @@
             pkgs.flutter_rust_bridge_codegen
             pkgs.jq
             pkgs.curl
+            (pkgs.writeShellScriptBin "rustup" ''
+              set -euo pipefail
+              host="$(rustc -vV | awk '/^host:/ { print $2 }')"
+              case "''${1:-}" in
+                toolchain)
+                  echo "stable-''${host} (default)"
+                  ;;
+                target)
+                  echo "''${host}"
+                  ;;
+                run)
+                  shift 2
+                  exec "$@"
+                  ;;
+                *)
+                  exit 0
+                  ;;
+              esac
+            '')
+          ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+            pkgs.pkg-config
+            pkgs.libsecret
+            pkgs.jsoncpp
           ];
         };
       }
