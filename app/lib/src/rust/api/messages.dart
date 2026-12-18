@@ -9,6 +9,8 @@ import '../third_party/contexta_common/models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
+// These functions are ignored because they are not marked as `pub`: `audio_extension_for_mime`
+
 /// Fetches a page of messages for a chat (write-through SQLite cache with offline fallback).
 Future<List<MessageDto>> getMessages({
   required UuidValue chatId,
@@ -76,3 +78,9 @@ Future<Uint8List> downloadAttachment({required UuidValue attachmentId}) =>
     RustLib.instance.api.crateApiMessagesDownloadAttachment(
       attachmentId: attachmentId,
     );
+
+/// Requests on-demand voice transcription (or retry) for an existing voice message.
+Future<MessageDto> transcribeMessage({required UuidValue messageId}) => RustLib
+    .instance
+    .api
+    .crateApiMessagesTranscribeMessage(messageId: messageId);

@@ -50,6 +50,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/v1/chats/{id}/attachments", post(upload_attachment))
         .route("/api/v1/attachments/{id}", get(download_attachment))
+        .route(
+            "/api/v1/messages/{id}/transcribe",
+            post(request_transcription),
+        )
 }
 
 /// Parses a PostgreSQL `messages.kind` string into [`MessageKind`].
@@ -729,6 +733,31 @@ async fn download_attachment(
     }
 
     Ok(response)
+}
+
+async fn request_transcription(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(message_id): Path<Uuid>,
+) -> Result<(StatusCode, Json<MessageDto>), ApiError> {
+    let dto = fetch_message_dto(&state.db, message_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("message not found"))?;
+
+    let _ = chats::ensure_chat_member(&state.db, dto.chat_id, auth.user_id).await?;
+
+    if dto.kind != MessageKind::Voice {
+        return Err(ApiError::validation(
+            "transcription is only supported for voice messages",
+        ));
+    }
+
+    state.enqueue_ai_job(AiJob::TranscribeVoice {
+        message_id: dto.id,
+        chat_id: dto.chat_id,
+    });
+
+    Ok((StatusCode::ACCEPTED, Json(dto)))
 }
 
 #[cfg(test)]

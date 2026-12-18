@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
 use contexta_common::{
-    ChatSummary, ContextaError, DeliveryStatus, MemoryItemDto, MessageDto, ThreadDto, UserProfile,
+    ChatSummary, ContextaError, DeliveryStatus, MemoryItemDto, MessageDto, MessageKind, ThreadDto,
+    UserProfile,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
@@ -144,6 +145,43 @@ fn upsert_chat_stmt(conn: &Connection, chat: &ChatSummary) -> Result<(), Context
     )
     .map_err(|e| db_err("upsert chat", e))?;
     Ok(())
+}
+
+fn format_message_preview(message: &MessageDto) -> Option<String> {
+    if message.kind == MessageKind::Voice {
+        return Some(
+            match message
+                .transcript
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(tr) => {
+                    let clipped: String = tr.chars().take(40).collect();
+                    if tr.chars().count() > 40 {
+                        format!("🎤 {clipped}…")
+                    } else {
+                        format!("🎤 {clipped}")
+                    }
+                }
+                None => "🎤 Голосовое сообщение".to_owned(),
+            },
+        );
+    }
+    message
+        .text
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            message
+                .transcript
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+        })
 }
 
 fn upsert_message_stmt(conn: &Connection, message: &MessageDto) -> Result<(), ContextaError> {
@@ -430,11 +468,8 @@ impl LocalDb {
                     .is_none_or(|prev| message.created_at >= prev);
                 if is_newer {
                     chat.last_message_at = Some(message.created_at);
-                    chat.last_message_preview = message
-                        .text
-                        .clone()
-                        .or_else(|| message.transcript.clone())
-                        .or_else(|| chat.last_message_preview.clone());
+                    chat.last_message_preview =
+                        format_message_preview(&message).or_else(|| chat.last_message_preview.clone());
                     upsert_chat_stmt(&tx, &chat)?;
                 }
             }
@@ -1073,5 +1108,41 @@ mod tests {
             .await
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn voice_message_preview_formats_with_microphone_emoji() {
+        let mut msg = MessageDto {
+            id: Uuid::new_v4(),
+            chat_id: Uuid::new_v4(),
+            sender_id: Uuid::new_v4(),
+            thread_id: None,
+            reply_to_id: None,
+            kind: MessageKind::Voice,
+            text: None,
+            transcript: None,
+            sent_by_twin: false,
+            delivery_status: DeliveryStatus::Sent,
+            attachment: None,
+            created_at: base_time(),
+            edited_at: None,
+        };
+        assert_eq!(
+            format_message_preview(&msg).as_deref(),
+            Some("🎤 Голосовое сообщение")
+        );
+
+        msg.transcript = Some("Короткая заметка".to_owned());
+        assert_eq!(
+            format_message_preview(&msg).as_deref(),
+            Some("🎤 Короткая заметка")
+        );
+
+        msg.transcript =
+            Some("Очень длинная расшифровка голосового сообщения о встрече завтра".to_owned());
+        assert_eq!(
+            format_message_preview(&msg).as_deref(),
+            Some("🎤 Очень длинная расшифровка голосового соо…")
+        );
     }
 }

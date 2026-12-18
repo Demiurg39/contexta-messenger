@@ -135,7 +135,8 @@ pub async fn send_voice(
         .unwrap_or_else(Uuid::nil);
 
     let temp_id = Uuid::new_v4();
-    let file_name = format!("{temp_id}.ogg");
+    let ext = audio_extension_for_mime(&trimmed_mime);
+    let file_name = format!("{temp_id}{ext}");
     let optimistic = MessageDto {
         id: temp_id,
         chat_id,
@@ -233,6 +234,31 @@ pub async fn send_attachment(
 pub async fn download_attachment(attachment_id: Uuid) -> Result<Vec<u8>, ContextaError> {
     let ctx = ClientRuntime::global().context().await?;
     ApiClient::new(ctx).download_attachment(attachment_id).await
+}
+
+/// Requests on-demand voice transcription (or retry) for an existing voice message.
+pub async fn transcribe_message(message_id: Uuid) -> Result<MessageDto, ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    let dto = ApiClient::new(ctx.clone())
+        .transcribe_message(message_id)
+        .await?;
+    ctx.db.upsert_message(dto.clone()).await?;
+    Ok(dto)
+}
+
+fn audio_extension_for_mime(mime: &str) -> &'static str {
+    let lower = mime.to_ascii_lowercase();
+    if lower.contains("wav") {
+        ".wav"
+    } else if lower.contains("mp4") || lower.contains("m4a") || lower.contains("aac") {
+        ".m4a"
+    } else if lower.contains("mpeg") || lower.contains("mp3") {
+        ".mp3"
+    } else if lower.contains("webm") {
+        ".webm"
+    } else {
+        ".ogg"
+    }
 }
 
 #[cfg(test)]

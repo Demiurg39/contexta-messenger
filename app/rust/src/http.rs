@@ -541,6 +541,18 @@ impl ApiClient {
             .map_err(|err| ContextaError::Network(err.to_string()))
     }
 
+    /// `POST /api/v1/messages/{id}/transcribe`
+    pub async fn transcribe_message(&self, message_id: Uuid) -> Result<MessageDto, ContextaError> {
+        let req = self
+            .build_request(
+                Method::POST,
+                &format!("/api/v1/messages/{message_id}/transcribe"),
+                &[],
+            )
+            .await?;
+        self.send_json(req).await
+    }
+
     // -------------------------------------------------------------------------
     // Search & Memories
     // -------------------------------------------------------------------------

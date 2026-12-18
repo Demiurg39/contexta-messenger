@@ -129,12 +129,32 @@ pub fn extract_urls_from_text(text: &str) -> Vec<String> {
     urls
 }
 
+fn format_voice_preview(transcript: Option<String>) -> String {
+    match transcript
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+    {
+        Some(tr) => {
+            let clipped: String = tr.chars().take(40).collect();
+            if tr.chars().count() > 40 {
+                format!("🎤 {clipped}…")
+            } else {
+                format!("🎤 {clipped}")
+            }
+        }
+        None => "🎤 Голосовое сообщение".to_owned(),
+    }
+}
+
 fn message_preview(
     kind: &str,
     text: Option<String>,
     transcript: Option<String>,
     attachment_name: Option<String>,
 ) -> Option<String> {
+    if kind == "voice" {
+        return Some(format_voice_preview(transcript));
+    }
     if let Some(t) = text.filter(|s| !s.trim().is_empty()) {
         return Some(t);
     }
@@ -142,7 +162,6 @@ fn message_preview(
         return Some(tr);
     }
     match kind {
-        "voice" => Some("[Voice message]".to_owned()),
         "image" => Some("[Photo]".to_owned()),
         "video" => Some("[Video]".to_owned()),
         "file" => Some(
@@ -842,11 +861,27 @@ mod tests {
         );
         assert_eq!(
             message_preview("voice", None, Some("spoken note".to_owned()), None).as_deref(),
-            Some("spoken note")
+            Some("🎤 spoken note")
         );
         assert_eq!(
-            message_preview("voice", None, None, None).as_deref(),
-            Some("[Voice message]")
+            message_preview(
+                "voice",
+                None,
+                Some("Очень длинное голосовое сообщение про встречу в пятницу вечером".to_owned()),
+                None
+            )
+            .as_deref(),
+            Some("🎤 Очень длинное голосовое сообщение про вс…")
+        );
+        assert_eq!(
+            message_preview(
+                "voice",
+                None,
+                None,
+                Some("7f3a1234-raw-uuid.ogg".to_owned())
+            )
+            .as_deref(),
+            Some("🎤 Голосовое сообщение")
         );
         assert_eq!(
             message_preview("file", None, None, Some("spec.pdf".to_owned())).as_deref(),
