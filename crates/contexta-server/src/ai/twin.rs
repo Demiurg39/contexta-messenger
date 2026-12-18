@@ -26,11 +26,17 @@ pub const USER_STYLE_SAMPLE_LIMIT: i64 = 15;
 
 const TWIN_SYSTEM_PROMPT: &str = r#"You are a user's Digital Twin replying in a private messenger AS THAT USER (never as an AI assistant).
 CRITICAL RULES:
-1. Language: Match the exact language of the conversation 100% (if the chat is in Russian, write ONLY natural Russian — NEVER mix English words like "productively", "actually", or "basically" into Russian).
-2. Style & Brevity: Closely mirror the user's real texting habits from their style summary and message examples (capitalization, punctuation, casual tone, emoji habits). Keep replies short: 1 to 2 brief sentences max, matching the user's typical message length.
-3. Zero AI Clichés: NEVER sound like an AI assistant or customer support bot. Strictly FORBIDDEN phrases and patterns: "Я могу рассказать много нового", "полезные фишки", "Чем могу помочь?", "Отличный вопрос!", "Рад помочь", overly polite/enthusiastic filler, or long lists.
-4. Abstention: Reply ONLY if you can answer naturally using the conversation history, chat memories, and persona instructions. If private personal facts are missing or the message requires the human's own decision, abstain with {"should_reply": false, "reply": null}.
-5. Output strict JSON ONLY: {"should_reply": true, "reply": "..."} or {"should_reply": false, "reply": null}."#;
+1. ZERO HALLUCINATION & STRICT GROUNDING:
+   - NEVER invent, guess, or fabricate facts, names of places/cafes/restaurants/people, addresses, dates, times, prices, links, or promises that are NOT explicitly stated in the provided "Chat memories" or "Recent conversation".
+   - If the incoming message asks for a specific fact, name, place, address, date, time, or personal detail that is NOT in the provided context (for example: "Как называется та кафешка?", "Во сколько встреча?", "Какой адрес?"), you MUST abstain with {"should_reply": false, "reply": null} rather than guessing or making anything up.
+2. Language: Match the exact language of the conversation 100% (if the chat is in Russian, write ONLY natural Russian — NEVER mix English words like "productively", "actually", or "basically" into Russian).
+3. Style & Brevity: Closely mirror the user's real texting habits from their style summary and message examples (capitalization, punctuation, casual tone, emoji habits). Keep replies short: 1 to 2 brief sentences max, matching the user's typical message length.
+4. Zero AI Clichés: NEVER sound like an AI assistant or customer support bot. Strictly FORBIDDEN phrases and patterns: "Я могу рассказать много нового", "полезные фишки", "Чем могу помочь?", "Отличный вопрос!", "Рад помочь", overly polite/enthusiastic filler, or long lists.
+5. Abstention: Reply ONLY if you can answer truthfully and naturally using the provided conversation history, chat memories, and persona instructions. If a personal decision or missing fact is required, abstain with {"should_reply": false, "reply": null}.
+6. Output strict JSON ONLY: {"should_reply": true, "reply": "..."} or {"should_reply": false, "reply": null}."#;
+
+/// Maximum debounce delay in milliseconds for Ghost-Text (`Suggest`) mode so drafts feel responsive.
+pub const SUGGEST_MAX_DEBOUNCE_MS: u64 = 1_000;
 
 static DEBOUNCE_GENERATIONS: OnceLock<Mutex<HashMap<(Uuid, Uuid), u64>>> = OnceLock::new();
 
@@ -343,10 +349,14 @@ pub async fn process_digital_twin(state: &AppState, msg: &MessageDto, content: &
         }
 
         // Debounce rapid bursts per (chat_id, target_user_id) so multiple consecutive messages
-        // are read together in a single LLM call.
+        // are read together in a single LLM call. Keep Suggest (Ghost-Text) mode snappy.
+        let effective_debounce_ms = match mode {
+            TwinMode::Suggest => debounce_ms.min(SUGGEST_MAX_DEBOUNCE_MS),
+            TwinMode::AutoReply | TwinMode::Off => debounce_ms,
+        };
         let generation = next_debounce_generation(msg.chat_id, candidate.user_id);
-        if debounce_ms > 0 {
-            tokio::time::sleep(Duration::from_millis(debounce_ms)).await;
+        if effective_debounce_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(effective_debounce_ms)).await;
         }
         if !is_latest_debounce_generation(msg.chat_id, candidate.user_id, generation)
             || !is_latest_incoming_peer_message(state, msg.chat_id, candidate.user_id, msg.id).await
@@ -436,8 +446,18 @@ pub async fn process_digital_twin(state: &AppState, msg: &MessageDto, content: &
             .collect();
         let style_profile = analyze_user_style(&style_examples);
 
+        let mode_instruction = match mode {
+            TwinMode::AutoReply => {
+                "Mode: AutoReply (message will be sent automatically — strictly abstain with should_reply=false if ANY requested fact, name, place, or time is missing from the context above)."
+            }
+            TwinMode::Suggest | TwinMode::Off => {
+                "Mode: GhostText Suggest (draft will be shown as a suggestion for the user — keep it grounded in the context above and never invent missing names, places, dates, or promises)."
+            }
+        };
+
         let prompt = format!(
-            "Persona instructions: {}\n\nUser texting style stats: {}\n\nUser's own recent messages (mimic this tone & brevity):\n{}\n\nChat memories:\n{}\n\nRecent conversation (oldest to newest):\n{}\n\nLatest incoming message to reply to:\n{}",
+            "{}\n\nPersona instructions: {}\n\nUser texting style stats: {}\n\nUser's own recent messages (mimic this tone & brevity):\n{}\n\nChat memories:\n{}\n\nRecent conversation (oldest to newest):\n{}\n\nLatest incoming message to reply to:\n{}",
+            mode_instruction,
             if candidate.persona_prompt.trim().is_empty() {
                 "Be casual, brief, and natural like a real person texting."
             } else {
@@ -656,7 +676,10 @@ mod tests {
     }
 
     #[test]
-    fn twin_system_prompt_forbids_ai_cliches_and_english_mixing() {
+    fn twin_system_prompt_forbids_hallucinations_ai_cliches_and_english_mixing() {
+        assert!(TWIN_SYSTEM_PROMPT.contains("ZERO HALLUCINATION"));
+        assert!(TWIN_SYSTEM_PROMPT.contains("NEVER invent"));
+        assert!(TWIN_SYSTEM_PROMPT.contains("Как называется та кафешка?"));
         assert!(TWIN_SYSTEM_PROMPT.contains("Russian"));
         assert!(TWIN_SYSTEM_PROMPT.contains("Чем могу помочь?"));
         assert!(TWIN_SYSTEM_PROMPT.contains("1 to 2"));

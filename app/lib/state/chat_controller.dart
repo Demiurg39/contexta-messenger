@@ -12,8 +12,12 @@ import 'auth_controller.dart';
 
 final serverEventsStreamProvider = StreamProvider<ServerEvent>((ref) {
   if (!AppConfig.useMock) {
-    final auth = ref.watch(authControllerProvider);
-    if (!auth.isAuthenticated || auth.accessToken == null) {
+    final authToken = ref.watch(
+      authControllerProvider.select(
+        (auth) => auth.isAuthenticated ? auth.accessToken : null,
+      ),
+    );
+    if (authToken == null) {
       return const Stream.empty();
     }
   }

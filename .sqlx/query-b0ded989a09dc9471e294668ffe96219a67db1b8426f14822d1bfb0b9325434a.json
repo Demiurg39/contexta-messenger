@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO messages (chat_id, sender_id, kind, text, created_at) VALUES ($1, $2, 'text', 'На месте', NOW() - INTERVAL '5 seconds')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b0ded989a09dc9471e294668ffe96219a67db1b8426f14822d1bfb0b9325434a"
+}

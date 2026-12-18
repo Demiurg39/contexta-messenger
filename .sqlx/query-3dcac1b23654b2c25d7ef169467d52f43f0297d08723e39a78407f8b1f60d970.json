@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE messages SET created_at = NOW() - INTERVAL '5 minutes' WHERE chat_id = $1 AND sender_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3dcac1b23654b2c25d7ef169467d52f43f0297d08723e39a78407f8b1f60d970"
+}

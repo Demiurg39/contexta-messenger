@@ -469,6 +469,17 @@ async fn digital_twin_ghost_text_auto_reply_and_recursion_guard() {
     let mut rx_u1 = state.ws.subscribe(u1).await;
     let mut rx_u2 = state.ws.subscribe(u2).await;
 
+    // Even when u2 sent a human message 5 seconds ago (within the 90s AutoReply activity guard),
+    // Suggest (Ghost-Text) mode MUST still deliver TwinDraftSuggested.
+    sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text, created_at) VALUES ($1, $2, 'text', 'На месте', NOW() - INTERVAL '5 seconds')",
+        chat_id,
+        u2
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
     let msg1_id = sqlx::query!(
         "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Can you join the 4pm call?') RETURNING id",
         chat_id,
@@ -512,6 +523,16 @@ async fn digital_twin_ghost_text_auto_reply_and_recursion_guard() {
             "sender must not receive recipient's private Ghost-Text draft"
         );
     }
+
+    // Backdate u2's earlier human message beyond the 90s guard before verifying AutoReply
+    sqlx::query!(
+        "UPDATE messages SET created_at = NOW() - INTERVAL '5 minutes' WHERE chat_id = $1 AND sender_id = $2",
+        chat_id,
+        u2
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
 
     // Switch u2 to AutoReply AND also enable AutoReply on u1 to verify recursion guard
     sqlx::query!(
