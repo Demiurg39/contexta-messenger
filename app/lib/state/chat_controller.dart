@@ -339,16 +339,68 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
-    final sent = await ref.read(messageRepositoryProvider).sendMessage(
-          chatId: _query.chatId,
-          text: trimmed,
-          replyToId: replyToId,
-          threadId: _query.threadId,
-        );
+    final senderId = ref.read(authControllerProvider).profile?.id ??
+        UuidValue.fromString(Namespace.nil.value);
+    final tempId = UuidValue.fromString(const Uuid().v4());
+    final optimistic = MessageDto(
+      id: tempId,
+      chatId: _query.chatId,
+      senderId: senderId,
+      threadId: _query.threadId,
+      replyToId: replyToId,
+      kind: MessageKind.text,
+      text: trimmed,
+      transcript: null,
+      sentByTwin: false,
+      deliveryStatus: DeliveryStatus.sending,
+      attachment: null,
+      createdAt: DateTime.now().toUtc(),
+      editedAt: null,
+    );
 
-    final current = state.asData?.value ?? const <MessageDto>[];
-    if (!current.any((m) => m.id == sent.id)) {
-      state = AsyncData([...current, sent]);
+    final initial = state.asData?.value ?? const <MessageDto>[];
+    state = AsyncData(_sortChronologically([...initial, optimistic]));
+
+    try {
+      final sent = await ref.read(messageRepositoryProvider).sendMessage(
+            chatId: _query.chatId,
+            text: trimmed,
+            replyToId: replyToId,
+            threadId: _query.threadId,
+          );
+
+      final current = state.asData?.value ?? const <MessageDto>[];
+      final withoutTemp = current.where((m) => m.id != tempId).toList();
+      if (!withoutTemp.any((m) => m.id == sent.id)) {
+        withoutTemp.add(sent);
+      }
+      state = AsyncData(_sortChronologically(withoutTemp));
+    } catch (_) {
+      final current = state.asData?.value ?? const <MessageDto>[];
+      state = AsyncData(
+        current
+            .map(
+              (m) => m.id == tempId
+                  ? MessageDto(
+                      id: m.id,
+                      chatId: m.chatId,
+                      senderId: m.senderId,
+                      threadId: m.threadId,
+                      replyToId: m.replyToId,
+                      kind: m.kind,
+                      text: m.text,
+                      transcript: m.transcript,
+                      sentByTwin: m.sentByTwin,
+                      deliveryStatus: DeliveryStatus.failed,
+                      attachment: m.attachment,
+                      createdAt: m.createdAt,
+                      editedAt: m.editedAt,
+                    )
+                  : m,
+            )
+            .toList(),
+      );
+      rethrow;
     }
   }
 

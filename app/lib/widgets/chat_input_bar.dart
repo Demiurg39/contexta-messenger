@@ -101,7 +101,6 @@ class _ChatInputBarState extends State<ChatInputBar> {
   void _submitText() {
     final text = _controller.text.trim();
     if (text.isEmpty || !widget.enabled) return;
-    widget.onSendText(text);
     _suppressTypingDismiss = true;
     try {
       _controller.clear();
@@ -112,6 +111,8 @@ class _ChatInputBarState extends State<ChatInputBar> {
       _hasManualInput = false;
       _ghostDismissedByTyping = false;
     });
+    _focusNode.requestFocus();
+    widget.onSendText(text);
   }
 
   void _startRecording() {

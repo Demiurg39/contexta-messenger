@@ -376,4 +376,89 @@ void main() {
     expect(find.text('Выключить цифрового двойника'), findsOneWidget);
     expect(find.text('Включить цифрового двойника'), findsNothing);
   });
+
+  testWidgets('ChatInputBar retains focus on TextField after Enter submit', (tester) async {
+    final sent = <String>[];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: Scaffold(
+          body: ChatInputBar(
+            onSendText: sent.add,
+            onAttachPressed: () {},
+            onVoiceRecorded: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    final fieldFinder = find.byType(TextField);
+    await tester.tap(fieldFinder);
+    await tester.enterText(fieldFinder, 'Привет!');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+
+    expect(sent, ['Привет!']);
+    final textField = tester.widget<TextField>(fieldFinder);
+    expect(textField.controller?.text, isEmpty);
+    expect(textField.focusNode?.hasFocus, isTrue);
+  });
+
+  test('ChatMessagesNotifier inserts optimistic sending message before RPC completes', () async {
+    final completer = Completer<MessageDto>();
+    final api = _DelayedSendMockApi(completer);
+    final container = ProviderContainer(
+      overrides: [rustLibApiProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+
+    final query = ChatMessagesQuery(chatId: api.sprintChatId);
+    final initial = await container.read(chatMessagesProvider(query).future);
+    final sendFuture = container
+        .read(chatMessagesProvider(query).notifier)
+        .sendText(text: 'Мгновенное сообщение');
+
+    final optimisticList = container.read(chatMessagesProvider(query)).asData!.value;
+    expect(optimisticList.length, initial.length + 1);
+    expect(optimisticList.last.text, 'Мгновенное сообщение');
+    expect(optimisticList.last.deliveryStatus, DeliveryStatus.sending);
+
+    final confirmed = MessageDto(
+      id: UuidValue.fromString(const Uuid().v4()),
+      chatId: api.sprintChatId,
+      senderId: api.currentUserId,
+      threadId: null,
+      replyToId: null,
+      kind: MessageKind.text,
+      text: 'Мгновенное сообщение',
+      transcript: null,
+      sentByTwin: false,
+      deliveryStatus: DeliveryStatus.sent,
+      attachment: null,
+      createdAt: DateTime.now().toUtc(),
+      editedAt: null,
+    );
+    completer.complete(confirmed);
+    await sendFuture;
+
+    final settled = container.read(chatMessagesProvider(query)).asData!.value;
+    expect(settled.length, initial.length + 1);
+    expect(settled.last.id, confirmed.id);
+    expect(settled.last.deliveryStatus, DeliveryStatus.sent);
+  });
+}
+
+class _DelayedSendMockApi extends MockRustLibApi {
+  _DelayedSendMockApi(this._completer);
+  final Completer<MessageDto> _completer;
+
+  @override
+  Future<MessageDto> crateApiMessagesSendMessage({
+    required UuidValue chatId,
+    required String text,
+    UuidValue? replyToId,
+    UuidValue? threadId,
+  }) =>
+      _completer.future;
 }

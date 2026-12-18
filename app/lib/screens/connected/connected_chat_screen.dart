@@ -137,22 +137,39 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final chats = ref.watch(chatsProvider).asData?.value ?? const [];
-    rust.ChatSummary? chat;
-    for (final c in chats) {
-      if (c.id == widget.chatId) {
-        chat = c;
-        break;
-      }
-    }
+    final chat = ref.watch(
+      chatsProvider.select((async) {
+        final list = async.asData?.value;
+        if (list == null) return null;
+        for (final c in list) {
+          if (c.id == widget.chatId) return c;
+        }
+        return null;
+      }),
+    );
 
     final query = ChatMessagesQuery(chatId: widget.chatId);
     final messagesAsync = ref.watch(chatMessagesProvider(query));
-    final knownThreads =
-        ref.watch(chatThreadsProvider)[widget.chatId] ?? const [];
-    final twinAndFraud = ref.watch(twinAndFraudProvider);
+    final knownThreads = ref.watch(
+      chatThreadsProvider.select((m) => m[widget.chatId] ?? const <rust.ThreadDto>[]),
+    );
+    final activeAlert = ref.watch(
+      twinAndFraudProvider.select((s) {
+        for (final alert in s.fraudAlerts) {
+          if (alert.chatId == widget.chatId && !alert.isDismissed) {
+            return alert;
+          }
+        }
+        return null;
+      }),
+    );
+    final ghostText = ref.watch(
+      twinAndFraudProvider.select((s) => s.draftForChat(widget.chatId)),
+    );
     final voiceState = ref.watch(voiceMediaProvider);
-    final currentUserId = ref.watch(authControllerProvider).profile?.id;
+    final currentUserId = ref.watch(
+      authControllerProvider.select((s) => s.profile?.id),
+    );
 
     final rawMessages = messagesAsync.asData?.value ?? const <rust.MessageDto>[];
     final threadChips = buildThreadChips(
@@ -167,15 +184,6 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       isAudioPlaying: voiceState.isPlaying,
     );
 
-    rust.FraudAlertDto? activeAlert;
-    for (final alert in twinAndFraud.fraudAlerts) {
-      if (alert.chatId == widget.chatId && !alert.isDismissed) {
-        activeAlert = alert;
-        break;
-      }
-    }
-
-    final ghostText = twinAndFraud.draftForChat(widget.chatId);
     final chatTitle = chat?.title ?? 'Чат';
     final isTwinActive = chat?.twinEnabled ?? false;
 
@@ -195,7 +203,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
           ? null
           : () => ref
               .read(twinAndFraudProvider.notifier)
-              .dismissAlert(activeAlert!.id),
+              .dismissAlert(activeAlert.id),
       onBlockFraud: activeAlert == null
           ? null
           : () async {
@@ -207,7 +215,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
               }
               await ref
                   .read(twinAndFraudProvider.notifier)
-                  .dismissAlert(activeAlert!.id);
+                  .dismissAlert(activeAlert.id);
             },
       ghostText: ghostText,
       onGhostTextAccepted: (_) =>
@@ -217,7 +225,10 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       onSendText: (text) {
         ref.read(twinAndFraudProvider.notifier).consumeDraft(widget.chatId);
         unawaited(
-          ref.read(chatMessagesProvider(query).notifier).sendText(text: text),
+          ref
+              .read(chatMessagesProvider(query).notifier)
+              .sendText(text: text)
+              .catchError((_) {}),
         );
       },
       onVoiceRecorded: (duration) async {
