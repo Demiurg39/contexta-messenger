@@ -309,9 +309,12 @@ ProfileFormData mapProfileToFormData(rust.UserProfile? profile) {
 SearchMatchItemModel mapSearchResult(rust.SearchResultDto hit) {
   final snippet =
       hit.snippet ?? hit.message.text ?? hit.message.transcript ?? '';
+  final sender = hit.senderName?.trim();
+  final resolvedTitle =
+      (sender != null && sender.isNotEmpty) ? sender : hit.chatTitle;
   return SearchMatchItemModel(
     id: '${hit.message.chatId.uuid}:${hit.message.id.uuid}',
-    title: hit.chatTitle,
+    title: resolvedTitle,
     chatTitle: hit.chatTitle,
     snippet: snippet,
     timeLabel: formatShortTime(hit.message.createdAt),
@@ -320,9 +323,12 @@ SearchMatchItemModel mapSearchResult(rust.SearchResultDto hit) {
 }
 
 SearchCitationModel mapSearchCitation(rust.SearchResultDto hit) {
+  final sender = hit.senderName?.trim();
+  final authorLabel =
+      (sender != null && sender.isNotEmpty) ? sender : hit.chatTitle;
   return SearchCitationModel(
     messageId: '${hit.message.chatId.uuid}:${hit.message.id.uuid}',
-    label: '${hit.chatTitle} · ${formatShortTime(hit.message.createdAt)}',
+    label: '$authorLabel · ${formatShortTime(hit.message.createdAt)}',
     snippet: hit.snippet ?? hit.message.text ?? hit.message.transcript ?? '',
   );
 }

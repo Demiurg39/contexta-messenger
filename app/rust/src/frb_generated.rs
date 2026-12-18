@@ -1460,6 +1460,7 @@ const _: fn() = || {
         let SearchResultDto = None::<contexta_common::models::SearchResultDto>.unwrap();
         let _: contexta_common::models::MessageDto = SearchResultDto.message;
         let _: String = SearchResultDto.chat_title;
+        let _: Option<String> = SearchResultDto.sender_name;
         let _: f32 = SearchResultDto.score;
         let _: contexta_common::models::SearchQueryMode = SearchResultDto.mode;
         let _: Option<String> = SearchResultDto.snippet;
@@ -2179,12 +2180,14 @@ impl SseDecode for contexta_common::models::SearchResultDto {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_message = <contexta_common::models::MessageDto>::sse_decode(deserializer);
         let mut var_chatTitle = <String>::sse_decode(deserializer);
+        let mut var_senderName = <Option<String>>::sse_decode(deserializer);
         let mut var_score = <f32>::sse_decode(deserializer);
         let mut var_mode = <contexta_common::models::SearchQueryMode>::sse_decode(deserializer);
         let mut var_snippet = <Option<String>>::sse_decode(deserializer);
         return contexta_common::models::SearchResultDto {
             message: var_message,
             chat_title: var_chatTitle,
+            sender_name: var_senderName,
             score: var_score,
             mode: var_mode,
             snippet: var_snippet,
@@ -2938,6 +2941,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::Searc
         [
             self.0.message.into_into_dart().into_dart(),
             self.0.chat_title.into_into_dart().into_dart(),
+            self.0.sender_name.into_into_dart().into_dart(),
             self.0.score.into_into_dart().into_dart(),
             self.0.mode.into_into_dart().into_dart(),
             self.0.snippet.into_into_dart().into_dart(),
@@ -3673,6 +3677,7 @@ impl SseEncode for contexta_common::models::SearchResultDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <contexta_common::models::MessageDto>::sse_encode(self.message, serializer);
         <String>::sse_encode(self.chat_title, serializer);
+        <Option<String>>::sse_encode(self.sender_name, serializer);
         <f32>::sse_encode(self.score, serializer);
         <contexta_common::models::SearchQueryMode>::sse_encode(self.mode, serializer);
         <Option<String>>::sse_encode(self.snippet, serializer);

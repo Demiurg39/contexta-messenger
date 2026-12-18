@@ -38,8 +38,10 @@ class SearchCitationModel {
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
-    required this.onQueryChanged,
+    required this.onSearchSubmitted,
     required this.onSelectMatch,
+    this.onClear,
+    this.hasSubmitted = false,
     this.matches = const [],
     this.aiAnswerText,
     this.citations = const [],
@@ -50,7 +52,9 @@ class SearchScreen extends StatefulWidget {
     this.isLoading = false,
   });
 
-  final ValueChanged<String> onQueryChanged;
+  final ValueChanged<String> onSearchSubmitted;
+  final VoidCallback? onClear;
+  final bool hasSubmitted;
   final ValueChanged<SearchMatchItemModel> onSelectMatch;
   final List<SearchMatchItemModel> matches;
   final String? aiAnswerText;
@@ -81,6 +85,21 @@ class _SearchScreenState extends State<SearchScreen> {
         trimmed.endsWith('"');
   }
 
+  void _submitSearch() {
+    final query = _controller.text.trim();
+    if (query.isEmpty) {
+      widget.onClear?.call();
+      return;
+    }
+    widget.onSearchSubmitted(query);
+  }
+
+  void _clearSearch() {
+    _controller.clear();
+    setState(() {});
+    widget.onClear?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -96,10 +115,9 @@ class _SearchScreenState extends State<SearchScreen> {
           child: TextField(
             controller: _controller,
             autofocus: true,
-            onChanged: (value) {
-              setState(() {});
-              widget.onQueryChanged(value);
-            },
+            textInputAction: TextInputAction.search,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _submitSearch(),
             decoration: InputDecoration(
               hintText: widget.scopeLabel != null
                   ? 'Поиск в «${widget.scopeLabel}»...'
@@ -107,15 +125,27 @@ class _SearchScreenState extends State<SearchScreen> {
               isDense: true,
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
               suffixIcon: hasQuery
-                  ? IconButton(
-                onPressed: () {
-                  _controller.clear();
-                  setState(() {});
-                  widget.onQueryChanged('');
-                },
-                icon: const Icon(Icons.close_rounded, size: 18),
-                tooltip: 'Очистить',
-              )
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          key: const Key('search_clear_button'),
+                          onPressed: _clearSearch,
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          tooltip: 'Очистить',
+                        ),
+                        IconButton(
+                          key: const Key('search_submit_button'),
+                          onPressed: widget.isLoading ? null : _submitSearch,
+                          icon: Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 18,
+                            color: scheme.primary,
+                          ),
+                          tooltip: 'Искать',
+                        ),
+                      ],
+                    )
                   : null,
             ),
           ),
@@ -204,7 +234,7 @@ class _SearchScreenState extends State<SearchScreen> {
               padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
               child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
             ),
-          ] else if (!hasQuery) ...[
+          ] else if (!hasQuery || !widget.hasSubmitted) ...[
             _SearchHintCard(
               title: 'Смысловой ИИ-поиск',
               subtitle:
@@ -317,7 +347,13 @@ class _SearchScreenState extends State<SearchScreen> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    '${item.title} · ${item.chatTitle}',
+                                    item.title.trim().isNotEmpty &&
+                                            item.title.trim() !=
+                                                item.chatTitle.trim()
+                                        ? '${item.title} · ${item.chatTitle}'
+                                        : (item.title.trim().isNotEmpty
+                                            ? item.title
+                                            : item.chatTitle),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: textTheme.labelMedium?.copyWith(

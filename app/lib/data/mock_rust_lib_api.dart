@@ -523,6 +523,7 @@ class MockRustLibApi implements RustLibApi {
           (m) => SearchResultDto(
             message: m,
             chatTitle: 'Команда релиза',
+            senderName: m.senderId == currentUserId ? _me.displayName : 'Алиса',
             score: 0.9,
             mode: parsed.mode,
             snippet: m.text ?? m.transcript,

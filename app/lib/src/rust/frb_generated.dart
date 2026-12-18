@@ -1811,14 +1811,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SearchResultDto dco_decode_search_result_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return SearchResultDto(
       message: dco_decode_message_dto(arr[0]),
       chatTitle: dco_decode_String(arr[1]),
-      score: dco_decode_f_32(arr[2]),
-      mode: dco_decode_search_query_mode(arr[3]),
-      snippet: dco_decode_opt_String(arr[4]),
+      senderName: dco_decode_opt_String(arr[2]),
+      score: dco_decode_f_32(arr[3]),
+      mode: dco_decode_search_query_mode(arr[4]),
+      snippet: dco_decode_opt_String(arr[5]),
     );
   }
 
@@ -2571,12 +2572,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_message = sse_decode_message_dto(deserializer);
     var var_chatTitle = sse_decode_String(deserializer);
+    var var_senderName = sse_decode_opt_String(deserializer);
     var var_score = sse_decode_f_32(deserializer);
     var var_mode = sse_decode_search_query_mode(deserializer);
     var var_snippet = sse_decode_opt_String(deserializer);
     return SearchResultDto(
       message: var_message,
       chatTitle: var_chatTitle,
+      senderName: var_senderName,
       score: var_score,
       mode: var_mode,
       snippet: var_snippet,
@@ -3310,6 +3313,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_message_dto(self.message, serializer);
     sse_encode_String(self.chatTitle, serializer);
+    sse_encode_opt_String(self.senderName, serializer);
     sse_encode_f_32(self.score, serializer);
     sse_encode_search_query_mode(self.mode, serializer);
     sse_encode_opt_String(self.snippet, serializer);

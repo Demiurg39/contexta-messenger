@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,7 +9,7 @@ import '../../state/twin_memory_controller.dart';
 import '../search/search_screen.dart';
 import 'ui_mappers.dart';
 
-class ConnectedSearchScreen extends ConsumerStatefulWidget {
+class ConnectedSearchScreen extends ConsumerWidget {
   const ConnectedSearchScreen({
     super.key,
     this.chatId,
@@ -21,35 +19,11 @@ class ConnectedSearchScreen extends ConsumerStatefulWidget {
   final UuidValue? chatId;
   final String? scopeLabel;
 
-  @override
-  ConsumerState<ConnectedSearchScreen> createState() =>
-      _ConnectedSearchScreenState();
-}
-
-class _ConnectedSearchScreenState extends ConsumerState<ConnectedSearchScreen> {
-  Timer? _debounce;
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
-  }
-
-  void _onQueryChanged(String value) {
-    _debounce?.cancel();
-    if (value.trim().isEmpty) {
-      ref.read(searchControllerProvider.notifier).clear();
-      return;
-    }
-    _debounce = Timer(const Duration(milliseconds: 280), () {
-      if (!mounted) return;
-      ref
-          .read(searchControllerProvider.notifier)
-          .runSearch(value, chatId: widget.chatId);
-    });
-  }
-
-  void _openCompositeHit(String compositeId) {
+  void _openCompositeHit(
+    BuildContext context,
+    WidgetRef ref,
+    String compositeId,
+  ) {
     final parts = compositeId.split(':');
     if (parts.length != 2) return;
     final chatUuid = UuidValue.fromString(parts[0]);
@@ -61,7 +35,7 @@ class _ConnectedSearchScreenState extends ConsumerState<ConnectedSearchScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final searchState = ref.watch(searchControllerProvider);
     final seenOnboarding = ref.watch(hasSeenSearchOnboardingProvider);
 
@@ -77,17 +51,21 @@ class _ConnectedSearchScreenState extends ConsumerState<ConnectedSearchScreen> {
             .toList();
 
     return SearchScreen(
-      scopeLabel: widget.scopeLabel,
+      scopeLabel: scopeLabel,
       isLoading: searchState.isLoading,
+      hasSubmitted: searchState.query.trim().isNotEmpty,
       showFirstOpenTooltip: !seenOnboarding,
       onDismissTooltip: () =>
           ref.read(hasSeenSearchOnboardingProvider.notifier).markSeen(),
-      onQueryChanged: _onQueryChanged,
+      onSearchSubmitted: (query) => ref
+          .read(searchControllerProvider.notifier)
+          .runSearch(query, chatId: chatId),
+      onClear: () => ref.read(searchControllerProvider.notifier).clear(),
       aiAnswerText: response?.aiAnswer,
       citations: citationsSource,
       matches: matches,
-      onSelectMatch: (item) => _openCompositeHit(item.id),
-      onSelectCitation: _openCompositeHit,
+      onSelectMatch: (item) => _openCompositeHit(context, ref, item.id),
+      onSelectCitation: (id) => _openCompositeHit(context, ref, id),
     );
   }
 }

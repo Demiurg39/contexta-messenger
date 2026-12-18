@@ -199,6 +199,8 @@ impl SearchQueryMode {
 pub struct SearchResultDto {
     pub message: MessageDto,
     pub chat_title: String,
+    #[serde(default)]
+    pub sender_name: Option<String>,
     pub score: f32,
     pub mode: SearchQueryMode,
     pub snippet: Option<String>,
@@ -454,6 +456,7 @@ mod tests {
         let search_result = SearchResultDto {
             message: sample_message(),
             chat_title: "Core Team".to_owned(),
+            sender_name: Some("Alice Johnson".to_owned()),
             score: 0.91,
             mode: SearchQueryMode::Semantic,
             snippet: Some("finalize the pgvector schema".to_owned()),

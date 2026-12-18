@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:app/data/mock_rust_lib_api.dart';
 import 'package:app/models/ui_models.dart' show ChatListItemModel;
 import 'package:app/screens/chat/chat_screen.dart';
+import 'package:app/screens/connected/ui_mappers.dart';
 import 'package:app/screens/home/chats_tab.dart';
+import 'package:app/screens/search/search_screen.dart';
 import 'package:app/src/rust/api/events.dart';
 import 'package:app/src/rust/third_party/contexta_common/models.dart';
 import 'package:app/state/app_providers.dart';
@@ -446,6 +448,88 @@ void main() {
     expect(settled.length, initial.length + 1);
     expect(settled.last.id, confirmed.id);
     expect(settled.last.deliveryStatus, DeliveryStatus.sent);
+  });
+
+  testWidgets('SearchScreen is submit-only and displays sender name without duplicates', (tester) async {
+    final submitted = <String>[];
+    var cleared = 0;
+
+    final m1 = SearchMatchItemModel(
+      id: 'c1:m1',
+      title: 'Мирон',
+      chatTitle: 'Амир',
+      snippet: 'Встретимся в 18:00',
+      timeLabel: '14:10',
+    );
+    final m2 = SearchMatchItemModel(
+      id: 'c1:m2',
+      title: 'Амир',
+      chatTitle: 'Амир',
+      snippet: 'Хорошо, договорились',
+      timeLabel: '14:11',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: SearchScreen(
+          hasSubmitted: true,
+          matches: [m1, m2],
+          onSearchSubmitted: submitted.add,
+          onClear: () => cleared++,
+          onSelectMatch: (_) {},
+        ),
+      ),
+    );
+
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'когда встреча');
+    await tester.pump();
+    expect(submitted, isEmpty);
+
+    await tester.tap(find.byKey(const Key('search_submit_button')));
+    await tester.pump();
+    expect(submitted, ['когда встреча']);
+
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(submitted, ['когда встреча', 'когда встреча']);
+
+    expect(find.text('Мирон · Амир'), findsOneWidget);
+    expect(find.text('Амир'), findsOneWidget);
+    expect(find.text('Амир · Амир'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('search_clear_button')));
+    await tester.pump();
+    expect(cleared, 1);
+  });
+
+  test('mapSearchResult and mapSearchCitation prefer senderName over chatTitle', () {
+    final msg = MessageDto(
+      id: UuidValue.fromString(const Uuid().v4()),
+      chatId: UuidValue.fromString(const Uuid().v4()),
+      senderId: UuidValue.fromString(const Uuid().v4()),
+      kind: MessageKind.text,
+      text: 'Докладываю по проекту',
+      sentByTwin: false,
+      deliveryStatus: DeliveryStatus.read,
+      createdAt: DateTime(2026, 12, 19, 12, 30),
+    );
+    final hit = SearchResultDto(
+      message: msg,
+      chatTitle: 'Амир',
+      senderName: 'Мирон',
+      score: 0.92,
+      mode: SearchQueryMode.semantic,
+      snippet: 'Докладываю по проекту',
+    );
+
+    final mapped = mapSearchResult(hit);
+    expect(mapped.title, 'Мирон');
+    expect(mapped.chatTitle, 'Амир');
+
+    final cit = mapSearchCitation(hit);
+    expect(cit.label.startsWith('Мирон · '), isTrue);
   });
 }
 

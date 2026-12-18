@@ -431,6 +431,7 @@ class SearchResponseDto {
 class SearchResultDto {
   final MessageDto message;
   final String chatTitle;
+  final String? senderName;
   final double score;
   final SearchQueryMode mode;
   final String? snippet;
@@ -438,6 +439,7 @@ class SearchResultDto {
   const SearchResultDto({
     required this.message,
     required this.chatTitle,
+    this.senderName,
     required this.score,
     required this.mode,
     this.snippet,
@@ -447,6 +449,7 @@ class SearchResultDto {
   int get hashCode =>
       message.hashCode ^
       chatTitle.hashCode ^
+      senderName.hashCode ^
       score.hashCode ^
       mode.hashCode ^
       snippet.hashCode;
@@ -458,6 +461,7 @@ class SearchResultDto {
           runtimeType == other.runtimeType &&
           message == other.message &&
           chatTitle == other.chatTitle &&
+          senderName == other.senderName &&
           score == other.score &&
           mode == other.mode &&
           snippet == other.snippet;

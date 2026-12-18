@@ -239,10 +239,11 @@ async fn try_semantic_rag_search(
             edited_at: row.edited_at,
         };
 
-        sender_names.push(row.sender_name);
+        sender_names.push(row.sender_name.clone());
         citations.push(SearchResultDto {
             message,
             chat_title: row.chat_title,
+            sender_name: Some(row.sender_name),
             score,
             mode: SearchQueryMode::Semantic,
             snippet,
@@ -347,6 +348,12 @@ async fn text_search(
                 NULLIF(TRIM(c.title), ''),
                 'Direct Chat'
             ) AS "chat_title!",
+            COALESCE(
+                NULLIF(TRIM(su.display_name), ''),
+                NULLIF(TRIM(su.first_name), ''),
+                CASE WHEN NULLIF(TRIM(su.username), '') IS NOT NULL THEN '@' || TRIM(su.username) END,
+                su.phone
+            ) AS "sender_name!",
             GREATEST(
                 similarity(COALESCE(m.text, ''), $2),
                 similarity(COALESCE(m.transcript, ''), $2)
@@ -356,6 +363,8 @@ async fn text_search(
             ON cm.chat_id = m.chat_id AND cm.user_id = $1
         INNER JOIN chats c
             ON c.id = m.chat_id
+        INNER JOIN users su
+            ON su.id = m.sender_id
         LEFT JOIN LATERAL (
             SELECT
                 COALESCE(
@@ -419,6 +428,7 @@ async fn text_search(
         results.push(SearchResultDto {
             message,
             chat_title: row.chat_title,
+            sender_name: Some(row.sender_name),
             score: row.score,
             mode,
             snippet,

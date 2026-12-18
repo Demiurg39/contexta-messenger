@@ -82,6 +82,8 @@ class SearchState {
 }
 
 class SearchControllerNotifier extends Notifier<SearchState> {
+  int _requestSeq = 0;
+
   @override
   SearchState build() => const SearchState();
 
@@ -95,10 +97,11 @@ class SearchControllerNotifier extends Notifier<SearchState> {
   Future<void> runSearch(String rawQuery, {UuidValue? chatId}) async {
     final trimmed = rawQuery.trim();
     if (trimmed.isEmpty) {
-      state = const SearchState();
+      clear();
       return;
     }
 
+    final seq = ++_requestSeq;
     final exactByQuotes = isQuotedExactQuery(trimmed);
 
     state = state.copyWith(
@@ -112,6 +115,7 @@ class SearchControllerNotifier extends Notifier<SearchState> {
       final repo = ref.read(searchAndMemoryRepositoryProvider);
       final parsed = await repo.parseQuery(raw: rawQuery);
       final response = await repo.search(query: rawQuery, chatId: chatId);
+      if (seq != _requestSeq) return;
       final resolvedExact =
           exactByQuotes || parsed.mode == SearchQueryMode.exact;
 
@@ -124,6 +128,7 @@ class SearchControllerNotifier extends Notifier<SearchState> {
         error: null,
       );
     } catch (e) {
+      if (seq != _requestSeq) return;
       state = state.copyWith(
         isLoading: false,
         error: e,
@@ -132,6 +137,7 @@ class SearchControllerNotifier extends Notifier<SearchState> {
   }
 
   void clear() {
+    _requestSeq++;
     state = const SearchState();
   }
 }
