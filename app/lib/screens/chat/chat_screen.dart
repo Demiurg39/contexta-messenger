@@ -24,7 +24,6 @@ class ChatScreen extends StatefulWidget {
     required this.threads,
     required this.onSendText,
     required this.onVoiceRecorded,
-    required this.onAttachPressed,
     this.chatSubtitle,
     this.avatarUrl,
     this.initials = '',
@@ -55,7 +54,6 @@ class ChatScreen extends StatefulWidget {
   final List<ChatThreadChip> threads;
   final ValueChanged<String> onSendText;
   final ValueChanged<Duration> onVoiceRecorded;
-  final VoidCallback onAttachPressed;
 
   final bool isTwinActive;
   final bool isMuted;
@@ -397,7 +395,6 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             child: ChatInputBar(
               onSendText: widget.onSendText,
-              onAttachPressed: widget.onAttachPressed,
               onVoiceRecorded: widget.onVoiceRecorded,
               ghostText: widget.ghostText,
               onGhostTextAccepted: widget.onGhostTextAccepted,

@@ -35,62 +35,6 @@ class ConnectedChatScreen extends ConsumerStatefulWidget {
 class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
   String? _selectedThreadId;
 
-  Future<void> _sendAttachmentDialog(BuildContext context) async {
-    final nameCtrl = TextEditingController(text: 'notes.txt');
-    final bodyCtrl = TextEditingController();
-    final submitted = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Отправить вложение'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'Имя файла'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: bodyCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Содержимое / подпись',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Отправить'),
-          ),
-        ],
-      ),
-    );
-    if (submitted != true || !mounted) return;
-
-    final fileName =
-        nameCtrl.text.trim().isEmpty ? 'attachment.txt' : nameCtrl.text.trim();
-    final bytes = utf8.encode(
-      bodyCtrl.text.trim().isEmpty ? 'Contexta attachment' : bodyCtrl.text,
-    );
-    await ref
-        .read(
-          chatMessagesProvider(ChatMessagesQuery(chatId: widget.chatId))
-              .notifier,
-        )
-        .sendAttachment(
-          fileBytes: bytes,
-          fileName: fileName,
-          mimeType: 'text/plain',
-          caption: bodyCtrl.text.trim().isEmpty ? null : bodyCtrl.text.trim(),
-        );
-  }
-
   Future<void> _handleToggleVoicePlay(
     List<rust.MessageDto> messages,
     String messageId,
@@ -239,7 +183,6 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
               durationMs: durationMs,
             );
       },
-      onAttachPressed: () => _sendAttachmentDialog(context),
       onToggleVoicePlay: (messageId) =>
           _handleToggleVoicePlay(rawMessages, messageId),
       onOpenProfile: () =>

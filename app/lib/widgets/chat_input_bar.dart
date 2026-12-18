@@ -8,7 +8,6 @@ class ChatInputBar extends StatefulWidget {
   const ChatInputBar({
     super.key,
     required this.onSendText,
-    required this.onAttachPressed,
     required this.onVoiceRecorded,
     this.ghostText,
     this.onGhostTextAccepted,
@@ -17,7 +16,6 @@ class ChatInputBar extends StatefulWidget {
   });
 
   final ValueChanged<String> onSendText;
-  final VoidCallback onAttachPressed;
   final ValueChanged<Duration> onVoiceRecorded;
   final String? ghostText;
   final ValueChanged<String>? onGhostTextAccepted;
@@ -261,12 +259,6 @@ class _ChatInputBarState extends State<ChatInputBar> {
           Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          IconButton(
-            onPressed: widget.enabled && !_isRecordingVoice ? widget.onAttachPressed : null,
-            icon: const Icon(Icons.attach_file_rounded),
-            color: scheme.onSurfaceVariant,
-            tooltip: 'Вложение',
-          ),
           Expanded(
             child: _isRecordingVoice
                 ? Transform.translate(

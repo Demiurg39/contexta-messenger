@@ -194,7 +194,6 @@ void main() {
           body: ChatInputBar(
             ghostText: 'Ок, скоро буду',
             onSendText: (t) => sentText = t,
-            onAttachPressed: () {},
             onVoiceRecorded: (_) {},
             onGhostTextAccepted: (t) => accepted = t,
             onGhostTextDismissed: () => dismissedCount++,
@@ -226,7 +225,6 @@ void main() {
           body: ChatInputBar(
             ghostText: 'Договорились!',
             onSendText: (t) => sentText = t,
-            onAttachPressed: () {},
             onVoiceRecorded: (_) {},
             onGhostTextAccepted: (t) => accepted = t,
             onGhostTextDismissed: () => dismissedCount++,
@@ -249,7 +247,6 @@ void main() {
           body: ChatInputBar(
             ghostText: 'Увидимся завтра',
             onSendText: (t) => sentText = t,
-            onAttachPressed: () {},
             onVoiceRecorded: (_) {},
             onGhostTextAccepted: (t) => accepted = t,
             onGhostTextDismissed: () => dismissedCount++,
@@ -342,7 +339,6 @@ void main() {
           isTwinActive: false,
           onSendText: (_) {},
           onVoiceRecorded: (_) {},
-          onAttachPressed: () {},
           onMenuAction: (a) => selectedAction = a,
         ),
       ),
@@ -367,7 +363,6 @@ void main() {
           isTwinActive: true,
           onSendText: (_) {},
           onVoiceRecorded: (_) {},
-          onAttachPressed: () {},
           onMenuAction: (a) => selectedAction = a,
         ),
       ),
@@ -388,12 +383,13 @@ void main() {
         home: Scaffold(
           body: ChatInputBar(
             onSendText: sent.add,
-            onAttachPressed: () {},
             onVoiceRecorded: (_) {},
           ),
         ),
       ),
     );
+
+    expect(find.byIcon(Icons.attach_file_rounded), findsNothing);
 
     final fieldFinder = find.byType(TextField);
     await tester.tap(fieldFinder);
