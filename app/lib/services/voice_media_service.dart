@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:just_audio/just_audio.dart';
 import 'package:path/path.dart' as p;
 import 'package:record/record.dart';
 
@@ -13,12 +14,16 @@ class VoiceRecordingResult {
     required this.mimeType,
     required this.durationMs,
     this.filePath,
+    this.errorMessage,
   });
 
   final Uint8List bytes;
   final String mimeType;
   final int durationMs;
   final String? filePath;
+  final String? errorMessage;
+
+  bool get hasAudio => errorMessage == null && bytes.isNotEmpty;
 }
 
 class VoiceMediaState {
@@ -27,12 +32,16 @@ class VoiceMediaState {
     this.recordingDurationMs = 0,
     this.playingMessageId,
     this.isPlaying = false,
+    this.playbackPosition = Duration.zero,
+    this.playbackDuration = Duration.zero,
   });
 
   final bool isRecording;
   final int recordingDurationMs;
   final String? playingMessageId;
   final bool isPlaying;
+  final Duration playbackPosition;
+  final Duration playbackDuration;
 
   VoiceMediaState copyWith({
     bool? isRecording,
@@ -40,6 +49,8 @@ class VoiceMediaState {
     String? playingMessageId,
     bool clearPlayingMessageId = false,
     bool? isPlaying,
+    Duration? playbackPosition,
+    Duration? playbackDuration,
   }) {
     return VoiceMediaState(
       isRecording: isRecording ?? this.isRecording,
@@ -48,6 +59,8 @@ class VoiceMediaState {
           ? null
           : (playingMessageId ?? this.playingMessageId),
       isPlaying: isPlaying ?? this.isPlaying,
+      playbackPosition: playbackPosition ?? this.playbackPosition,
+      playbackDuration: playbackDuration ?? this.playbackDuration,
     );
   }
 }
@@ -58,31 +71,51 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
 
   DateTime? _recordStartedAt;
   String? _activeRecordPath;
+  String _activeRecordMime = 'audio/wav';
   String? _activePlaybackPath;
   Timer? _ticker;
-  StreamSubscription<PlayerState>? _playerSub;
+  StreamSubscription<PlayerState>? _playerStateSub;
+  StreamSubscription<void>? _playerCompleteSub;
+  StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<Duration>? _durationSub;
 
   @override
   VoiceMediaState build() {
-    _playerSub ??= _player.playerStateStream.listen((playerState) {
-      if (playerState.processingState == ProcessingState.completed) {
-        unawaited(_cleanupPlaybackFile());
-        state = state.copyWith(
-          isPlaying: false,
-          clearPlayingMessageId: true,
-        );
-      } else {
-        final playing = playerState.playing &&
-            playerState.processingState != ProcessingState.idle;
-        if (playing != state.isPlaying && state.playingMessageId != null) {
-          state = state.copyWith(isPlaying: playing);
-        }
+    _playerStateSub ??= _player.onPlayerStateChanged.listen((playerState) {
+      final playing = playerState == PlayerState.playing;
+      if (playing != state.isPlaying && state.playingMessageId != null) {
+        state = state.copyWith(isPlaying: playing);
+      }
+    });
+
+    _playerCompleteSub ??= _player.onPlayerComplete.listen((_) {
+      unawaited(_cleanupPlaybackFile());
+      state = state.copyWith(
+        isPlaying: false,
+        clearPlayingMessageId: true,
+        playbackPosition: Duration.zero,
+        playbackDuration: Duration.zero,
+      );
+    });
+
+    _positionSub ??= _player.onPositionChanged.listen((pos) {
+      if (state.playingMessageId != null) {
+        state = state.copyWith(playbackPosition: pos);
+      }
+    });
+
+    _durationSub ??= _player.onDurationChanged.listen((dur) {
+      if (state.playingMessageId != null) {
+        state = state.copyWith(playbackDuration: dur);
       }
     });
 
     ref.onDispose(() {
       _ticker?.cancel();
-      unawaited(_playerSub?.cancel());
+      unawaited(_playerStateSub?.cancel());
+      unawaited(_playerCompleteSub?.cancel());
+      unawaited(_positionSub?.cancel());
+      unawaited(_durationSub?.cancel());
       unawaited(_recorder.dispose());
       unawaited(_player.dispose());
       unawaited(_cleanupPlaybackFile());
@@ -91,46 +124,57 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
     return const VoiceMediaState();
   }
 
-  Future<void> startRecording() async {
-    if (state.isRecording) return;
-
-    _recordStartedAt = DateTime.now();
-    _activeRecordPath = null;
-    state = state.copyWith(isRecording: true, recordingDurationMs: 0);
+  /// Starts microphone recording. Returns `null` on success or a user-facing error message.
+  Future<String?> startRecording() async {
+    if (state.isRecording) return null;
 
     try {
       final hasPermission = await _recorder.hasPermission();
-      if (hasPermission) {
-        final filePath = p.join(
-          Directory.systemTemp.path,
-          'contexta_voice_${DateTime.now().millisecondsSinceEpoch}.m4a',
-        );
-        await _recorder.start(
-          const RecordConfig(
-            encoder: AudioEncoder.aacLc,
-            bitRate: 128000,
-            sampleRate: 44100,
-          ),
-          path: filePath,
-        );
-        _activeRecordPath = filePath;
+      if (!hasPermission) {
+        return 'Нет доступа к микрофону. Проверьте разрешения.';
       }
-    } catch (_) {
-      _activeRecordPath = null;
-    }
 
-    _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(milliseconds: 200), (_) {
-      final started = _recordStartedAt;
-      if (started == null) return;
-      state = state.copyWith(
-        recordingDurationMs: DateTime.now().difference(started).inMilliseconds,
+      final useWav = !kIsWeb && Platform.isLinux;
+      final ext = useWav ? '.wav' : '.m4a';
+      _activeRecordMime = useWav ? 'audio/wav' : 'audio/mp4';
+      final filePath = p.join(
+        Directory.systemTemp.path,
+        'contexta_voice_${DateTime.now().millisecondsSinceEpoch}$ext',
       );
-    });
+
+      await _recorder.start(
+        RecordConfig(
+          encoder: useWav ? AudioEncoder.wav : AudioEncoder.aacLc,
+          bitRate: 128000,
+          sampleRate: 16000,
+          numChannels: 1,
+        ),
+        path: filePath,
+      );
+
+      _recordStartedAt = DateTime.now();
+      _activeRecordPath = filePath;
+      state = state.copyWith(isRecording: true, recordingDurationMs: 0);
+
+      _ticker?.cancel();
+      _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
+        final started = _recordStartedAt;
+        if (started == null) return;
+        state = state.copyWith(
+          recordingDurationMs: DateTime.now().difference(started).inMilliseconds,
+        );
+      });
+      return null;
+    } catch (e) {
+      _recordStartedAt = null;
+      _activeRecordPath = null;
+      state = state.copyWith(isRecording: false, recordingDurationMs: 0);
+      return 'Не удалось начать запись аудио: $e';
+    }
   }
 
-  Future<VoiceRecordingResult?> stopRecording() async {
-    if (!state.isRecording) return null;
+  /// Stops microphone recording and returns the captured bytes or a descriptive `errorMessage`.
+  Future<VoiceRecordingResult> stopRecording() async {
     _ticker?.cancel();
     _ticker = null;
 
@@ -142,21 +186,37 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
 
     String? recordedPath = _activeRecordPath;
     _activeRecordPath = null;
+    final mime = _activeRecordMime;
 
     try {
       if (await _recorder.isRecording()) {
         recordedPath = await _recorder.stop() ?? recordedPath;
       }
-    } catch (_) {
-      // Игнорируем ошибку остановки при отсутствии активного захвата
-    }
-
-    state = state.copyWith(isRecording: false, recordingDurationMs: 0);
-    if (elapsed < 250) {
+    } catch (e) {
+      state = state.copyWith(isRecording: false, recordingDurationMs: 0);
       if (recordedPath != null) {
         unawaited(_deleteTempFile(recordedPath));
       }
-      return null;
+      return VoiceRecordingResult(
+        bytes: Uint8List(0),
+        mimeType: mime,
+        durationMs: elapsed,
+        errorMessage: 'Ошибка завершения записи: $e',
+      );
+    }
+
+    state = state.copyWith(isRecording: false, recordingDurationMs: 0);
+
+    if (elapsed < 300) {
+      if (recordedPath != null) {
+        unawaited(_deleteTempFile(recordedPath));
+      }
+      return VoiceRecordingResult(
+        bytes: Uint8List(0),
+        mimeType: mime,
+        durationMs: elapsed,
+        errorMessage: 'Запись слишком короткая — удерживайте кнопку дольше.',
+      );
     }
 
     Uint8List bytes = Uint8List(0);
@@ -166,17 +226,33 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
         if (await file.exists()) {
           bytes = await file.readAsBytes();
         }
-      } catch (_) {
-        bytes = Uint8List(0);
+      } catch (e) {
+        unawaited(_deleteTempFile(recordedPath));
+        return VoiceRecordingResult(
+          bytes: Uint8List(0),
+          mimeType: mime,
+          durationMs: elapsed,
+          errorMessage: 'Не удалось прочитать записанный аудиофайл: $e',
+        );
       } finally {
         unawaited(_deleteTempFile(recordedPath));
       }
     }
 
+    if (bytes.isEmpty) {
+      return VoiceRecordingResult(
+        bytes: Uint8List(0),
+        mimeType: mime,
+        durationMs: elapsed,
+        errorMessage:
+            'Аудиозапись пустая (0 байт). Проверьте микрофон и аудиосервер системы.',
+      );
+    }
+
     return VoiceRecordingResult(
       bytes: bytes,
-      mimeType: 'audio/mp4',
-      durationMs: elapsed,
+      mimeType: mime,
+      durationMs: elapsed.clamp(400, 600000),
       filePath: recordedPath,
     );
   }
@@ -193,7 +269,7 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
         await _recorder.cancel();
       }
     } catch (_) {
-      // Игнорируем ошибку отмены записи
+      // Ignore cancel errors if recorder was not active.
     }
 
     if (path != null) {
@@ -204,25 +280,29 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
 
   String _extensionForMime(String mimeType) {
     final lower = mimeType.toLowerCase();
-    if (lower.contains('ogg') || lower.contains('opus')) return '.ogg';
     if (lower.contains('wav')) return '.wav';
+    if (lower.contains('ogg') || lower.contains('opus')) return '.ogg';
     if (lower.contains('mpeg') || lower.contains('mp3')) return '.mp3';
+    if (lower.contains('webm')) return '.webm';
     return '.m4a';
   }
 
-  Future<void> togglePlayVoice({
+  /// Toggles audio playback for a voice message. Returns `null` on success or an error string.
+  Future<String?> togglePlayVoice({
     required String messageId,
     required Uint8List audioBytes,
-    String mimeType = 'audio/mp4',
+    String mimeType = 'audio/ogg',
     int estimatedDurationMs = 3000,
   }) async {
     if (state.isPlaying && state.playingMessageId == messageId) {
       await stopPlayback();
-      return;
+      return null;
     }
-    if (audioBytes.isEmpty) return;
+    if (audioBytes.isEmpty) {
+      return 'Аудиофайл пустой или повреждён.';
+    }
 
-    await _cleanupPlaybackFile();
+    await stopPlayback();
     final ext = _extensionForMime(mimeType);
     final tempPath = p.join(
       Directory.systemTemp.path,
@@ -232,20 +312,40 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
     state = state.copyWith(
       playingMessageId: messageId,
       isPlaying: true,
+      playbackPosition: Duration.zero,
+      playbackDuration: Duration(milliseconds: estimatedDurationMs),
     );
 
     try {
       final tempFile = File(tempPath);
       await tempFile.writeAsBytes(audioBytes, flush: true);
       _activePlaybackPath = tempPath;
-      await _player.setFilePath(tempPath);
-      await _player.play();
-    } catch (_) {
+      await _player.play(DeviceFileSource(tempPath));
+      return null;
+    } catch (e) {
       await _cleanupPlaybackFile();
       state = state.copyWith(
         isPlaying: false,
         clearPlayingMessageId: true,
+        playbackPosition: Duration.zero,
+        playbackDuration: Duration.zero,
       );
+      return 'Не удалось воспроизвести голосовое сообщение: $e';
+    }
+  }
+
+  Future<void> seekToFraction(String messageId, double fraction) async {
+    if (state.playingMessageId != messageId) return;
+    final totalMs = state.playbackDuration.inMilliseconds;
+    if (totalMs <= 0) return;
+    final target = Duration(
+      milliseconds: (totalMs * fraction.clamp(0.0, 1.0)).round(),
+    );
+    try {
+      await _player.seek(target);
+      state = state.copyWith(playbackPosition: target);
+    } catch (_) {
+      // Ignore seek failures on unseekable streams.
     }
   }
 
@@ -253,12 +353,14 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
     try {
       await _player.stop();
     } catch (_) {
-      // Игнорируем ошибку остановки плеера
+      // Ignore stop errors when player is idle.
     }
     await _cleanupPlaybackFile();
     state = state.copyWith(
       isPlaying: false,
       clearPlayingMessageId: true,
+      playbackPosition: Duration.zero,
+      playbackDuration: Duration.zero,
     );
   }
 
@@ -277,7 +379,7 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
         await file.delete();
       }
     } catch (_) {
-      // Игнорируем ошибки очистки временного файла
+      // Ignore temp cleanup errors.
     }
   }
 }

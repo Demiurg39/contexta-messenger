@@ -221,6 +221,13 @@
             pkgs.pkg-config
             pkgs.libsecret
             pkgs.jsoncpp
+            pkgs.gst_all_1.gstreamer
+            pkgs.gst_all_1.gst-plugins-base
+            pkgs.gst_all_1.gst-plugins-good
+            pkgs.gst_all_1.gst-plugins-bad
+            pkgs.gst_all_1.gst-plugins-ugly
+            pkgs.pulseaudio
+            pkgs.ffmpeg
           ];
         };
       }

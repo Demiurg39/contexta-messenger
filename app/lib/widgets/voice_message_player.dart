@@ -12,6 +12,8 @@ class VoiceMessagePlayer extends StatelessWidget {
     required this.secondaryColor,
     required this.onTogglePlay,
     this.onSeekFraction,
+    this.onTranscribe,
+    this.isTranscribing = false,
   });
 
   final VoiceAttachmentModel voice;
@@ -20,6 +22,8 @@ class VoiceMessagePlayer extends StatelessWidget {
   final Color secondaryColor;
   final VoidCallback onTogglePlay;
   final ValueChanged<double>? onSeekFraction;
+  final VoidCallback? onTranscribe;
+  final bool isTranscribing;
 
   String _formatDuration(Duration d) {
     final minutes = d.inMinutes.remainder(60).toString().padLeft(1, '0');
@@ -108,6 +112,56 @@ class VoiceMessagePlayer extends StatelessWidget {
               voice.transcript!,
               style: textTheme.bodySmall?.copyWith(
                 color: secondaryColor,
+              ),
+            ),
+          ),
+        ] else if (onTranscribe != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: InkWell(
+              key: const Key('voice_transcribe_button'),
+              onTap: isTranscribing ? null : onTranscribe,
+              borderRadius: BorderRadius.circular(AppRadii.chip),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: secondaryColor.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(AppRadii.chip),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isTranscribing)
+                      SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.5,
+                          color: accentColor,
+                        ),
+                      )
+                    else
+                      Icon(
+                        Icons.subtitles_outlined,
+                        size: 14,
+                        color: accentColor,
+                      ),
+                    const SizedBox(width: 5),
+                    Text(
+                      isTranscribing
+                          ? 'Расшифровка...'
+                          : 'Транскрибировать',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: accentColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

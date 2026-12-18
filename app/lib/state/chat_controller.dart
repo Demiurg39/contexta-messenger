@@ -45,6 +45,30 @@ final serverEventsStreamProvider = StreamProvider<ServerEvent>((ref) {
   return controller.stream;
 });
 
+String formatMessagePreview(MessageDto message) {
+  if (message.kind == MessageKind.voice) {
+    final tr = message.transcript?.trim();
+    if (tr != null && tr.isNotEmpty) {
+      final chars = tr.runes.toList();
+      if (chars.length > 40) {
+        return '🎤 ${String.fromCharCodes(chars.take(40))}…';
+      }
+      return '🎤 $tr';
+    }
+    return '🎤 Голосовое сообщение';
+  }
+  final text = message.text?.trim();
+  if (text != null && text.isNotEmpty) return text;
+  final tr = message.transcript?.trim();
+  if (tr != null && tr.isNotEmpty) return tr;
+  return switch (message.kind) {
+    MessageKind.image => 'Фото',
+    MessageKind.video => 'Видео',
+    MessageKind.file => message.attachment?.fileName ?? 'Файл',
+    _ => 'Вложение',
+  };
+}
+
 class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
   @override
   Future<List<ChatSummary>> build() async {
@@ -89,10 +113,7 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
           others.add(chat);
           continue;
         }
-        final preview = message.text ??
-            message.transcript ??
-            message.attachment?.fileName ??
-            'Вложение';
+        final preview = formatMessagePreview(message);
         updatedChat = ChatSummary(
           id: chat.id,
           kind: chat.kind,
@@ -109,6 +130,27 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
       if (updatedChat != null) {
         state = AsyncData([updatedChat, ...others]);
       }
+    } else if (event case ServerEvent_MessageUpdated(:final message)) {
+      if (message.kind != MessageKind.voice) return;
+      final updated = current.map((chat) {
+        if (chat.id != message.chatId) return chat;
+        final isLatest = chat.lastMessageAt == null ||
+            !message.createdAt.isBefore(chat.lastMessageAt!);
+        if (!isLatest) return chat;
+        return ChatSummary(
+          id: chat.id,
+          kind: chat.kind,
+          title: chat.title,
+          avatarUrl: chat.avatarUrl,
+          lastMessagePreview: formatMessagePreview(message),
+          lastMessageAt: chat.lastMessageAt,
+          unreadCount: chat.unreadCount,
+          twinEnabled: chat.twinEnabled,
+          isMuted: chat.isMuted,
+          isArchived: chat.isArchived,
+        );
+      }).toList();
+      state = AsyncData(updated);
     }
   }
 
@@ -425,7 +467,7 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
 
     final current = state.asData?.value ?? const <MessageDto>[];
     if (!current.any((m) => m.id == sent.id)) {
-      state = AsyncData([...current, sent]);
+      state = AsyncData(_sortChronologically([...current, sent]));
     }
   }
 
@@ -448,8 +490,21 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
 
     final current = state.asData?.value ?? const <MessageDto>[];
     if (!current.any((m) => m.id == sent.id)) {
-      state = AsyncData([...current, sent]);
+      state = AsyncData(_sortChronologically([...current, sent]));
     }
+  }
+
+  Future<MessageDto> transcribeMessage(UuidValue messageId) async {
+    final updated = await ref
+        .read(messageRepositoryProvider)
+        .transcribeMessage(messageId: messageId);
+    final current = state.asData?.value;
+    if (current != null && current.any((m) => m.id == updated.id)) {
+      state = AsyncData(
+        current.map((m) => m.id == updated.id ? updated : m).toList(),
+      );
+    }
+    return updated;
   }
 
   UuidValue? _targetMessageId;

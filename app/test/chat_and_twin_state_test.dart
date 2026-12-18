@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:app/data/mock_rust_lib_api.dart';
-import 'package:app/models/ui_models.dart' show ChatListItemModel;
+import 'package:app/models/ui_models.dart'
+    show ChatListItemModel, VoiceAttachmentModel;
 import 'package:app/screens/chat/chat_screen.dart';
 import 'package:app/screens/connected/ui_mappers.dart';
 import 'package:app/screens/home/chats_tab.dart';
@@ -13,6 +14,7 @@ import 'package:app/state/chat_controller.dart';
 import 'package:app/state/twin_memory_controller.dart';
 import 'package:app/theme/app_theme.dart';
 import 'package:app/widgets/chat_input_bar.dart';
+import 'package:app/widgets/voice_message_player.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -526,6 +528,127 @@ void main() {
 
     final cit = mapSearchCitation(hit);
     expect(cit.label.startsWith('Мирон · '), isTrue);
+  });
+
+  test('formatMessagePreview formats voice messages cleanly without UUIDs', () {
+    final baseVoice = MessageDto(
+      id: UuidValue.fromString(const Uuid().v4()),
+      chatId: UuidValue.fromString(const Uuid().v4()),
+      senderId: UuidValue.fromString(const Uuid().v4()),
+      kind: MessageKind.voice,
+      text: null,
+      transcript: null,
+      sentByTwin: false,
+      deliveryStatus: DeliveryStatus.sent,
+      attachment: AttachmentDto(
+        url: '/api/v1/attachments/raw-uuid',
+        mimeType: 'audio/wav',
+        fileName: '550e8400-e29b-41d4-a716-446655440000.wav',
+        sizeBytes: BigInt.from(2048),
+        durationMs: 4200,
+      ),
+      createdAt: DateTime.now().toUtc(),
+    );
+
+    expect(formatMessagePreview(baseVoice), '🎤 Голосовое сообщение');
+
+    final withTranscript = MessageDto(
+      id: baseVoice.id,
+      chatId: baseVoice.chatId,
+      senderId: baseVoice.senderId,
+      kind: MessageKind.voice,
+      transcript: 'Очень длинное голосовое сообщение о плане встречи на пятницу',
+      sentByTwin: false,
+      deliveryStatus: DeliveryStatus.sent,
+      attachment: baseVoice.attachment,
+      createdAt: baseVoice.createdAt,
+    );
+    expect(
+      formatMessagePreview(withTranscript),
+      '🎤 Очень длинное голосовое сообщение о план…',
+    );
+  });
+
+  testWidgets('ChatInputBar recording timer ticks every second while recording', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: Scaffold(
+          body: ChatInputBar(
+            onSendText: (_) {},
+            onVoiceRecorded: (_) {},
+            onStartVoiceRecording: () async => true,
+            onStopVoiceRecording: (_) async {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byIcon(Icons.mic_none_rounded));
+    await tester.pump();
+    expect(find.textContaining('0:00'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.textContaining('0:02'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.stop_rounded));
+    await tester.pump();
+    expect(find.byIcon(Icons.mic_none_rounded), findsOneWidget);
+  });
+
+  testWidgets('VoiceMessagePlayer shows Transcribe button when transcript is null', (tester) async {
+    var tapped = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: Scaffold(
+          body: VoiceMessagePlayer(
+            voice: const VoiceAttachmentModel(
+              duration: Duration(seconds: 12),
+              position: Duration.zero,
+              waveform: [0.4, 0.7, 0.5],
+              transcript: null,
+            ),
+            accentColor: Colors.blue,
+            onAccentColor: Colors.white,
+            secondaryColor: Colors.black87,
+            onTogglePlay: () {},
+            onTranscribe: () => tapped++,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('voice_transcribe_button')), findsOneWidget);
+    expect(find.text('Транскрибировать'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('voice_transcribe_button')));
+    expect(tapped, 1);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: Scaffold(
+          body: VoiceMessagePlayer(
+            voice: const VoiceAttachmentModel(
+              duration: Duration(seconds: 12),
+              position: Duration.zero,
+              waveform: [0.4, 0.7, 0.5],
+              transcript: 'Встреча перенесена на 17:00',
+            ),
+            accentColor: Colors.blue,
+            onAccentColor: Colors.white,
+            secondaryColor: Colors.black87,
+            onTogglePlay: () {},
+            onTranscribe: () => tapped++,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('voice_transcribe_button')), findsNothing);
+    expect(find.text('Встреча перенесена на 17:00'), findsOneWidget);
   });
 }
 

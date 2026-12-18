@@ -141,6 +141,8 @@ List<ui.ChatMessageItemModel> mapMessagesForChatScreen({
   required List<ui.ChatThreadChip> threads,
   String? playingMessageId,
   bool isAudioPlaying = false,
+  Duration playbackPosition = Duration.zero,
+  Duration playbackDuration = Duration.zero,
 }) {
   final threadById = <String, ui.ChatThreadChip>{
     for (final t in threads) t.id: t,
@@ -161,10 +163,15 @@ List<ui.ChatMessageItemModel> mapMessagesForChatScreen({
     ui.VoiceAttachmentModel? voice;
     if (msg.kind == rust.MessageKind.voice) {
       final durationMs = msg.attachment?.durationMs ?? 5000;
-      final isThisPlaying = isAudioPlaying && playingMessageId == msg.id.uuid;
+      final isThisMessage = playingMessageId == msg.id.uuid;
+      final isThisPlaying = isAudioPlaying && isThisMessage;
+      final effectiveDuration =
+          isThisMessage && playbackDuration > Duration.zero
+              ? playbackDuration
+              : Duration(milliseconds: durationMs > 0 ? durationMs : 5000);
       voice = ui.VoiceAttachmentModel(
-        duration: Duration(milliseconds: durationMs > 0 ? durationMs : 5000),
-        position: Duration.zero,
+        duration: effectiveDuration,
+        position: isThisMessage ? playbackPosition : Duration.zero,
         waveform: const [
           0.25,
           0.55,

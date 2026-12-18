@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,6 +33,52 @@ class ConnectedChatScreen extends ConsumerStatefulWidget {
 
 class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
   String? _selectedThreadId;
+  final Set<String> _transcribingIds = <String>{};
+
+  void _showErrorSnackBar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<bool> _handleStartVoiceRecording() async {
+    final err = await ref.read(voiceMediaProvider.notifier).startRecording();
+    if (err != null) {
+      _showErrorSnackBar(err);
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _handleCancelVoiceRecording() async {
+    await ref.read(voiceMediaProvider.notifier).cancelRecording();
+  }
+
+  Future<void> _handleStopVoiceRecording(
+    ChatMessagesQuery query,
+    Duration elapsed,
+  ) async {
+    final result = await ref.read(voiceMediaProvider.notifier).stopRecording();
+    if (!result.hasAudio) {
+      _showErrorSnackBar(
+        result.errorMessage ?? 'Не удалось записать голосовое сообщение.',
+      );
+      return;
+    }
+
+    try {
+      await ref.read(chatMessagesProvider(query).notifier).sendVoice(
+            audioBytes: result.bytes,
+            mimeType: result.mimeType,
+            durationMs: result.durationMs > 0
+                ? result.durationMs
+                : elapsed.inMilliseconds.clamp(500, 600000),
+          );
+    } catch (e) {
+      _showErrorSnackBar('Не удалось отправить голосовое сообщение: $e');
+    }
+  }
 
   Future<void> _handleToggleVoicePlay(
     List<rust.MessageDto> messages,
@@ -64,18 +109,44 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
         bytes = await ref.read(platformServicesProvider).downloadAttachment(
               attUuid,
             );
-      } catch (_) {
-        bytes = Uint8List(0);
+      } catch (e) {
+        _showErrorSnackBar('Не удалось загрузить голосовое сообщение: $e');
+        return;
       }
     }
 
-    if (bytes.isNotEmpty) {
-      await voiceNotifier.togglePlayVoice(
-        messageId: messageId,
-        audioBytes: bytes,
-        mimeType: target.attachment?.mimeType ?? 'audio/ogg',
-        estimatedDurationMs: target.attachment?.durationMs ?? 5000,
-      );
+    if (bytes.isEmpty) {
+      _showErrorSnackBar('Голосовое сообщение пустое или недоступно.');
+      return;
+    }
+
+    final playErr = await voiceNotifier.togglePlayVoice(
+      messageId: messageId,
+      audioBytes: bytes,
+      mimeType: target.attachment?.mimeType ?? 'audio/ogg',
+      estimatedDurationMs: target.attachment?.durationMs ?? 5000,
+    );
+    if (playErr != null) {
+      _showErrorSnackBar(playErr);
+    }
+  }
+
+  Future<void> _handleTranscribeVoice(
+    ChatMessagesQuery query,
+    String messageId,
+  ) async {
+    if (_transcribingIds.contains(messageId)) return;
+    setState(() => _transcribingIds.add(messageId));
+    try {
+      await ref
+          .read(chatMessagesProvider(query).notifier)
+          .transcribeMessage(UuidValue.fromString(messageId));
+    } catch (e) {
+      _showErrorSnackBar('Не удалось запустить транскрибацию: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _transcribingIds.remove(messageId));
+      }
     }
   }
 
@@ -95,7 +166,8 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
     final query = ChatMessagesQuery(chatId: widget.chatId);
     final messagesAsync = ref.watch(chatMessagesProvider(query));
     final knownThreads = ref.watch(
-      chatThreadsProvider.select((m) => m[widget.chatId] ?? const <rust.ThreadDto>[]),
+      chatThreadsProvider
+          .select((m) => m[widget.chatId] ?? const <rust.ThreadDto>[]),
     );
     final activeAlert = ref.watch(
       twinAndFraudProvider.select((s) {
@@ -115,7 +187,8 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       authControllerProvider.select((s) => s.profile?.id),
     );
 
-    final rawMessages = messagesAsync.asData?.value ?? const <rust.MessageDto>[];
+    final rawMessages =
+        messagesAsync.asData?.value ?? const <rust.MessageDto>[];
     final threadChips = buildThreadChips(
       knownThreads: knownThreads,
       messages: rawMessages,
@@ -126,6 +199,8 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       threads: threadChips,
       playingMessageId: voiceState.playingMessageId,
       isAudioPlaying: voiceState.isPlaying,
+      playbackPosition: voiceState.playbackPosition,
+      playbackDuration: voiceState.playbackDuration,
     );
 
     final chatTitle = chat?.title ?? 'Чат';
@@ -175,16 +250,20 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
               .catchError((_) {}),
         );
       },
-      onVoiceRecorded: (duration) async {
-        final durationMs = duration.inMilliseconds.clamp(500, 600000);
-        await ref.read(chatMessagesProvider(query).notifier).sendVoice(
-              audioBytes: Uint8List.fromList(utf8.encode('voice_note')),
-              mimeType: 'audio/ogg',
-              durationMs: durationMs,
-            );
-      },
+      onVoiceRecorded: (_) {},
+      onStartVoiceRecording: _handleStartVoiceRecording,
+      onStopVoiceRecording: (elapsed) =>
+          _handleStopVoiceRecording(query, elapsed),
+      onCancelVoiceRecording: _handleCancelVoiceRecording,
       onToggleVoicePlay: (messageId) =>
           _handleToggleVoicePlay(rawMessages, messageId),
+      onSeekVoice: (messageId, fraction) =>
+          ref.read(voiceMediaProvider.notifier).seekToFraction(
+                messageId,
+                fraction,
+              ),
+      onTranscribeVoice: (messageId) => _handleTranscribeVoice(query, messageId),
+      transcribingMessageIds: _transcribingIds,
       onOpenProfile: () =>
           context.push(AppRoutes.chatInfoPath(widget.chatId.uuid)),
       showBackButton: widget.showBackButton,

@@ -40,6 +40,11 @@ class ChatScreen extends StatefulWidget {
     this.onGhostTextDismissed,
     this.onToggleVoicePlay,
     this.onSeekVoice,
+    this.onTranscribeVoice,
+    this.transcribingMessageIds = const <String>{},
+    this.onStartVoiceRecording,
+    this.onStopVoiceRecording,
+    this.onCancelVoiceRecording,
     this.onOpenProfile,
     this.onBack,
     this.onMenuAction,
@@ -71,6 +76,11 @@ class ChatScreen extends StatefulWidget {
 
   final ValueChanged<String>? onToggleVoicePlay;
   final void Function(String messageId, double fraction)? onSeekVoice;
+  final ValueChanged<String>? onTranscribeVoice;
+  final Set<String> transcribingMessageIds;
+  final Future<bool> Function()? onStartVoiceRecording;
+  final Future<void> Function(Duration elapsed)? onStopVoiceRecording;
+  final Future<void> Function()? onCancelVoiceRecording;
 
   final VoidCallback? onOpenProfile;
   final VoidCallback? onBack;
@@ -382,6 +392,11 @@ class _ChatScreenState extends State<ChatScreen> {
                       ? null
                       : (fraction) =>
                       widget.onSeekVoice!(msg.id, fraction),
+                  onTranscribeVoice: widget.onTranscribeVoice == null
+                      ? null
+                      : () => widget.onTranscribeVoice!(msg.id),
+                  isTranscribingVoice:
+                      widget.transcribingMessageIds.contains(msg.id),
                 );
               },
             ),
@@ -396,6 +411,9 @@ class _ChatScreenState extends State<ChatScreen> {
             child: ChatInputBar(
               onSendText: widget.onSendText,
               onVoiceRecorded: widget.onVoiceRecorded,
+              onStartVoiceRecording: widget.onStartVoiceRecording,
+              onStopVoiceRecording: widget.onStopVoiceRecording,
+              onCancelVoiceRecording: widget.onCancelVoiceRecording,
               ghostText: widget.ghostText,
               onGhostTextAccepted: widget.onGhostTextAccepted,
               onGhostTextDismissed: widget.onGhostTextDismissed,

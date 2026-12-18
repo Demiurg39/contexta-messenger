@@ -490,6 +490,35 @@ class MockRustLibApi implements RustLibApi {
   }
 
   @override
+  Future<MessageDto> crateApiMessagesTranscribeMessage({
+    required UuidValue messageId,
+  }) async {
+    final idx = _messages.indexWhere((m) => m.id == messageId);
+    if (idx < 0) {
+      throw StateError('Message not found');
+    }
+    final existing = _messages[idx];
+    final updated = MessageDto(
+      id: existing.id,
+      chatId: existing.chatId,
+      senderId: existing.senderId,
+      threadId: existing.threadId,
+      replyToId: existing.replyToId,
+      kind: existing.kind,
+      text: existing.text,
+      transcript: existing.transcript ?? 'Расшифровка голосового сообщения',
+      sentByTwin: existing.sentByTwin,
+      deliveryStatus: existing.deliveryStatus,
+      attachment: existing.attachment,
+      createdAt: existing.createdAt,
+      editedAt: existing.editedAt,
+    );
+    _messages[idx] = updated;
+    _eventsController.add(ServerEvent.messageUpdated(message: updated));
+    return updated;
+  }
+
+  @override
   Future<ParsedSearchQuery> contextaCommonModelsSearchQueryModeParse({
     required String raw,
   }) async {

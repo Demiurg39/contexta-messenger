@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +11,9 @@ class ChatInputBar extends StatefulWidget {
     super.key,
     required this.onSendText,
     required this.onVoiceRecorded,
+    this.onStartVoiceRecording,
+    this.onStopVoiceRecording,
+    this.onCancelVoiceRecording,
     this.ghostText,
     this.onGhostTextAccepted,
     this.onGhostTextDismissed,
@@ -17,6 +22,9 @@ class ChatInputBar extends StatefulWidget {
 
   final ValueChanged<String> onSendText;
   final ValueChanged<Duration> onVoiceRecorded;
+  final Future<bool> Function()? onStartVoiceRecording;
+  final Future<void> Function(Duration elapsed)? onStopVoiceRecording;
+  final Future<void> Function()? onCancelVoiceRecording;
   final String? ghostText;
   final ValueChanged<String>? onGhostTextAccepted;
   final VoidCallback? onGhostTextDismissed;
@@ -37,6 +45,8 @@ class _ChatInputBarState extends State<ChatInputBar> {
   bool _cancelVoiceBySwipe = false;
   double _voiceDragDx = 0;
   DateTime? _recordingStartedAt;
+  Timer? _recordingTimer;
+  int _recordingSeconds = 0;
 
   String? get _activeGhost {
     if (!widget.enabled) return null;
@@ -113,13 +123,25 @@ class _ChatInputBarState extends State<ChatInputBar> {
     widget.onSendText(text);
   }
 
-  void _startRecording() {
+  Future<void> _startRecording() async {
     if (!widget.enabled || _isRecordingVoice) return;
+    if (widget.onStartVoiceRecording != null) {
+      final started = await widget.onStartVoiceRecording!();
+      if (!started || !mounted) return;
+    }
+    _recordingTimer?.cancel();
     setState(() {
       _isRecordingVoice = true;
       _cancelVoiceBySwipe = false;
       _voiceDragDx = 0;
       _recordingStartedAt = DateTime.now();
+      _recordingSeconds = 0;
+    });
+    _recordingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_isRecordingVoice) return;
+      if (_recordingSeconds < 3599) {
+        setState(() => _recordingSeconds += 1);
+      }
     });
   }
 
@@ -131,35 +153,45 @@ class _ChatInputBarState extends State<ChatInputBar> {
     });
   }
 
-  void _finishRecording() {
+  Future<void> _finishRecording() async {
     if (!_isRecordingVoice) return;
     final started = _recordingStartedAt;
     final shouldCancel = _cancelVoiceBySwipe;
+    _recordingTimer?.cancel();
+    _recordingTimer = null;
     setState(() {
       _isRecordingVoice = false;
       _cancelVoiceBySwipe = false;
       _voiceDragDx = 0;
       _recordingStartedAt = null;
+      _recordingSeconds = 0;
     });
-    if (shouldCancel || started == null) return;
+    if (shouldCancel || started == null) {
+      if (widget.onCancelVoiceRecording != null) {
+        await widget.onCancelVoiceRecording!();
+      }
+      return;
+    }
     final elapsed = DateTime.now().difference(started);
-    widget.onVoiceRecorded(
-      elapsed.inMilliseconds < 400 ? const Duration(seconds: 1) : elapsed,
-    );
+    final effective =
+        elapsed.inMilliseconds < 400 ? const Duration(seconds: 1) : elapsed;
+    if (widget.onStopVoiceRecording != null) {
+      await widget.onStopVoiceRecording!(effective);
+    } else {
+      widget.onVoiceRecorded(effective);
+    }
   }
 
   String _recordingLabel() {
     if (_cancelVoiceBySwipe) return 'Отпустите для отмены';
-    final started = _recordingStartedAt;
-    if (started == null) return '0:01 · Свайп влево — отмена';
-    final sec = DateTime.now().difference(started).inSeconds.clamp(0, 3599);
-    final m = (sec ~/ 60).toString();
-    final s = (sec % 60).toString().padLeft(2, '0');
+    final m = (_recordingSeconds ~/ 60).toString();
+    final s = (_recordingSeconds % 60).toString().padLeft(2, '0');
     return '$m:$s · Свайп влево — отмена';
   }
 
   @override
   void dispose() {
+    _recordingTimer?.cancel();
     _controller.removeListener(_handleTextChanged);
     _controller.dispose();
     _focusNode.dispose();

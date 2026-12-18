@@ -46,7 +46,7 @@ dependencies:
   firebase_messaging: ^15.2.0
   flutter_local_notifications: ^18.0.1
   record: ^7.2.0
-  just_audio: ^0.9.46
+  audioplayers: ^6.1.0
   firebase_core: ^3.15.2
   path: ^1.9.0
 

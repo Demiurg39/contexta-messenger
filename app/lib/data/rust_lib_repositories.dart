@@ -190,6 +190,10 @@ class RustLibRepositories
       _api.crateApiMessagesDownloadAttachment(attachmentId: attachmentId);
 
   @override
+  Future<MessageDto> transcribeMessage({required UuidValue messageId}) =>
+      _api.crateApiMessagesTranscribeMessage(messageId: messageId);
+
+  @override
   Future<ParsedSearchQuery> parseQuery({required String raw}) =>
       _api.contextaCommonModelsSearchQueryModeParse(raw: raw);
 

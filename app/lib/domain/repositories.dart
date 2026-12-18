@@ -99,6 +99,8 @@ abstract class MessageRepository {
   });
 
   Future<Uint8List> downloadAttachment({required UuidValue attachmentId});
+
+  Future<MessageDto> transcribeMessage({required UuidValue messageId});
 }
 
 abstract class SearchAndMemoryRepository {

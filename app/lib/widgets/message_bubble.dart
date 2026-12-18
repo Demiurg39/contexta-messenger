@@ -13,6 +13,8 @@ class MessageBubble extends StatelessWidget {
     this.onTapThreadTag,
     this.onToggleVoicePlay,
     this.onSeekVoice,
+    this.onTranscribeVoice,
+    this.isTranscribingVoice = false,
     this.onLongPress,
   });
 
@@ -20,6 +22,8 @@ class MessageBubble extends StatelessWidget {
   final ValueChanged<String>? onTapThreadTag;
   final VoidCallback? onToggleVoicePlay;
   final ValueChanged<double>? onSeekVoice;
+  final VoidCallback? onTranscribeVoice;
+  final bool isTranscribingVoice;
   final VoidCallback? onLongPress;
 
   BorderRadius _bubbleRadius() {
@@ -192,6 +196,8 @@ class MessageBubble extends StatelessWidget {
                       secondaryColor: fgColor,
                       onTogglePlay: onToggleVoicePlay ?? () {},
                       onSeekFraction: onSeekVoice,
+                      onTranscribe: onTranscribeVoice,
+                      isTranscribing: isTranscribingVoice,
                     ),
                     const SizedBox(height: 4),
                   ],
