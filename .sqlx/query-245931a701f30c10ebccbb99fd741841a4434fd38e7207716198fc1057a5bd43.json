@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            UPDATE threads\n            SET\n                centroid = $2,\n                message_count = message_count + 1,\n                last_message_at = NOW(),\n                updated_at = NOW()\n            WHERE id = $1\n            RETURNING id, chat_id, title, summary, color_idx, message_count, last_message_at\n            ",
+  "query": "\n            UPDATE threads\n            SET\n                centroid = $2,\n                message_count = message_count + $3,\n                last_message_at = NOW(),\n                updated_at = NOW()\n            WHERE id = $1\n            RETURNING id, chat_id, title, summary, color_idx, message_count, last_message_at\n            ",
   "describe": {
     "columns": [
       {
@@ -89,7 +89,8 @@
             "name": "vector",
             "kind": "Simple"
           }
-        }
+        },
+        "Int4"
       ]
     },
     "nullable": [
@@ -102,5 +103,5 @@
       true
     ]
   },
-  "hash": "16f0e461a315c303c7a3a071e7904f3c5358eb54e4eaa11614d567c325a9094d"
+  "hash": "245931a701f30c10ebccbb99fd741841a4434fd38e7207716198fc1057a5bd43"
 }

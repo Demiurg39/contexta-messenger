@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO threads (chat_id, title, centroid, color_idx, message_count, last_message_at)\n        VALUES ($1, $2, $3, $4, 1, NOW())\n        RETURNING id, chat_id, title, summary, color_idx, message_count, last_message_at\n        ",
+  "query": "\n        INSERT INTO threads (chat_id, title, centroid, color_idx, message_count, last_message_at)\n        VALUES ($1, $2, $3, $4, $5, NOW())\n        RETURNING id, chat_id, title, summary, color_idx, message_count, last_message_at\n        ",
   "describe": {
     "columns": [
       {
@@ -91,6 +91,7 @@
             "kind": "Simple"
           }
         },
+        "Int4",
         "Int4"
       ]
     },
@@ -104,5 +105,5 @@
       true
     ]
   },
-  "hash": "f6684b9aceffe6b775c1007fac0e076947aecfe5b4f8cd1439cddbc34d0b7888"
+  "hash": "eee91c1c45913e3ac37115f8ac2fb9a8fea1ae4859667d85554fd5e02d03149d"
 }

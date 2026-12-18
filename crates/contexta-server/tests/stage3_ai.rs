@@ -197,7 +197,7 @@ async fn voice_transcription_and_auto_threading_group_related_and_split_unrelate
         .thread_id;
     assert_eq!(m2_thread, Some(thread_1));
 
-    // 2b. Short casual follow-up ("ок, понял") attaches to active thread #1 without spawning a new thread
+    // 2b. Casual small-talk / filler ("ок, понял") stays uncategorized (thread_id = NULL)
     let msg_short_id = sqlx::query!(
         "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'ок, понял') RETURNING id",
         chat_id,
@@ -223,7 +223,7 @@ async fn voice_transcription_and_auto_threading_group_related_and_split_unrelate
         .await
         .unwrap()
         .thread_id;
-    assert_eq!(m_short_thread, Some(thread_1));
+    assert_eq!(m_short_thread, None);
 
     // 3. Substantive unrelated message about "vacation" (>= 45 chars) -> spawns thread #2 with color_idx = 1
     let msg3_id = sqlx::query!(
@@ -263,7 +263,7 @@ async fn voice_transcription_and_auto_threading_group_related_and_split_unrelate
     .unwrap();
     assert_eq!(t1.title, "Budget Planning");
     assert_eq!(t1.color_idx, 0);
-    assert_eq!(t1.message_count, 3);
+    assert_eq!(t1.message_count, 2);
 
     let t2 = sqlx::query!(
         "SELECT title, color_idx, message_count FROM threads WHERE id = $1",
