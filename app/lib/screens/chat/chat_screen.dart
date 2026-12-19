@@ -38,6 +38,11 @@ class ChatScreen extends StatefulWidget {
     this.ghostText,
     this.onGhostTextAccepted,
     this.onGhostTextDismissed,
+    this.onTextChanged,
+    this.onRequestLocalCompletion,
+    this.onRequestServerSuggestion,
+    this.twinNeedsOwnerReason,
+    this.onDismissNeedsOwner,
     this.onToggleVoicePlay,
     this.onSeekVoice,
     this.onTranscribeVoice,
@@ -73,6 +78,11 @@ class ChatScreen extends StatefulWidget {
   final String? ghostText;
   final ValueChanged<String>? onGhostTextAccepted;
   final VoidCallback? onGhostTextDismissed;
+  final ValueChanged<String>? onTextChanged;
+  final Future<String?> Function(String prefix)? onRequestLocalCompletion;
+  final Future<String?> Function(String draftPrefix)? onRequestServerSuggestion;
+  final String? twinNeedsOwnerReason;
+  final VoidCallback? onDismissNeedsOwner;
 
   final ValueChanged<String>? onToggleVoicePlay;
   final void Function(String messageId, double fraction)? onSeekVoice;
@@ -401,6 +411,53 @@ class _ChatScreenState extends State<ChatScreen> {
               },
             ),
           ),
+          if (widget.twinNeedsOwnerReason != null &&
+              widget.twinNeedsOwnerReason!.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: ext.twinBadgeBg.withValues(alpha: 0.65),
+                border: Border(
+                  top: BorderSide(color: ext.twinIndicator.withValues(alpha: 0.3)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: ext.twinIndicator,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      'Двойник просит ваш ответ: ${widget.twinNeedsOwnerReason}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ext.twinBadgeFg,
+                      ),
+                    ),
+                  ),
+                  if (widget.onDismissNeedsOwner != null)
+                    IconButton(
+                      onPressed: widget.onDismissNeedsOwner,
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      color: ext.twinBadgeFg,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+            ),
           Container(
             decoration: BoxDecoration(
               color: scheme.surface,
@@ -417,6 +474,9 @@ class _ChatScreenState extends State<ChatScreen> {
               ghostText: widget.ghostText,
               onGhostTextAccepted: widget.onGhostTextAccepted,
               onGhostTextDismissed: widget.onGhostTextDismissed,
+              onTextChanged: widget.onTextChanged,
+              onRequestLocalCompletion: widget.onRequestLocalCompletion,
+              onRequestServerSuggestion: widget.onRequestServerSuggestion,
             ),
           ),
         ],

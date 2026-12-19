@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -162,11 +164,13 @@ class TwinAndFraudState {
     this.fraudAlerts = const <FraudAlertDto>[],
     this.blockedUserIds = const <UuidValue>{},
     this.draftByChat = const <UuidValue, String>{},
+    this.needsOwnerByChat = const <UuidValue, String>{},
   });
 
   final List<FraudAlertDto> fraudAlerts;
   final Set<UuidValue> blockedUserIds;
   final Map<UuidValue, String> draftByChat;
+  final Map<UuidValue, String> needsOwnerByChat;
 
   String? draftForChat(UuidValue chatId) {
     final direct = draftByChat[chatId];
@@ -180,15 +184,29 @@ class TwinAndFraudState {
     return null;
   }
 
+  String? needsOwnerReasonForChat(UuidValue chatId) {
+    final direct = needsOwnerByChat[chatId];
+    if (direct != null) return direct;
+    final target = chatId.uuid.toLowerCase();
+    for (final entry in needsOwnerByChat.entries) {
+      if (entry.key.uuid.toLowerCase() == target) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
   TwinAndFraudState copyWith({
     List<FraudAlertDto>? fraudAlerts,
     Set<UuidValue>? blockedUserIds,
     Map<UuidValue, String>? draftByChat,
+    Map<UuidValue, String>? needsOwnerByChat,
   }) {
     return TwinAndFraudState(
       fraudAlerts: fraudAlerts ?? this.fraudAlerts,
       blockedUserIds: blockedUserIds ?? this.blockedUserIds,
       draftByChat: draftByChat ?? this.draftByChat,
+      needsOwnerByChat: needsOwnerByChat ?? this.needsOwnerByChat,
     );
   }
 }
@@ -215,20 +233,36 @@ class TwinAndFraudNotifier extends Notifier<TwinAndFraudState> {
       :final chatId,
       :final suggestedText,
     )) {
-      final cleaned = suggestedText.trim();
-      if (cleaned.isEmpty) return;
+      setDraft(chatId, suggestedText);
+    } else if (event case ServerEvent_TwinNeedsOwner(
+      :final chatId,
+      :final reason,
+    )) {
+      final cleaned = reason.trim();
       final target = chatId.uuid.toLowerCase();
-      final nextDrafts = Map<UuidValue, String>.from(state.draftByChat)
+      final nextNeeds = Map<UuidValue, String>.from(state.needsOwnerByChat)
         ..removeWhere((key, _) => key.uuid.toLowerCase() == target);
-      nextDrafts[chatId] = cleaned;
-      state = state.copyWith(draftByChat: nextDrafts);
+      nextNeeds[chatId] =
+          cleaned.isEmpty ? 'Нужен ваш ответ в этом чате' : cleaned;
+      state = state.copyWith(needsOwnerByChat: nextNeeds);
     } else if (event case ServerEvent_MessageReceived(:final message)) {
       final myId = ref.read(authControllerProvider).profile?.id;
       if (myId != null &&
           message.senderId.uuid.toLowerCase() == myId.uuid.toLowerCase()) {
         consumeDraft(message.chatId);
+        clearNeedsOwner(message.chatId);
       }
     }
+  }
+
+  void setDraft(UuidValue chatId, String suggestedText) {
+    final cleaned = suggestedText.trim();
+    if (cleaned.isEmpty) return;
+    final target = chatId.uuid.toLowerCase();
+    final nextDrafts = Map<UuidValue, String>.from(state.draftByChat)
+      ..removeWhere((key, _) => key.uuid.toLowerCase() == target);
+    nextDrafts[chatId] = cleaned;
+    state = state.copyWith(draftByChat: nextDrafts);
   }
 
   void consumeDraft(UuidValue chatId) {
@@ -239,6 +273,38 @@ class TwinAndFraudNotifier extends Notifier<TwinAndFraudState> {
     final nextDrafts = Map<UuidValue, String>.from(state.draftByChat)
       ..removeWhere((key, _) => key.uuid.toLowerCase() == target);
     state = state.copyWith(draftByChat: nextDrafts);
+  }
+
+  void clearNeedsOwner(UuidValue chatId) {
+    final target = chatId.uuid.toLowerCase();
+    final hasMatch =
+        state.needsOwnerByChat.keys.any((k) => k.uuid.toLowerCase() == target);
+    if (!hasMatch) return;
+    final nextNeeds = Map<UuidValue, String>.from(state.needsOwnerByChat)
+      ..removeWhere((key, _) => key.uuid.toLowerCase() == target);
+    state = state.copyWith(needsOwnerByChat: nextNeeds);
+  }
+
+  /// Fire-and-forget implicit preference feedback so sending/dismissing never blocks the UI.
+  void submitFeedback({
+    required UuidValue chatId,
+    required String suggestedText,
+    String? actualText,
+    required TwinFeedbackOutcome outcome,
+  }) {
+    final cleanedSuggested = suggestedText.trim();
+    if (cleanedSuggested.isEmpty) return;
+    unawaited(
+      ref
+          .read(twinAndEventsRepositoryProvider)
+          .submitTwinFeedback(
+            chatId: chatId.uuid,
+            suggestedText: cleanedSuggested,
+            actualText: actualText?.trim(),
+            outcome: outcome,
+          )
+          .catchError((_) {}),
+    );
   }
 
   Future<void> dismissAlert(UuidValue alertId) async {

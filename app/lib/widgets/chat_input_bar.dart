@@ -1,10 +1,11 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_tokens.dart';
 import '../theme/messenger_theme_ext.dart';
+import 'ghost_text_helper.dart';
 
 class ChatInputBar extends StatefulWidget {
   const ChatInputBar({
@@ -17,6 +18,9 @@ class ChatInputBar extends StatefulWidget {
     this.ghostText,
     this.onGhostTextAccepted,
     this.onGhostTextDismissed,
+    this.onTextChanged,
+    this.onRequestLocalCompletion,
+    this.onRequestServerSuggestion,
     this.enabled = true,
   });
 
@@ -28,6 +32,9 @@ class ChatInputBar extends StatefulWidget {
   final String? ghostText;
   final ValueChanged<String>? onGhostTextAccepted;
   final VoidCallback? onGhostTextDismissed;
+  final ValueChanged<String>? onTextChanged;
+  final Future<String?> Function(String prefix)? onRequestLocalCompletion;
+  final Future<String?> Function(String draftPrefix)? onRequestServerSuggestion;
   final bool enabled;
 
   @override
@@ -39,8 +46,13 @@ class _ChatInputBarState extends State<ChatInputBar> {
   final FocusNode _focusNode = FocusNode();
 
   bool _hasManualInput = false;
-  bool _ghostDismissedByTyping = false;
-  bool _suppressTypingDismiss = false;
+  bool _serverDraftDismissed = false;
+  bool _localCompletionDismissed = false;
+  String? _localCompletion;
+  Timer? _localDebounce;
+  int _localRequestSeq = 0;
+  bool _isRequestingServerSuggestion = false;
+
   bool _isRecordingVoice = false;
   bool _cancelVoiceBySwipe = false;
   double _voiceDragDx = 0;
@@ -48,12 +60,15 @@ class _ChatInputBarState extends State<ChatInputBar> {
   Timer? _recordingTimer;
   int _recordingSeconds = 0;
 
-  String? get _activeGhost {
-    if (!widget.enabled) return null;
-    if (_hasManualInput || _ghostDismissedByTyping) return null;
-    final ghost = widget.ghostText?.trim();
-    if (ghost == null || ghost.isEmpty) return null;
-    return ghost;
+  GhostSuggestion? get _activeSuggestion {
+    if (!widget.enabled || _isRecordingVoice) return null;
+    final effectiveServer = _serverDraftDismissed ? null : widget.ghostText;
+    final effectiveLocal = _localCompletionDismissed ? null : _localCompletion;
+    return computeGhostSuggestion(
+      typed: _controller.text,
+      serverDraft: effectiveServer,
+      localSuggestion: effectiveLocal,
+    );
   }
 
   @override
@@ -67,57 +82,123 @@ class _ChatInputBarState extends State<ChatInputBar> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.ghostText != widget.ghostText &&
         (widget.ghostText?.trim().isNotEmpty ?? false)) {
-      _ghostDismissedByTyping = false;
+      _serverDraftDismissed = false;
     }
   }
 
   void _handleTextChanged() {
-    final nowHasText = _controller.text.isNotEmpty;
-    if (nowHasText && !_ghostDismissedByTyping && !_suppressTypingDismiss) {
-      _ghostDismissedByTyping = true;
-      widget.onGhostTextDismissed?.call();
+    final text = _controller.text;
+    final nowHasText = text.isNotEmpty;
+    widget.onTextChanged?.call(text);
+
+    _localCompletionDismissed = false;
+    final effectiveServer = _serverDraftDismissed ? null : widget.ghostText;
+    final serverMatch = computeGhostSuggestion(
+      typed: text,
+      serverDraft: effectiveServer,
+    );
+
+    if (serverMatch != null && serverMatch.isFromServer) {
+      _localDebounce?.cancel();
+      _localRequestSeq++;
+      _localCompletion = null;
+    } else if (widget.onRequestLocalCompletion != null &&
+        text.trim().runes.length >= 3) {
+      _scheduleLocalCompletion(text);
+    } else {
+      _localDebounce?.cancel();
+      _localRequestSeq++;
+      _localCompletion = null;
     }
-    if (nowHasText != _hasManualInput) {
-      setState(() => _hasManualInput = nowHasText);
-    }
+
+    setState(() {
+      _hasManualInput = nowHasText;
+    });
+  }
+
+  void _scheduleLocalCompletion(String prefix) {
+    _localDebounce?.cancel();
+    final seq = ++_localRequestSeq;
+    _localDebounce = Timer(const Duration(milliseconds: 80), () async {
+      try {
+        final result = await widget.onRequestLocalCompletion!(prefix);
+        if (!mounted || seq != _localRequestSeq) return;
+        if (_controller.text != prefix) return;
+        final cleaned = result?.trim();
+        if (cleaned != _localCompletion) {
+          setState(() => _localCompletion = cleaned);
+        }
+      } catch (_) {
+        // Local autocomplete is best-effort and must never surface errors.
+      }
+    });
   }
 
   void _acceptGhost() {
-    final ghost = _activeGhost;
-    if (ghost == null) return;
-    _suppressTypingDismiss = true;
-    try {
-      _controller.text = ghost;
-      _controller.selection = TextSelection.collapsed(offset: ghost.length);
-    } finally {
-      _suppressTypingDismiss = false;
-    }
+    final suggestion = _activeSuggestion;
+    if (suggestion == null) return;
+    _localDebounce?.cancel();
+    _localRequestSeq++;
+    _localCompletion = null;
+    _controller.value = TextEditingValue(
+      text: suggestion.fullText,
+      selection: TextSelection.collapsed(offset: suggestion.fullText.length),
+    );
     _focusNode.requestFocus();
-    widget.onGhostTextAccepted?.call(ghost);
+    if (suggestion.isFromServer) {
+      widget.onGhostTextAccepted?.call(suggestion.fullText);
+    }
     setState(() {
-      _hasManualInput = true;
-      _ghostDismissedByTyping = true;
+      _hasManualInput = suggestion.fullText.isNotEmpty;
     });
   }
 
   void _dismissGhost() {
-    if (_activeGhost == null) return;
-    setState(() => _ghostDismissedByTyping = true);
-    widget.onGhostTextDismissed?.call();
+    final suggestion = _activeSuggestion;
+    if (suggestion == null) return;
+    if (suggestion.isFromServer) {
+      setState(() => _serverDraftDismissed = true);
+      widget.onGhostTextDismissed?.call();
+    } else {
+      _localDebounce?.cancel();
+      _localRequestSeq++;
+      setState(() {
+        _localCompletionDismissed = true;
+        _localCompletion = null;
+      });
+    }
+  }
+
+  Future<void> _triggerOnDemandSuggestion() async {
+    if (!widget.enabled ||
+        _isRequestingServerSuggestion ||
+        widget.onRequestServerSuggestion == null) {
+      return;
+    }
+    setState(() {
+      _isRequestingServerSuggestion = true;
+      _serverDraftDismissed = false;
+    });
+    try {
+      await widget.onRequestServerSuggestion!(_controller.text);
+    } finally {
+      if (mounted) {
+        setState(() => _isRequestingServerSuggestion = false);
+      }
+    }
   }
 
   void _submitText() {
     final text = _controller.text.trim();
     if (text.isEmpty || !widget.enabled) return;
-    _suppressTypingDismiss = true;
-    try {
-      _controller.clear();
-    } finally {
-      _suppressTypingDismiss = false;
-    }
+    _localDebounce?.cancel();
+    _localRequestSeq++;
+    _localCompletion = null;
+    _controller.clear();
     setState(() {
       _hasManualInput = false;
-      _ghostDismissedByTyping = false;
+      _serverDraftDismissed = false;
+      _localCompletionDismissed = false;
     });
     _focusNode.requestFocus();
     widget.onSendText(text);
@@ -191,6 +272,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
   @override
   void dispose() {
+    _localDebounce?.cancel();
     _recordingTimer?.cancel();
     _controller.removeListener(_handleTextChanged);
     _controller.dispose();
@@ -203,7 +285,14 @@ class _ChatInputBarState extends State<ChatInputBar> {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final ext = context.messengerExt;
-    final ghost = _activeGhost;
+    final suggestion = _activeSuggestion;
+    final typed = _controller.text;
+    final showInlineOverlay = suggestion != null &&
+        typed.isNotEmpty &&
+        !typed.contains('\n') &&
+        !suggestion.inlineSuffix.contains('\n');
+    final hasSuggestButton = widget.onRequestServerSuggestion != null;
+    final rightPadding = hasSuggestButton ? 44.0 : AppSpacing.md;
 
     return SafeArea(
       top: false,
@@ -217,14 +306,16 @@ class _ChatInputBarState extends State<ChatInputBar> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (ghost != null && !_isRecordingVoice)
+          if (suggestion != null && !_isRecordingVoice)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.xs),
               child: Material(
                 color: ext.twinBadgeBg.withValues(alpha: 0.72),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadii.chip),
-                  side: BorderSide(color: ext.twinIndicator.withValues(alpha: 0.35)),
+                  side: BorderSide(
+                    color: ext.twinIndicator.withValues(alpha: 0.35),
+                  ),
                 ),
                 child: InkWell(
                   key: const Key('ghost_text_chip'),
@@ -235,14 +326,16 @@ class _ChatInputBarState extends State<ChatInputBar> {
                     child: Row(
                       children: [
                         Icon(
-                          Icons.auto_awesome_rounded,
+                          suggestion.isFromServer
+                              ? Icons.auto_awesome_rounded
+                              : Icons.bolt_rounded,
                           size: 16,
                           color: ext.twinIndicator,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            ghost,
+                            suggestion.fullText,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.bodySmall?.copyWith(
@@ -262,7 +355,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            'Tab',
+                            'Tab / тап — принять',
                             style: textTheme.labelSmall?.copyWith(
                               color: ext.twinIndicator,
                               fontWeight: FontWeight.w600,
@@ -289,148 +382,238 @@ class _ChatInputBarState extends State<ChatInputBar> {
               ),
             ),
           Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: _isRecordingVoice
-                ? Transform.translate(
-              offset: Offset(_voiceDragDx, 0),
-              child: Container(
-                height: 46,
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: _cancelVoiceBySwipe
-                      ? scheme.errorContainer
-                      : scheme.surfaceContainerHigh,
-                  borderRadius: AppRadii.composerRadius,
-                  border: Border.all(
-                    color: _cancelVoiceBySwipe
-                        ? scheme.error
-                        : ext.hairlineBorder,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      _cancelVoiceBySwipe
-                          ? Icons.delete_outline_rounded
-                          : Icons.fiber_manual_record_rounded,
-                      size: 18,
-                      color: _cancelVoiceBySwipe
-                          ? scheme.onErrorContainer
-                          : scheme.error,
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(
-                      child: Text(
-                        _recordingLabel(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: _cancelVoiceBySwipe
-                              ? scheme.onErrorContainer
-                              : scheme.onSurface,
-                          fontWeight: FontWeight.w500,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: _isRecordingVoice
+                    ? Transform.translate(
+                        offset: Offset(_voiceDragDx, 0),
+                        child: Container(
+                          height: 46,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _cancelVoiceBySwipe
+                                ? scheme.errorContainer
+                                : scheme.surfaceContainerHigh,
+                            borderRadius: AppRadii.composerRadius,
+                            border: Border.all(
+                              color: _cancelVoiceBySwipe
+                                  ? scheme.error
+                                  : ext.hairlineBorder,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                _cancelVoiceBySwipe
+                                    ? Icons.delete_outline_rounded
+                                    : Icons.fiber_manual_record_rounded,
+                                size: 18,
+                                color: _cancelVoiceBySwipe
+                                    ? scheme.onErrorContainer
+                                    : scheme.error,
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Expanded(
+                                child: Text(
+                                  _recordingLabel(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    color: _cancelVoiceBySwipe
+                                        ? scheme.onErrorContainer
+                                        : scheme.onSurface,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : Focus(
+                        onKeyEvent: (node, event) {
+                          if (event is KeyDownEvent && suggestion != null) {
+                            if (event.logicalKey == LogicalKeyboardKey.tab) {
+                              _acceptGhost();
+                              return KeyEventResult.handled;
+                            }
+                            if (event.logicalKey == LogicalKeyboardKey.escape) {
+                              _dismissGhost();
+                              return KeyEventResult.handled;
+                            }
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        child: GestureDetector(
+                          onHorizontalDragEnd: suggestion == null
+                              ? null
+                              : (details) {
+                                  if ((details.primaryVelocity ?? 0) > 120) {
+                                    _acceptGhost();
+                                  }
+                                },
+                          child: Stack(
+                            alignment: Alignment.centerLeft,
+                            children: [
+                              TextField(
+                                controller: _controller,
+                                focusNode: _focusNode,
+                                enabled: widget.enabled,
+                                minLines: 1,
+                                maxLines: 5,
+                                textInputAction: TextInputAction.send,
+                                onSubmitted: (_) => _submitText(),
+                                style: textTheme.bodyMedium,
+                                decoration: InputDecoration(
+                                  hintText: suggestion != null && typed.isEmpty
+                                      ? suggestion.fullText
+                                      : 'Сообщение',
+                                  hintStyle: textTheme.bodyMedium?.copyWith(
+                                    color: suggestion != null && typed.isEmpty
+                                        ? ext.ghostText
+                                        : scheme.onSurfaceVariant
+                                            .withValues(alpha: 0.7),
+                                    fontStyle:
+                                        suggestion != null && typed.isEmpty
+                                            ? FontStyle.italic
+                                            : FontStyle.normal,
+                                  ),
+                                  contentPadding: EdgeInsets.fromLTRB(
+                                    AppSpacing.md,
+                                    AppSpacing.sm,
+                                    rightPadding,
+                                    AppSpacing.sm,
+                                  ),
+                                  suffixIcon: hasSuggestButton
+                                      ? IconButton(
+                                          key: const Key('twin_suggest_button'),
+                                          onPressed: widget.enabled &&
+                                                  !_isRequestingServerSuggestion
+                                              ? _triggerOnDemandSuggestion
+                                              : null,
+                                          tooltip: 'Подсказка двойника',
+                                          icon: _isRequestingServerSuggestion
+                                              ? SizedBox(
+                                                  width: 16,
+                                                  height: 16,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                    strokeWidth: 2,
+                                                    color: ext.twinIndicator,
+                                                  ),
+                                                )
+                                              : Icon(
+                                                  Icons.auto_awesome_rounded,
+                                                  size: 18,
+                                                  color: ext.twinIndicator,
+                                                ),
+                                        )
+                                      : null,
+                                ),
+                              ),
+                              if (showInlineOverlay)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          AppSpacing.md,
+                                          AppSpacing.sm,
+                                          rightPadding,
+                                          AppSpacing.sm,
+                                        ),
+                                        child: Text.rich(
+                                          key: const Key(
+                                            'ghost_text_inline_overlay',
+                                          ),
+                                          TextSpan(
+                                            style: textTheme.bodyMedium,
+                                            children: [
+                                              TextSpan(
+                                                text: typed,
+                                                style: const TextStyle(
+                                                  color: Colors.transparent,
+                                                ),
+                                              ),
+                                              TextSpan(
+                                                text: suggestion.inlineSuffix,
+                                                style: TextStyle(
+                                                  color: ext.ghostText,
+                                                  fontStyle: FontStyle.italic,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.clip,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
               ),
-            )
-                : Focus(
-              onKeyEvent: (node, event) {
-                if (event is KeyDownEvent &&
-                    event.logicalKey == LogicalKeyboardKey.tab &&
-                    ghost != null) {
-                  _acceptGhost();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: GestureDetector(
-                onHorizontalDragEnd: ghost == null
-                    ? null
-                    : (details) {
-                  if ((details.primaryVelocity ?? 0) > 120) {
-                    _acceptGhost();
-                  }
-                },
-                child: TextField(
-                  controller: _controller,
-                  focusNode: _focusNode,
-                  enabled: widget.enabled,
-                  minLines: 1,
-                  maxLines: 5,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _submitText(),
-                  style: textTheme.bodyMedium,
-                  decoration: InputDecoration(
-                    hintText: ghost ?? 'Сообщение',
-                    hintStyle: textTheme.bodyMedium?.copyWith(
-                      color: ghost != null
-                          ? ext.ghostText
-                          : scheme.onSurfaceVariant.withValues(alpha: 0.7),
-                      fontStyle: ghost != null ? FontStyle.italic : FontStyle.normal,
+              const SizedBox(width: AppSpacing.xxs + 2),
+              if (_hasManualInput)
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: FilledButton(
+                    onPressed: widget.enabled ? _submitText : null,
+                    style: FilledButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      shape: const CircleBorder(),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm,
+                    child: const Icon(Icons.arrow_upward_rounded, size: 20),
+                  ),
+                )
+              else
+                GestureDetector(
+                  onTap: () {
+                    if (!_isRecordingVoice) {
+                      _startRecording();
+                    } else {
+                      _finishRecording();
+                    }
+                  },
+                  onLongPressStart: (_) => _startRecording(),
+                  onLongPressMoveUpdate: (details) =>
+                      _updateRecordingDrag(details.offsetFromOrigin.dx),
+                  onLongPressEnd: (_) => _finishRecording(),
+                  child: AnimatedContainer(
+                    duration: AppDurations.fast,
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: _isRecordingVoice
+                          ? scheme.error
+                          : scheme.surfaceContainerHigh,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: _isRecordingVoice
+                            ? scheme.error
+                            : ext.hairlineBorder,
+                      ),
+                    ),
+                    child: Icon(
+                      _isRecordingVoice
+                          ? Icons.stop_rounded
+                          : Icons.mic_none_rounded,
+                      size: 20,
+                      color:
+                          _isRecordingVoice ? scheme.onError : scheme.onSurface,
                     ),
                   ),
                 ),
-              ),
-            ),
+            ],
           ),
-          const SizedBox(width: AppSpacing.xxs + 2),
-          if (_hasManualInput)
-            SizedBox(
-              width: 44,
-              height: 44,
-              child: FilledButton(
-                onPressed: widget.enabled ? _submitText : null,
-                style: FilledButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  shape: const CircleBorder(),
-                ),
-                child: const Icon(Icons.arrow_upward_rounded, size: 20),
-              ),
-            )
-          else
-            GestureDetector(
-              onTap: () {
-                if (!_isRecordingVoice) {
-                  _startRecording();
-                } else {
-                  _finishRecording();
-                }
-              },
-              onLongPressStart: (_) => _startRecording(),
-              onLongPressMoveUpdate: (details) =>
-                  _updateRecordingDrag(details.offsetFromOrigin.dx),
-              onLongPressEnd: (_) => _finishRecording(),
-              child: AnimatedContainer(
-                duration: AppDurations.fast,
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: _isRecordingVoice
-                      ? scheme.error
-                      : scheme.surfaceContainerHigh,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: _isRecordingVoice ? scheme.error : ext.hairlineBorder,
-                  ),
-                ),
-                child: Icon(
-                  _isRecordingVoice ? Icons.stop_rounded : Icons.mic_none_rounded,
-                  size: 20,
-                  color: _isRecordingVoice ? scheme.onError : scheme.onSurface,
-                ),
-              ),
-            ),
-        ],
-      ),
         ],
       ),
     );

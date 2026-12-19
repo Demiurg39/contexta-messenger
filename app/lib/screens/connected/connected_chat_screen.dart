@@ -10,9 +10,11 @@ import '../../router/app_router.dart';
 import '../../services/platform_services.dart';
 import '../../services/voice_media_service.dart';
 import '../../src/rust/third_party/contexta_common/models.dart' as rust;
+import '../../state/app_providers.dart';
 import '../../state/auth_controller.dart';
 import '../../state/chat_controller.dart';
 import '../../state/twin_memory_controller.dart';
+import '../../widgets/ghost_text_helper.dart';
 import '../chat/chat_screen.dart';
 import 'ui_mappers.dart';
 
@@ -34,6 +36,52 @@ class ConnectedChatScreen extends ConsumerStatefulWidget {
 class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
   String? _selectedThreadId;
   final Set<String> _transcribingIds = <String>{};
+  String? _observedServerDraft;
+  String? _acceptedServerDraft;
+
+  @override
+  void didUpdateWidget(covariant ConnectedChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chatId != widget.chatId) {
+      _selectedThreadId = null;
+      _observedServerDraft = null;
+      _acceptedServerDraft = null;
+    }
+  }
+
+  Future<String?> _handleRequestLocalCompletion(String prefix) {
+    return ref.read(twinAndEventsRepositoryProvider).suggestLocalCompletion(
+          chatId: widget.chatId.uuid,
+          prefix: prefix,
+        );
+  }
+
+  Future<String?> _handleRequestServerSuggestion(String draftPrefix) async {
+    final trimmed = draftPrefix.trim();
+    try {
+      final suggestion = await ref
+          .read(twinAndEventsRepositoryProvider)
+          .requestTwinSuggestion(
+            chatId: widget.chatId.uuid,
+            draftPrefix: trimmed.isEmpty ? null : trimmed,
+          );
+      final cleaned = suggestion?.trim();
+      if (cleaned != null && cleaned.isNotEmpty) {
+        _observedServerDraft = cleaned;
+        _acceptedServerDraft = null;
+        ref.read(twinAndFraudProvider.notifier).setDraft(
+              widget.chatId,
+              cleaned,
+            );
+        return cleaned;
+      }
+      _showErrorSnackBar('Двойник не нашёл подходящей подсказки для этого сообщения.');
+      return null;
+    } catch (e) {
+      _showErrorSnackBar('Не удалось получить подсказку двойника: $e');
+      return null;
+    }
+  }
 
   void _showErrorSnackBar(String message) {
     if (!mounted) return;
@@ -182,6 +230,17 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
     final ghostText = ref.watch(
       twinAndFraudProvider.select((s) => s.draftForChat(widget.chatId)),
     );
+    final twinNeedsOwnerReason = ref.watch(
+      twinAndFraudProvider.select(
+        (s) => s.needsOwnerReasonForChat(widget.chatId),
+      ),
+    );
+    if (ghostText != null &&
+        ghostText.trim().isNotEmpty &&
+        _observedServerDraft != ghostText) {
+      _observedServerDraft = ghostText;
+      _acceptedServerDraft = null;
+    }
     final voiceState = ref.watch(voiceMediaProvider);
     final currentUserId = ref.watch(
       authControllerProvider.select((s) => s.profile?.id),
@@ -237,12 +296,51 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
                   .dismissAlert(activeAlert.id);
             },
       ghostText: ghostText,
-      onGhostTextAccepted: (_) =>
-          ref.read(twinAndFraudProvider.notifier).consumeDraft(widget.chatId),
-      onGhostTextDismissed: () =>
-          ref.read(twinAndFraudProvider.notifier).consumeDraft(widget.chatId),
+      onGhostTextAccepted: (accepted) {
+        _observedServerDraft ??= ghostText ?? accepted;
+        _acceptedServerDraft = accepted;
+      },
+      onGhostTextDismissed: () {
+        final draft = _observedServerDraft ?? ghostText;
+        _observedServerDraft = null;
+        _acceptedServerDraft = null;
+        final notifier = ref.read(twinAndFraudProvider.notifier);
+        notifier.consumeDraft(widget.chatId);
+        if (draft != null && draft.trim().isNotEmpty) {
+          notifier.submitFeedback(
+            chatId: widget.chatId,
+            suggestedText: draft,
+            outcome: rust.TwinFeedbackOutcome.dismissed,
+          );
+        }
+      },
+      onRequestLocalCompletion: _handleRequestLocalCompletion,
+      onRequestServerSuggestion: _handleRequestServerSuggestion,
+      twinNeedsOwnerReason: twinNeedsOwnerReason,
+      onDismissNeedsOwner: () => ref
+          .read(twinAndFraudProvider.notifier)
+          .clearNeedsOwner(widget.chatId),
       onSendText: (text) {
-        ref.read(twinAndFraudProvider.notifier).consumeDraft(widget.chatId);
+        final draft = _observedServerDraft ?? ghostText;
+        final wasAccepted = _acceptedServerDraft != null;
+        _observedServerDraft = null;
+        _acceptedServerDraft = null;
+        final twinNotifier = ref.read(twinAndFraudProvider.notifier);
+        twinNotifier.consumeDraft(widget.chatId);
+        twinNotifier.clearNeedsOwner(widget.chatId);
+        if (draft != null && draft.trim().isNotEmpty) {
+          final outcome = classifyTwinFeedback(
+            serverDraft: draft,
+            sentText: text,
+            wasAccepted: wasAccepted,
+          );
+          twinNotifier.submitFeedback(
+            chatId: widget.chatId,
+            suggestedText: draft,
+            actualText: text.trim(),
+            outcome: outcome,
+          );
+        }
         unawaited(
           ref
               .read(chatMessagesProvider(query).notifier)
