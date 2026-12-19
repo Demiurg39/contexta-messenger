@@ -965,17 +965,19 @@ async fn catchup_chat(
     .await?;
 
     let last_read_ts = match member.last_read_message_id {
-        Some(last_id) => sqlx::query_scalar!(
-            r#"
+        Some(last_id) => {
+            sqlx::query_scalar!(
+                r#"
             SELECT created_at
             FROM messages
             WHERE id = $1 AND chat_id = $2
             "#,
-            last_id,
-            chat_id
-        )
-        .fetch_optional(&state.db)
-        .await?,
+                last_id,
+                chat_id
+            )
+            .fetch_optional(&state.db)
+            .await?
+        }
         None => None,
     };
 

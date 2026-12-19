@@ -541,9 +541,7 @@ async fn create_memory(
         .fetch_one(&state.db)
         .await?;
         if !valid_msg {
-            return Err(ApiError::not_found(
-                "source message not found in this chat",
-            ));
+            return Err(ApiError::not_found("source message not found in this chat"));
         }
     }
 
