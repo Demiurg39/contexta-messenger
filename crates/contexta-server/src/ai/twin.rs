@@ -3,7 +3,7 @@
 //! zero-hallucination owner handoff (`TwinNeedsOwner`), and implicit feedback style reflection.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -57,6 +57,8 @@ Distill concise, actionable writing style rules in 3 to 6 short bullet points de
 Return strict JSON ONLY: {"style_rules": "..."}"#;
 
 static DEBOUNCE_GENERATIONS: OnceLock<Mutex<HashMap<(Uuid, Uuid), u64>>> = OnceLock::new();
+static SINGLE_FLIGHT_LOCKS: OnceLock<Mutex<HashMap<(Uuid, Uuid), Arc<tokio::sync::Mutex<()>>>>> =
+    OnceLock::new();
 
 fn next_debounce_generation(chat_id: Uuid, target_user_id: Uuid) -> u64 {
     let map = DEBOUNCE_GENERATIONS.get_or_init(|| Mutex::new(HashMap::new()));
@@ -70,6 +72,52 @@ fn is_latest_debounce_generation(chat_id: Uuid, target_user_id: Uuid, gen: u64) 
     let map = DEBOUNCE_GENERATIONS.get_or_init(|| Mutex::new(HashMap::new()));
     let guard = map.lock().unwrap_or_else(|e| e.into_inner());
     guard.get(&(chat_id, target_user_id)).copied() == Some(gen)
+}
+
+fn single_flight_lock(chat_id: Uuid, target_user_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+    let map = SINGLE_FLIGHT_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(
+        guard
+            .entry((chat_id, target_user_id))
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+    )
+}
+
+/// Returns `true` if the Digital Twin for `target_user_id` has ALREADY posted a `sent_by_twin = true`
+/// reply at or after the latest non-deleted peer message in `chat_id`.
+async fn has_twin_replied_after_latest_peer(
+    db: &PgPool,
+    chat_id: Uuid,
+    target_user_id: Uuid,
+) -> bool {
+    sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS(
+            SELECT 1
+            FROM messages twin_m
+            WHERE twin_m.chat_id = $1
+              AND twin_m.sender_id = $2
+              AND twin_m.sent_by_twin = TRUE
+              AND twin_m.deleted_at IS NULL
+              AND twin_m.created_at >= COALESCE(
+                  (
+                      SELECT MAX(peer_m.created_at)
+                      FROM messages peer_m
+                      WHERE peer_m.chat_id = $1
+                        AND peer_m.sender_id <> $2
+                        AND peer_m.deleted_at IS NULL
+                  ),
+                  '-infinity'::timestamptz
+              )
+        ) AS "already_replied!"
+        "#,
+        chat_id,
+        target_user_id
+    )
+    .fetch_one(db)
+    .await
+    .unwrap_or(false)
 }
 
 /// Presence-driven delivery route chosen for a Digital Twin candidate.
@@ -509,6 +557,31 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
             }
         }
 
+        // Acquire per-(chat_id, target_user_id) single-flight lock to prevent duplicate LLM calls or
+        // duplicate AutoReply inserts when messages arrive in rapid bursts.
+        let flight_lock = single_flight_lock(incoming.chat_id, target_user_id);
+        let _flight_guard = flight_lock.lock().await;
+
+        if !is_latest_debounce_generation(incoming.chat_id, target_user_id, gen) {
+            tracing::debug!(
+                chat_id = %incoming.chat_id,
+                user_id = %target_user_id,
+                "superseded while awaiting single-flight twin lock"
+            );
+            continue;
+        }
+
+        if matches!(route, TwinRoute::AutoReply { .. })
+            && has_twin_replied_after_latest_peer(&state.db, incoming.chat_id, target_user_id).await
+        {
+            tracing::debug!(
+                chat_id = %incoming.chat_id,
+                user_id = %target_user_id,
+                "skipping AutoReply: twin already replied after the latest peer message"
+            );
+            continue;
+        }
+
         // === Build Three-Layer Context & Generate Decision ===
         let decision = match generate_twin_decision_for_user(
             state,
@@ -610,22 +683,35 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
                 };
                 tokio::time::sleep(Duration::from_millis(typing_ms)).await;
 
-                if let Some(twin_msg) = insert_twin_message(
-                    state,
-                    incoming.chat_id,
-                    target_user_id,
-                    incoming.thread_id,
-                    &reply_text,
-                )
-                .await
-                {
-                    state
-                        .ws
-                        .broadcast_to_users(
-                            &members,
-                            ServerEvent::MessageReceived { message: twin_msg },
-                        )
-                        .await;
+                // Final pre-send guard: verify generation is still latest, user is still offline,
+                // and no twin reply was already persisted after the latest peer message.
+                let still_valid = !state.ws.is_user_online(target_user_id).await
+                    && is_latest_debounce_generation(incoming.chat_id, target_user_id, gen)
+                    && !has_twin_replied_after_latest_peer(
+                        &state.db,
+                        incoming.chat_id,
+                        target_user_id,
+                    )
+                    .await;
+
+                if still_valid {
+                    if let Some(twin_msg) = insert_twin_message(
+                        state,
+                        incoming.chat_id,
+                        target_user_id,
+                        incoming.thread_id,
+                        &reply_text,
+                    )
+                    .await
+                    {
+                        state
+                            .ws
+                            .broadcast_to_users(
+                                &members,
+                                ServerEvent::MessageReceived { message: twin_msg },
+                            )
+                            .await;
+                    }
                 }
 
                 if !other_members.is_empty() {

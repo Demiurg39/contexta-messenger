@@ -935,3 +935,94 @@ async fn stage_c_message_actions_manual_ai_and_catchup_flow() {
     }
     assert!(saw_deleted, "expected ServerEvent::MessageDeleted on WS");
 }
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn twin_burst_of_four_messages_sends_at_most_one_auto_reply() {
+    use contexta_server::ai::twin::process_digital_twin;
+    use contexta_server::messages::fetch_message_dto;
+
+    let mock = MockAiProvider::new().with_json_response(
+        "layer 3",
+        json!({
+            "should_reply": true,
+            "reply": "Да, скоро подойду!",
+            "needs_owner": false,
+            "handoff_reason": null
+        }),
+    );
+    let (state, _dir) = setup_state(mock).await;
+
+    let (owner, _, _) = seed_user(&state, "Owner", "male").await;
+    let (peer, _, _) = seed_user(&state, "Peer", "female").await;
+    let chat_id = seed_direct_chat(&state, owner, peer).await;
+
+    sqlx::query!(
+        r#"
+        INSERT INTO twin_settings (user_id, enabled, mode, ghost_text_enabled, auto_reply_when_offline)
+        VALUES ($1, TRUE, 'auto_reply', TRUE, TRUE)
+        ON CONFLICT (user_id) DO UPDATE
+        SET enabled = TRUE, mode = 'auto_reply', auto_reply_when_offline = TRUE
+        "#,
+        owner
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    sqlx::query!(
+        "UPDATE chat_members SET twin_enabled = TRUE WHERE chat_id = $1 AND user_id = $2",
+        chat_id,
+        owner
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    // Insert 4 rapid burst messages from peer and fire 4 concurrent Twin tasks
+    let mut handles = Vec::new();
+    for text in [
+        "Ты где?",
+        "Мы уже ждём",
+        "Скоро будешь?",
+        "Напиши как выйдешь",
+    ] {
+        let msg_id = sqlx::query_scalar!(
+            "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', $3) RETURNING id",
+            chat_id,
+            peer,
+            text
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+
+        let dto = fetch_message_dto(&state.db, msg_id)
+            .await
+            .unwrap()
+            .expect("dto");
+        let st = state.clone();
+        let body = text.to_owned();
+        handles.push(tokio::spawn(async move {
+            process_digital_twin(&st, &dto, &body).await;
+        }));
+    }
+
+    for h in handles {
+        h.await.unwrap();
+    }
+
+    let twin_reply_count = sqlx::query_scalar!(
+        "SELECT COUNT(*) AS \"count!\" FROM messages WHERE chat_id = $1 AND sender_id = $2 AND sent_by_twin = TRUE",
+        chat_id,
+        owner
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        twin_reply_count, 1,
+        "burst of 4 rapid messages must produce at most 1 Digital Twin reply"
+    );
+}

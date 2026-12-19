@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT EXISTS(\n            SELECT 1\n            FROM messages twin_m\n            WHERE twin_m.chat_id = $1\n              AND twin_m.sender_id = $2\n              AND twin_m.sent_by_twin = TRUE\n              AND twin_m.deleted_at IS NULL\n              AND twin_m.created_at >= COALESCE(\n                  (\n                      SELECT MAX(peer_m.created_at)\n                      FROM messages peer_m\n                      WHERE peer_m.chat_id = $1\n                        AND peer_m.sender_id <> $2\n                        AND peer_m.deleted_at IS NULL\n                  ),\n                  '-infinity'::timestamptz\n              )\n        ) AS \"already_replied!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "already_replied!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9719daf34898beff1974772a9c5543fd21104ed4ac4651ddb097127c2dd28467"
+}
