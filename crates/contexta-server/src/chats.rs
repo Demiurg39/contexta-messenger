@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use contexta_common::{
     AttachmentDto, ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MemoryKind, MemoryVisibility,
-    ServerEvent, SharedLinkDto,
+    ServerEvent, SharedLinkDto, ThreadDto,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -50,6 +50,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/chats/twin", post(bulk_toggle_twin))
         .route("/api/v1/chats/{id}", delete(delete_chat))
         .route("/api/v1/chats/{id}/info", get(get_chat_info))
+        .route("/api/v1/chats/{id}/threads", get(list_chat_threads))
         .route("/api/v1/chats/{id}/history", delete(clear_chat_history))
 }
 
@@ -699,6 +700,41 @@ async fn get_chat_info(
         links,
         shared_groups,
     }))
+}
+
+async fn list_chat_threads(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(chat_id): Path<Uuid>,
+) -> Result<Json<Vec<ThreadDto>>, ApiError> {
+    let _ = ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
+
+    let rows = sqlx::query!(
+        r#"
+        SELECT id, chat_id, title, summary, color_idx, message_count, last_message_at
+        FROM threads
+        WHERE chat_id = $1
+        ORDER BY COALESCE(last_message_at, updated_at) DESC
+        "#,
+        chat_id
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let threads = rows
+        .into_iter()
+        .map(|r| ThreadDto {
+            id: r.id,
+            chat_id: r.chat_id,
+            title: r.title,
+            summary: r.summary,
+            color_idx: u8::try_from(r.color_idx).unwrap_or(0),
+            message_count: u32::try_from(r.message_count).unwrap_or(0),
+            last_message_at: r.last_message_at,
+        })
+        .collect();
+
+    Ok(Json(threads))
 }
 
 async fn fetch_peer_and_shared_groups(

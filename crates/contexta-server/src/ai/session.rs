@@ -12,7 +12,8 @@ use uuid::Uuid;
 use crate::ai::memory::{is_duplicate_memory, memory_kind_to_str, parse_memory_kind_str};
 use crate::ai::openai::normalize_embedding;
 use crate::ai::threading::{
-    is_casual_small_talk, next_color_idx, sanitize_topic_title, update_running_centroid,
+    cosine_similarity_vecs, is_casual_small_talk, next_color_idx, sanitize_topic_title,
+    update_running_centroid,
 };
 use crate::ai::traits::AiError;
 use crate::ai::EMBEDDING_DIM;
@@ -265,16 +266,19 @@ JSON SCHEMA:
 
 STRICT RULES:
 1. THREAD ASSIGNMENTS:
+   - Include an entry in `thread_assignments` for EVERY `message_id` in `messages`.
    - Casual small talk, greetings, and short filler ("привет", "как дела", "ок", "понял", "спасибо", "hi", "ok") MUST have BOTH `thread_id: null` AND `new_thread: null` (uncategorized). NEVER create greeting or small-talk threads.
-   - If a message continues or returns to one of `existing_threads`, set `thread_id` to that existing thread's UUID and `new_thread: null`.
-   - If topical messages form a concrete new discussion not matching any existing thread, group related messages under the same `new_thread.temp_id` (e.g. "t1").
+   - STRONGLY PREFER reusing an existing thread from `existing_threads`: if a message continues, updates, or returns to the same subject/project/event (e.g. updating slides/charts for an existing "Защита диплома" thread), ALWAYS set `thread_id` to that existing thread's exact UUID and `new_thread: null`. NEVER split one ongoing topic into multiple sub-threads!
+   - Create `new_thread` ONLY for a genuinely distinct new topic not covered by any entry in `existing_threads`, grouping ALL related messages/replies on that topic under the SAME `new_thread.temp_id` (e.g. "t1").
    - Thread `title` MUST be 2 to 4 words strictly in ONE language matching the messages (Russian messages -> strictly Russian Cyrillic; NEVER bilingual duplicates, NEVER placeholders like "Тред #1" or "General").
 2. MEMORIES & PRIVACY VISIBILITY:
-   - Extract concrete tasks, decisions, agreements, deadlines, or meaningful personal/schedule facts. Ignore trivial filler.
-   - Classify `visibility` strictly:
+   - Inspect EVERY message in `messages` independently and extract ALL concrete tasks, decisions, agreements, deadlines, general availability/office schedules, and meaningful personal facts. Never skip a schedule/availability fact from one message just because another message contains a secret.
+   - Write `content` STRICTLY in the same language as the chat messages (if messages are in Russian, write `content` ONLY in Russian).
+   - Always set `source_message_id` to the exact UUID of the message containing that fact.
+   - Classify `visibility` strictly per memory item:
      * "secret": secrets, "никому не говори" / "между нами" / "don't tell anyone", private emotions/confessions, passwords/PINs, salary/money/debts, health/medical, gossip.
      * "chat_only": project/chat-specific details, private plans with this peer, context belonging only to this chat.
-     * "shareable": general availability/schedule ("буду в офисе во вторник", "улетаю 10 июля") or public facts safe to mention to other contacts.
+     * "shareable": general availability/schedule ("буду в офисе во вторник с 11:00", "улетаю 10 июля") or public facts safe to share with other contacts (especially when the user says "можешь говорить коллегам / всем").
 3. RELATIONSHIP UPDATES:
    - Only emit when the conversation clearly reveals the relationship or formality between two participants. Otherwise return [].
 4. Output ONLY valid raw JSON with no markdown or commentary."#;
@@ -293,13 +297,34 @@ pub fn parse_digest_response(value: &Value) -> ParsedSessionDigest {
                 continue;
             };
 
-            let existing_tid = item
+            let raw_thread_id = item
                 .get("thread_id")
                 .and_then(Value::as_str)
-                .and_then(|s| Uuid::parse_str(s.trim()).ok());
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
 
-            let target = if let Some(tid) = existing_tid {
-                ThreadAssignmentTarget::Existing(tid)
+            let target = if let Some(tid_str) = raw_thread_id {
+                if let Ok(tid) = Uuid::parse_str(tid_str) {
+                    ThreadAssignmentTarget::Existing(tid)
+                } else {
+                    // Model referenced a newly declared `temp_id` (e.g. `"t1"`) via `thread_id`.
+                    ThreadAssignmentTarget::New {
+                        temp_id: tid_str.to_owned(),
+                        title: String::new(),
+                        summary: None,
+                    }
+                }
+            } else if let Some(temp_str) = item
+                .get("new_thread")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                ThreadAssignmentTarget::New {
+                    temp_id: temp_str.to_owned(),
+                    title: String::new(),
+                    summary: None,
+                }
             } else if let Some(new_obj) = item.get("new_thread").and_then(Value::as_object) {
                 let temp_id = new_obj
                     .get("temp_id")
@@ -320,7 +345,7 @@ pub fn parse_digest_response(value: &Value) -> ParsedSessionDigest {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_owned);
-                if title.is_empty() || is_placeholder_thread_title(&title) {
+                if !title.is_empty() && is_placeholder_thread_title(&title) {
                     ThreadAssignmentTarget::Uncategorized
                 } else {
                     ThreadAssignmentTarget::New {
@@ -800,10 +825,120 @@ async fn apply_thread_assignments(
             } => {
                 let entry = new_groups
                     .entry(temp_id.clone())
-                    .or_insert_with(|| (title.clone(), summary.clone(), Vec::new()));
+                    .or_insert_with(|| (String::new(), None, Vec::new()));
+                if entry.0.is_empty() && !title.is_empty() && !is_placeholder_thread_title(title) {
+                    entry.0 = title.clone();
+                }
+                if entry.1.is_none() && summary.is_some() {
+                    entry.1 = summary.clone();
+                }
                 entry.2.push(msg.id);
             }
             ThreadAssignmentTarget::Uncategorized => {}
+        }
+    }
+
+    // Vector-similarity backstop for omitted substantive messages: if the LLM forgot to include
+    // a topical message in `thread_assignments`, attach it to the closest new or existing thread
+    // from this batch when cosine similarity >= dedup_threshold (casual small talk is never attached).
+    let dedup_threshold = state.ai.config.thread_similarity_threshold.min(0.60);
+    let mut explicitly_handled: HashSet<Uuid> = digest
+        .thread_assignments
+        .iter()
+        .map(|a| a.message_id)
+        .collect();
+    // Also treat messages that got assigned to a valid target as already assigned.
+    let mut assigned_msg_ids: HashSet<Uuid> = HashSet::new();
+    for ids in existing_groups.values() {
+        assigned_msg_ids.extend(ids.iter().copied());
+    }
+    for (_, _, ids) in new_groups.values() {
+        assigned_msg_ids.extend(ids.iter().copied());
+    }
+
+    for msg in batch {
+        if msg.existing_thread_id.is_some()
+            || is_casual_small_talk(&msg.text)
+            || assigned_msg_ids.contains(&msg.id)
+        {
+            continue;
+        }
+        // Only recover messages omitted by the LLM (not ones the LLM explicitly marked null,
+        // unless they are clearly substantive and closely match a newly created batch thread).
+        let was_omitted = !explicitly_handled.contains(&msg.id);
+        let Some(ref msg_emb) = msg.embedding else {
+            continue;
+        };
+
+        // Check newly proposed batch threads first (same conversation turn).
+        let mut best_new: Option<(String, f32)> = None;
+        for (temp_id, (_, _, ids)) in &new_groups {
+            let vecs: Vec<&Vec<f32>> = ids
+                .iter()
+                .filter_map(|id| msg_map.get(id).and_then(|m| m.embedding.as_ref()))
+                .collect();
+            if let Some(c) = average_unit_vectors(&vecs) {
+                let sim = cosine_similarity_vecs(msg_emb, &c);
+                let threshold = if was_omitted { dedup_threshold } else { 0.65 };
+                if sim >= threshold && best_new.as_ref().is_none_or(|(_, s)| sim > *s) {
+                    best_new = Some((temp_id.clone(), sim));
+                }
+            }
+        }
+        if let Some((temp_id, _)) = best_new {
+            if let Some(entry) = new_groups.get_mut(&temp_id) {
+                entry.2.push(msg.id);
+                assigned_msg_ids.insert(msg.id);
+                explicitly_handled.insert(msg.id);
+                continue;
+            }
+        }
+
+        if was_omitted {
+            let best_existing = existing_threads
+                .iter()
+                .filter_map(|t| {
+                    let c = t.centroid.as_ref()?;
+                    let sim = cosine_similarity_vecs(msg_emb, c);
+                    (sim >= dedup_threshold).then_some((t.id, sim))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(id, _)| id);
+            if let Some(tid) = best_existing {
+                existing_groups.entry(tid).or_default().push(msg.id);
+                assigned_msg_ids.insert(msg.id);
+            }
+        }
+    }
+
+    // Vector-similarity backstop: if the LLM proposed a `new_thread` whose messages are already
+    // semantically close to an existing historical thread, fold them into that existing thread
+    // instead of fragmenting one topic into duplicate sub-threads.
+    let mut final_new_groups: HashMap<String, (String, Option<String>, Vec<Uuid>)> = HashMap::new();
+    for (temp_id, (raw_title, summary, assigned_ids)) in new_groups {
+        let vecs: Vec<&Vec<f32>> = assigned_ids
+            .iter()
+            .filter_map(|id| msg_map.get(id).and_then(|m| m.embedding.as_ref()))
+            .collect();
+        let best_existing = average_unit_vectors(&vecs).and_then(|new_centroid| {
+            existing_threads
+                .iter()
+                .filter_map(|t| {
+                    let existing_c = t.centroid.as_ref()?;
+                    let sim = cosine_similarity_vecs(&new_centroid, existing_c);
+                    (sim >= dedup_threshold).then_some((t.id, sim))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(id, _)| id)
+        });
+
+        if let Some(matched_tid) = best_existing {
+            existing_groups
+                .entry(matched_tid)
+                .or_default()
+                .extend(assigned_ids);
+        } else {
+            final_new_groups.insert(temp_id, (raw_title, summary, assigned_ids));
         }
     }
 
@@ -902,8 +1037,8 @@ async fn apply_thread_assignments(
         }
     }
 
-    // Create new threads for each `temp_id` group.
-    if new_groups.is_empty() {
+    // Create new threads for each remaining `temp_id` group.
+    if final_new_groups.is_empty() {
         return;
     }
 
@@ -920,7 +1055,7 @@ async fn apply_thread_assignments(
     .map(|r| r.count)
     .unwrap_or(0);
 
-    for (_temp_id, (raw_title, summary, assigned_ids)) in new_groups {
+    for (_temp_id, (raw_title, summary, assigned_ids)) in final_new_groups {
         let assigned_msgs: Vec<&BufferedMessage> = assigned_ids
             .iter()
             .filter_map(|id| msg_map.get(id).copied())
@@ -929,6 +1064,9 @@ async fn apply_thread_assignments(
             continue;
         }
 
+        if raw_title.is_empty() || is_placeholder_thread_title(&raw_title) {
+            continue;
+        }
         let combined_text = assigned_msgs
             .iter()
             .map(|m| m.text.as_str())
@@ -1030,11 +1168,6 @@ async fn apply_digest_memories(
     }
 
     let msg_map: HashMap<Uuid, &BufferedMessage> = batch.iter().map(|m| (m.id, m)).collect();
-    let batch_combined_text = batch
-        .iter()
-        .map(|m| m.text.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
 
     let mut existing: Vec<String> = match sqlx::query!(
         r#"
@@ -1059,15 +1192,13 @@ async fn apply_digest_memories(
             continue;
         }
 
-        let source_msg = mem
+        let explicit_source_msg = mem
             .source_message_id
-            .and_then(|id| msg_map.get(&id).copied())
-            .or_else(|| batch.last());
-        let source_text = source_msg
-            .map(|m| m.text.as_str())
-            .unwrap_or(&batch_combined_text);
+            .and_then(|id| msg_map.get(&id).copied());
+        let source_text = explicit_source_msg.map(|m| m.text.as_str());
         let visibility =
-            enforce_secret_visibility_guard(&mem.content, Some(source_text), mem.visibility);
+            enforce_secret_visibility_guard(&mem.content, source_text, mem.visibility);
+        let source_msg = explicit_source_msg.or_else(|| batch.last());
 
         let kind_str = memory_kind_to_str(mem.kind);
         let vis_str = visibility.as_str();
@@ -1346,5 +1477,42 @@ mod tests {
 
         assert_eq!(parsed.relationship_updates.len(), 1);
         assert_eq!(parsed.relationship_updates[0].formality, "polite");
+    }
+
+    #[test]
+    fn parse_digest_response_supports_temp_id_references_via_thread_id_or_shorthand() {
+        let m1 = Uuid::new_v4();
+        let m2 = Uuid::new_v4();
+        let m3 = Uuid::new_v4();
+        let payload = json!({
+            "thread_assignments": [
+                {
+                    "message_id": m1,
+                    "thread_id": null,
+                    "new_thread": { "temp_id": "t1", "title": "Защита диплома", "summary": "Слайды" }
+                },
+                {
+                    "message_id": m2,
+                    "thread_id": "t1",
+                    "new_thread": null
+                },
+                {
+                    "message_id": m3,
+                    "thread_id": null,
+                    "new_thread": { "temp_id": "t1" }
+                }
+            ]
+        });
+
+        let parsed = parse_digest_response(&payload);
+        assert_eq!(parsed.thread_assignments.len(), 3);
+        assert!(matches!(
+            parsed.thread_assignments[1].target,
+            ThreadAssignmentTarget::New { ref temp_id, .. } if temp_id == "t1"
+        ));
+        assert!(matches!(
+            parsed.thread_assignments[2].target,
+            ThreadAssignmentTarget::New { ref temp_id, .. } if temp_id == "t1"
+        ));
     }
 }

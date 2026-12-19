@@ -39,7 +39,7 @@ CRITICAL RULES:
    - Strictly obey the provided Owner Gender (for first-person verb/adjective agreement like "я сделал" vs "я сделала", "я рад" vs "я рада") AND Peer Gender (when addressing the peer like "ты сделал" vs "ты сделала", "ты успел" vs "ты успела", "ты готова" vs "ты готов").
    - If a gender is "unspecified", use natural gender-neutral phrasing.
 3. LANGUAGE & STYLE:
-   - Match the exact language of the conversation 100% (if the chat is in Russian, write ONLY natural Russian — NEVER mix English words like "productively", "actually", or "basically" into Russian).
+   - Match the exact language of the conversation 100% (if the chat is in Russian, write ONLY clean standard Russian Cyrillic words — NEVER mix English, Polish, Vietnamese, or any non-Russian words/characters into Russian).
    - Closely mirror the owner's texting style, persona rules, accepted examples, and relationship formality/tone with this peer.
    - Keep replies brief and natural: 1 to 2 short sentences max.
 4. ZERO AI CLICHÉS:
@@ -582,7 +582,9 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
         .ok()
         .flatten();
 
-        let style_samples: Vec<String> = sqlx::query!(
+        // Compute purely numeric texting style statistics across all the owner's human messages
+        // (zero raw text from other chats enters the prompt — preventing cross-chat secret leaks).
+        let global_style_texts: Vec<String> = sqlx::query!(
             r#"
             SELECT COALESCE(text, transcript) AS content
             FROM messages
@@ -605,18 +607,49 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
                 .collect()
         })
         .unwrap_or_default();
-        let style_profile = analyze_user_style(&style_samples);
+        let style_profile = analyze_user_style(&global_style_texts);
 
+        // Strictly scope raw few-shot message examples to the CURRENT chat only so raw secrets or
+        // private details from other chats can NEVER leak into this chat's prompt.
+        let style_samples: Vec<String> = sqlx::query!(
+            r#"
+            SELECT COALESCE(text, transcript) AS content
+            FROM messages
+            WHERE chat_id = $1
+              AND sender_id = $2
+              AND sent_by_twin = FALSE
+              AND deleted_at IS NULL
+              AND (text IS NOT NULL OR transcript IS NOT NULL)
+            ORDER BY created_at DESC
+            LIMIT $3
+            "#,
+            incoming.chat_id,
+            target_user_id,
+            USER_STYLE_SAMPLE_LIMIT
+        )
+        .fetch_all(&state.db)
+        .await
+        .map(|rows| {
+            rows.into_iter()
+                .filter_map(|r| r.content)
+                .filter(|s| !s.trim().is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+        // Scope accepted Ghost-Text examples to the current chat as well to prevent cross-chat leakage.
         let accepted_examples: Vec<String> = sqlx::query!(
             r#"
             SELECT suggested_text
             FROM twin_feedback
             WHERE user_id = $1
+              AND chat_id = $2
               AND outcome = 'accepted'
             ORDER BY created_at DESC
-            LIMIT $2
+            LIMIT $3
             "#,
             target_user_id,
+            incoming.chat_id,
             ACCEPTED_FEEDBACK_LIMIT
         )
         .fetch_all(&state.db)
@@ -1249,7 +1282,7 @@ mod tests {
         assert!(TWIN_SYSTEM_PROMPT.contains("GRAMMATICAL GENDER ACCURACY"));
         assert!(TWIN_SYSTEM_PROMPT.contains("needs_owner"));
         assert!(TWIN_SYSTEM_PROMPT.contains("Я могу рассказать много нового"));
-        assert!(TWIN_SYSTEM_PROMPT.contains("NEVER mix English words"));
+        assert!(TWIN_SYSTEM_PROMPT.contains("NEVER mix English"));
         assert!(TWIN_SYSTEM_PROMPT.contains("Как называется та кафешка?"));
     }
 }

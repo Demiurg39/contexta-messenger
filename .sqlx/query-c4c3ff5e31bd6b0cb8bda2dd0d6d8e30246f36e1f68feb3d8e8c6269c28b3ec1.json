@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT COALESCE(text, transcript) AS content\n            FROM messages\n            WHERE chat_id = $1\n              AND sender_id = $2\n              AND sent_by_twin = FALSE\n              AND deleted_at IS NULL\n              AND (text IS NOT NULL OR transcript IS NOT NULL)\n            ORDER BY created_at DESC\n            LIMIT $3\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "content",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c4c3ff5e31bd6b0cb8bda2dd0d6d8e30246f36e1f68feb3d8e8c6269c28b3ec1"
+}

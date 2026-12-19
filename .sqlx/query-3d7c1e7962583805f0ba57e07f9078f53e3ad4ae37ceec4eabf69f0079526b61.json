@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO threads (chat_id, title, summary, centroid, color_idx, message_count, updated_at, last_message_at)\n        VALUES ($1, 'Подготовка диплома', 'Работа над слайдами и текстом диплома', $2, 0, 2, NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days')\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "threads",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "vector",
+            "kind": "Simple"
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3d7c1e7962583805f0ba57e07f9078f53e3ad4ae37ceec4eabf69f0079526b61"
+}

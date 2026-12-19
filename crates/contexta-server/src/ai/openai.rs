@@ -328,6 +328,8 @@ impl OpenAiCompatibleProvider {
             model: &'a str,
             messages: [ChatMessage<'a>; 2],
             #[serde(skip_serializing_if = "Option::is_none")]
+            temperature: Option<f32>,
+            #[serde(skip_serializing_if = "Option::is_none")]
             response_format: Option<ResponseFormat<'a>>,
             #[serde(skip_serializing_if = "Option::is_none")]
             reasoning: Option<ReasoningConfig>,
@@ -361,6 +363,7 @@ impl OpenAiCompatibleProvider {
                     content: user,
                 },
             ],
+            temperature: json_mode.then_some(0.25),
             response_format: json_mode.then_some(ResponseFormat {
                 kind: "json_object",
             }),

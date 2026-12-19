@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO chat_memories (chat_id, kind, content, visibility)\n        VALUES\n            ($1, 'fact', 'СЕКРЕТ: Пин-код от сейфа 9481', 'secret'),\n            ($1, 'fact', 'Приватная деталь только для чата A', 'chat_only'),\n            ($1, 'fact', 'Буду в офисе во вторник с 10:00', 'shareable'),\n            ($2, 'fact', 'Публичный факт из текущего чата B', 'shareable')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5221750b3efa307379946af1a9422c02a6e3b6cb7f3705cfeb9d64b36dae7f2f"
+}
