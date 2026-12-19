@@ -28,8 +28,10 @@ class DigitalTwinSettingsScreen extends StatelessWidget {
     super.key,
     required this.isEnabled,
     required this.onToggleEnabled,
-    required this.mode,
-    required this.onChangeMode,
+    required this.ghostTextEnabled,
+    required this.onToggleGhostText,
+    required this.autoReplyWhenOffline,
+    required this.onToggleAutoReplyWhenOffline,
     required this.whitelistChats,
     required this.onToggleChatWhitelist,
     this.onBack,
@@ -37,8 +39,10 @@ class DigitalTwinSettingsScreen extends StatelessWidget {
 
   final bool isEnabled;
   final ValueChanged<bool> onToggleEnabled;
-  final TwinResponseMode mode;
-  final ValueChanged<TwinResponseMode> onChangeMode;
+  final bool ghostTextEnabled;
+  final ValueChanged<bool> onToggleGhostText;
+  final bool autoReplyWhenOffline;
+  final ValueChanged<bool> onToggleAutoReplyWhenOffline;
   final List<TwinWhitelistChatModel> whitelistChats;
   final void Function(String chatId, bool whitelisted) onToggleChatWhitelist;
   final VoidCallback? onBack;
@@ -92,29 +96,51 @@ class DigitalTwinSettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Card(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              child: Column(
-                children: [
-                  _ModeOptionTile(
-                    title: 'Только подсказки (Ghost-text)',
-                    subtitle:
-                    'Полупрозрачный текст в поле ввода — принимается по тапу, свайпу вправо или Tab',
-                    selected: mode == TwinResponseMode.ghostTextOnly,
-                    enabled: isEnabled,
-                    onTap: () => onChangeMode(TwinResponseMode.ghostTextOnly),
+            child: Column(
+              children: [
+                SwitchListTile.adaptive(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.xxs,
                   ),
-                  Divider(color: ext.hairlineBorder),
-                  _ModeOptionTile(
-                    title: 'Автоотправка',
-                    subtitle:
-                    'Отправляет ответы за вас с плашкой «Ответил цифровой двойник»',
-                    selected: mode == TwinResponseMode.autoReply,
-                    enabled: isEnabled,
-                    onTap: () => onChangeMode(TwinResponseMode.autoReply),
+                  secondary: Icon(
+                    Icons.auto_fix_high_rounded,
+                    color: isEnabled && ghostTextEnabled
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant,
                   ),
-                ],
-              ),
+                  title: const Text('Подсказки Ghost-Text (когда вы в сети)'),
+                  subtitle: const Text(
+                    'Полупрозрачный черновик в поле ввода — принимается по Tab или тапу',
+                  ),
+                  value: ghostTextEnabled,
+                  onChanged: isEnabled ? onToggleGhostText : null,
+                ),
+                Divider(
+                  height: 1,
+                  indent: AppSpacing.md,
+                  endIndent: AppSpacing.md,
+                  color: ext.hairlineBorder,
+                ),
+                SwitchListTile.adaptive(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.xxs,
+                  ),
+                  secondary: Icon(
+                    Icons.smart_toy_outlined,
+                    color: isEnabled && autoReplyWhenOffline
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant,
+                  ),
+                  title: const Text('Автоответчик (когда вы не в сети)'),
+                  subtitle: const Text(
+                    'Отправляет ответы за вас с плашкой «Ответил цифровой двойник», пока вы офлайн',
+                  ),
+                  value: autoReplyWhenOffline,
+                  onChanged: isEnabled ? onToggleAutoReplyWhenOffline : null,
+                ),
+              ],
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -131,48 +157,48 @@ class DigitalTwinSettingsScreen extends StatelessWidget {
           Card(
             child: whitelistChats.isEmpty
                 ? Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Text(
-                'Список чатов пока пуст',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            )
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: Text(
+                      'Список чатов пока пуст',
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
                 : Column(
-              children: [
-                for (var i = 0; i < whitelistChats.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      indent: AppSpacing.md,
-                      endIndent: AppSpacing.md,
-                    ),
-                  SwitchListTile.adaptive(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.xxs,
-                    ),
-                    title: Text(
-                      whitelistChats[i].title,
-                      style: textTheme.titleSmall,
-                    ),
-                    subtitle: whitelistChats[i].subtitle != null
-                        ? Text(
-                      whitelistChats[i].subtitle!,
-                      style: textTheme.bodySmall,
-                    )
-                        : null,
-                    value: whitelistChats[i].isWhitelisted,
-                    onChanged: isEnabled
-                        ? (val) => onToggleChatWhitelist(
-                      whitelistChats[i].chatId,
-                      val,
-                    )
-                        : null,
+                    children: [
+                      for (var i = 0; i < whitelistChats.length; i++) ...[
+                        if (i > 0)
+                          Divider(
+                            indent: AppSpacing.md,
+                            endIndent: AppSpacing.md,
+                          ),
+                        SwitchListTile.adaptive(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                            vertical: AppSpacing.xxs,
+                          ),
+                          title: Text(
+                            whitelistChats[i].title,
+                            style: textTheme.titleSmall,
+                          ),
+                          subtitle: whitelistChats[i].subtitle != null
+                              ? Text(
+                                  whitelistChats[i].subtitle!,
+                                  style: textTheme.bodySmall,
+                                )
+                              : null,
+                          value: whitelistChats[i].isWhitelisted,
+                          onChanged: isEnabled
+                              ? (val) => onToggleChatWhitelist(
+                                    whitelistChats[i].chatId,
+                                    val,
+                                  )
+                              : null,
+                        ),
+                      ],
+                    ],
                   ),
-                ],
-              ],
-            ),
           ),
         ],
       ),
@@ -181,72 +207,5 @@ class DigitalTwinSettingsScreen extends StatelessWidget {
 
   VoidCallback widgetOnBack(BuildContext context) {
     return onBack ?? () => Navigator.of(context).maybePop();
-  }
-}
-
-class _ModeOptionTile extends StatelessWidget {
-  const _ModeOptionTile({
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return InkWell(
-      onTap: enabled ? onTap : null,
-      borderRadius: BorderRadius.circular(AppRadii.chip),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xs + 2),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              selected
-                  ? Icons.radio_button_checked_rounded
-                  : Icons.radio_button_unchecked_rounded,
-              size: 20,
-              color: !enabled
-                  ? scheme.onSurfaceVariant.withValues(alpha: 0.4)
-                  : selected
-                  ? scheme.primary
-                  : scheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: textTheme.titleSmall?.copyWith(
-                      color: enabled
-                          ? scheme.onSurface
-                          : scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

@@ -1,18 +1,75 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../src/rust/third_party/contexta_common/models.dart';
 import '../../state/chat_controller.dart';
 import '../../state/twin_memory_controller.dart';
 import '../profile/digital_twin_settings_screen.dart';
-import 'ui_mappers.dart';
 
-class ConnectedTwinSettingsScreen extends ConsumerWidget {
+class ConnectedTwinSettingsScreen extends ConsumerStatefulWidget {
   const ConnectedTwinSettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ConnectedTwinSettingsScreen> createState() =>
+      _ConnectedTwinSettingsScreenState();
+}
+
+class _ConnectedTwinSettingsScreenState
+    extends ConsumerState<ConnectedTwinSettingsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(ref.read(twinSettingsProvider.notifier).refresh());
+    });
+  }
+
+  Future<void> _persistSettings(
+    TwinSettingsDto current, {
+    bool? enabled,
+    bool? ghostTextEnabled,
+    bool? autoReplyWhenOffline,
+  }) async {
+    try {
+      await ref.read(twinSettingsProvider.notifier).updateSettings(
+            enabled: enabled ?? current.enabled,
+            ghostTextEnabled: ghostTextEnabled ?? current.ghostTextEnabled,
+            autoReplyWhenOffline:
+                autoReplyWhenOffline ?? current.autoReplyWhenOffline,
+            personaPrompt: current.personaPrompt,
+            activeFrom: current.activeFrom,
+            activeUntil: current.activeUntil,
+            autoReplyDelaySecs: current.autoReplyDelaySecs,
+          );
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось сохранить настройки двойника: $err')),
+      );
+    }
+  }
+
+  Future<void> _toggleChatWhitelist(String chatIdStr, bool whitelisted) async {
+    try {
+      await ref.read(chatsProvider.notifier).setTwinEnabled(
+        chatIds: [UuidValue.fromString(chatIdStr)],
+        enabled: whitelisted,
+      );
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось обновить чат для двойника: $err')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final settingsAsync = ref.watch(twinSettingsProvider);
     final chatsAsync = ref.watch(chatsProvider);
 
@@ -22,7 +79,20 @@ class ConnectedTwinSettingsScreen extends ConsumerWidget {
       ),
       error: (err, _) => Scaffold(
         appBar: AppBar(title: const Text('Цифровой двойник')),
-        body: Center(child: Text('Ошибка загрузки настроек: $err')),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Ошибка загрузки настроек: $err'),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () =>
+                    ref.read(twinSettingsProvider.notifier).refresh(),
+                child: const Text('Повторить'),
+              ),
+            ],
+          ),
+        ),
       ),
       data: (settings) {
         final chats = chatsAsync.asData?.value ?? const [];
@@ -39,7 +109,8 @@ class ConnectedTwinSettingsScreen extends ConsumerWidget {
 
         return DigitalTwinSettingsScreen(
           isEnabled: settings.enabled,
-          mode: mapTwinMode(settings.mode),
+          ghostTextEnabled: settings.ghostTextEnabled,
+          autoReplyWhenOffline: settings.autoReplyWhenOffline,
           whitelistChats: whitelist,
           onBack: () {
             if (context.canPop()) {
@@ -49,31 +120,16 @@ class ConnectedTwinSettingsScreen extends ConsumerWidget {
             }
           },
           onToggleEnabled: (enabled) {
-            final uiMode = mapTwinMode(settings.mode);
-            ref.read(twinSettingsProvider.notifier).updateSettings(
-                  enabled: enabled,
-                  mode: unmapTwinMode(uiMode, enabled: enabled),
-                  personaPrompt: settings.personaPrompt,
-                  activeFrom: settings.activeFrom,
-                  activeUntil: settings.activeUntil,
-                  autoReplyDelaySecs: settings.autoReplyDelaySecs,
-                );
+            unawaited(_persistSettings(settings, enabled: enabled));
           },
-          onChangeMode: (uiMode) {
-            ref.read(twinSettingsProvider.notifier).updateSettings(
-                  enabled: settings.enabled,
-                  mode: unmapTwinMode(uiMode, enabled: settings.enabled),
-                  personaPrompt: settings.personaPrompt,
-                  activeFrom: settings.activeFrom,
-                  activeUntil: settings.activeUntil,
-                  autoReplyDelaySecs: settings.autoReplyDelaySecs,
-                );
+          onToggleGhostText: (value) {
+            unawaited(_persistSettings(settings, ghostTextEnabled: value));
+          },
+          onToggleAutoReplyWhenOffline: (value) {
+            unawaited(_persistSettings(settings, autoReplyWhenOffline: value));
           },
           onToggleChatWhitelist: (chatIdStr, whitelisted) {
-            ref.read(chatsProvider.notifier).setTwinEnabled(
-              chatIds: [UuidValue.fromString(chatIdStr)],
-              enabled: whitelisted,
-            );
+            unawaited(_toggleChatWhitelist(chatIdStr, whitelisted));
           },
         );
       },

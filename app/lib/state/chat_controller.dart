@@ -240,35 +240,44 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
     required List<UuidValue> chatIds,
     required bool enabled,
   }) async {
-    await ref.read(chatRepositoryProvider).setTwinForChats(
-          chatIds: chatIds,
-          enabled: enabled,
-        );
-    final current = state.asData?.value;
-    if (current == null) return;
+    final previous = state.asData?.value;
     final setIds = chatIds.toSet();
-    state = AsyncData(
-      current
-          .map(
-            (chat) => setIds.contains(chat.id)
-                ? ChatSummary(
-                    id: chat.id,
-                    kind: chat.kind,
-                    title: chat.title,
-                    avatarUrl: chat.avatarUrl,
-                    lastMessagePreview: chat.lastMessagePreview,
-                    lastMessageAt: chat.lastMessageAt,
-                    unreadCount: chat.unreadCount,
-                    twinEnabled: enabled,
-                    isMuted: chat.isMuted,
-                    isArchived: chat.isArchived,
-                    isOnline: chat.isOnline,
-                    lastSeenAt: chat.lastSeenAt,
-                  )
-                : chat,
-          )
-          .toList(),
-    );
+    if (previous != null) {
+      state = AsyncData(
+        previous
+            .map(
+              (chat) => setIds.contains(chat.id)
+                  ? ChatSummary(
+                      id: chat.id,
+                      kind: chat.kind,
+                      title: chat.title,
+                      avatarUrl: chat.avatarUrl,
+                      lastMessagePreview: chat.lastMessagePreview,
+                      lastMessageAt: chat.lastMessageAt,
+                      unreadCount: chat.unreadCount,
+                      twinEnabled: enabled,
+                      isMuted: chat.isMuted,
+                      isArchived: chat.isArchived,
+                      isOnline: chat.isOnline,
+                      lastSeenAt: chat.lastSeenAt,
+                    )
+                  : chat,
+            )
+            .toList(),
+      );
+    }
+
+    try {
+      await ref.read(chatRepositoryProvider).setTwinForChats(
+            chatIds: chatIds,
+            enabled: enabled,
+          );
+    } catch (_) {
+      if (previous != null) {
+        state = AsyncData(previous);
+      }
+      rethrow;
+    }
   }
 }
 

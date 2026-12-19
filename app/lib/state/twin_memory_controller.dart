@@ -266,28 +266,75 @@ final twinAndFraudProvider =
 class TwinSettingsNotifier extends AsyncNotifier<TwinSettingsDto> {
   @override
   Future<TwinSettingsDto> build() {
+    // Re-fetch real Twin settings whenever the authenticated user changes.
+    ref.watch(authControllerProvider.select((s) => s.profile?.id));
     return ref.read(twinAndEventsRepositoryProvider).getTwinSettings();
+  }
+
+  /// Refreshes Twin settings from the backend without blanking out already-loaded UI.
+  Future<void> refresh() async {
+    try {
+      final fetched =
+          await ref.read(twinAndEventsRepositoryProvider).getTwinSettings();
+      state = AsyncData(fetched);
+    } catch (err, st) {
+      if (!state.hasValue) {
+        state = AsyncError(err, st);
+      }
+    }
   }
 
   Future<void> updateSettings({
     required bool enabled,
-    required TwinMode mode,
+    required bool ghostTextEnabled,
+    required bool autoReplyWhenOffline,
     required String personaPrompt,
     String? activeFrom,
     String? activeUntil,
     required int autoReplyDelaySecs,
   }) async {
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(
-      () => ref.read(twinAndEventsRepositoryProvider).updateTwinSettings(
-            enabled: enabled,
-            mode: mode,
-            personaPrompt: personaPrompt,
-            activeFrom: activeFrom,
-            activeUntil: activeUntil,
-            autoReplyDelaySecs: autoReplyDelaySecs,
-          ),
+    final previous = state.asData?.value;
+    final derivedMode = !enabled
+        ? TwinMode.off
+        : autoReplyWhenOffline
+            ? TwinMode.autoReply
+            : ghostTextEnabled
+                ? TwinMode.suggest
+                : TwinMode.off;
+
+    // Optimistic update so switches respond instantaneously without a full-screen spinner.
+    final optimistic = TwinSettingsDto(
+      enabled: enabled,
+      mode: derivedMode,
+      ghostTextEnabled: ghostTextEnabled,
+      autoReplyWhenOffline: autoReplyWhenOffline,
+      personaPrompt: personaPrompt,
+      activeFrom: activeFrom,
+      activeUntil: activeUntil,
+      autoReplyDelaySecs: autoReplyDelaySecs,
+      updatedAt: DateTime.now(),
     );
+    state = AsyncData(optimistic);
+
+    try {
+      final saved =
+          await ref.read(twinAndEventsRepositoryProvider).updateTwinSettings(
+                enabled: enabled,
+                mode: derivedMode,
+                ghostTextEnabled: ghostTextEnabled,
+                autoReplyWhenOffline: autoReplyWhenOffline,
+                personaPrompt: personaPrompt,
+                activeFrom: activeFrom,
+                activeUntil: activeUntil,
+                autoReplyDelaySecs: autoReplyDelaySecs,
+              );
+      state = AsyncData(saved);
+    } catch (_) {
+      if (previous != null) {
+        state = AsyncData(previous);
+      }
+      rethrow;
+    }
   }
 
   Future<void> dismissAlert(UuidValue alertId) async {
