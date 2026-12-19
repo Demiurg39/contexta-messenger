@@ -167,7 +167,7 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
                   final peer = await ref
                       .read(authRepositoryProvider)
                       .lookupUser(query: q);
-                  await ref.read(chatRepositoryProvider).addContact(
+                  await ref.read(contactsProvider.notifier).addContact(
                         contactUserId: peer.id,
                         nickname: nickCtrl.text.trim().isEmpty
                             ? null
@@ -230,17 +230,30 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
     final isDesktop =
         MediaQuery.sizeOf(context).width >= AppSpacing.desktopSplitBreakpoint;
 
-    final contactsFromChats = chats
-        .where((c) => c.kind == rust.ChatKind.direct)
-        .map(
-          (c) => ContactItemModel(
-            id: c.id.uuid,
-            displayName: c.title,
-            username: c.lastMessagePreview ?? '',
-            isTwinEnabled: c.twinEnabled,
-          ),
-        )
-        .toList();
+    final contactsAsync = ref.watch(contactsProvider);
+    final rawContacts = contactsAsync.asData?.value ?? const <rust.ContactDto>[];
+    final uiContacts = rawContacts.map((c) {
+      final live = presenceState.presenceForUser(c.contactUserId);
+      final isOnline = live?.isOnline ?? c.profile.isOnline;
+      final lastSeenAt = live?.lastSeenAt ?? c.profile.lastSeenAt;
+      final rawHandle = c.profile.username?.trim() ?? '';
+      final formattedHandle = rawHandle.isEmpty
+          ? ''
+          : (rawHandle.startsWith('@') ? rawHandle : '@$rawHandle');
+      final statusText = isOnline
+          ? 'в сети'
+          : (lastSeenAt != null
+              ? 'был(а) в ${formatShortTime(lastSeenAt)}'
+              : null);
+      return ContactItemModel(
+        id: c.contactUserId.uuid,
+        displayName: ContactsNotifier.displayNameFor(c),
+        username: formattedHandle,
+        statusText: statusText,
+        avatarUrl: c.profile.avatarUrl,
+        isOnline: isOnline,
+      );
+    }).toList();
 
     final Widget tabBody = switch (_currentTab) {
       ui.MainNavTab.chats => ChatsTab(
@@ -290,16 +303,32 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
           },
         ),
       ui.MainNavTab.contacts => ContactsTab(
-          contacts: contactsFromChats,
+          contacts: uiContacts,
           onInviteContact: () => _showAddContactDialog(context),
-          onContactTap: (contact) {
-            final chatUuid = UuidValue.fromString(contact.id);
-            setState(() {
-              _activeChatId = chatUuid;
-              _currentTab = ui.MainNavTab.chats;
-            });
-            if (!isDesktop) {
-              context.push(AppRoutes.chatDetailPath(chatUuid.uuid));
+          onContactTap: (contact) async {
+            try {
+              final peerUuid = UuidValue.fromString(contact.id);
+              final directChat = await ref
+                  .read(chatsProvider.notifier)
+                  .createChat(
+                    kind: rust.ChatKind.direct,
+                    memberIds: [peerUuid],
+                  );
+              if (!mounted) return;
+              setState(() {
+                _activeChatId = directChat.id;
+                _currentTab = ui.MainNavTab.chats;
+              });
+              if (!isDesktop && context.mounted) {
+                context.push(AppRoutes.chatDetailPath(directChat.id.uuid));
+              }
+            } catch (e) {
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  SnackBar(content: Text('Не удалось открыть чат: $e')),
+                );
             }
           },
         ),

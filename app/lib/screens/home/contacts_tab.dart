@@ -12,6 +12,7 @@ class ContactItemModel {
     this.statusText,
     this.avatarUrl,
     this.isTwinEnabled = false,
+    this.isOnline = false,
   });
 
   final String id;
@@ -20,6 +21,7 @@ class ContactItemModel {
   final String? statusText;
   final String? avatarUrl;
   final bool isTwinEnabled;
+  final bool isOnline;
 }
 
 class ContactsTab extends StatefulWidget {
@@ -62,12 +64,16 @@ class _ContactsTabState extends State<ContactsTab> {
     final ext = context.messengerExt;
 
     final q = _query.trim().toLowerCase();
-    final filtered = q.isEmpty
-        ? widget.contacts
-        : widget.contacts.where((c) {
-      return c.displayName.toLowerCase().contains(q) ||
-          c.username.toLowerCase().contains(q);
-    }).toList();
+    final filtered = (q.isEmpty
+            ? List<ContactItemModel>.from(widget.contacts)
+            : widget.contacts.where((c) {
+                return c.displayName.toLowerCase().contains(q) ||
+                    c.username.toLowerCase().contains(q);
+              }).toList())
+      ..sort(
+        (a, b) =>
+            a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+      );
 
     return Scaffold(
       appBar: AppBar(
@@ -103,76 +109,152 @@ class _ContactsTabState extends State<ContactsTab> {
           Expanded(
             child: filtered.isEmpty
                 ? Center(
-              child: Text(
-                'Контакты не найдены',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            )
-                : ListView.separated(
-              padding: EdgeInsets.only(bottom: widget.bottomPadding),
-              itemCount: filtered.length,
-              separatorBuilder: (_, _) => Padding(
-                padding: const EdgeInsets.only(
-                  left: 76,
-                  right: AppSpacing.md,
-                ),
-                child: Divider(height: 1, color: ext.hairlineBorder),
-              ),
-              itemBuilder: (context, index) {
-                final contact = filtered[index];
-                return ListTile(
-                  onTap: () => widget.onContactTap(contact),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.xxs + 2,
-                  ),
-                  leading: CircleAvatar(
-                    radius: 22,
-                    backgroundColor: scheme.secondaryContainer,
-                    foregroundColor: scheme.onSecondaryContainer,
-                    backgroundImage: contact.avatarUrl != null &&
-                        contact.avatarUrl!.isNotEmpty
-                        ? NetworkImage(contact.avatarUrl!)
-                        : null,
-                    child: contact.avatarUrl == null ||
-                        contact.avatarUrl!.isEmpty
-                        ? Text(
-                      _initials(contact.displayName),
-                      style: textTheme.titleSmall,
-                    )
-                        : null,
-                  ),
-                  title: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          contact.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleSmall,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          q.isEmpty ? 'Контактов пока нет' : 'Контакты не найдены',
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                      if (contact.isTwinEnabled) ...[
-                        const SizedBox(width: 5),
-                        Icon(
-                          Icons.auto_awesome_rounded,
-                          size: 14,
-                          color: ext.twinIndicator,
-                        ),
+                        if (q.isEmpty && widget.onInviteContact != null) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          FilledButton.tonalIcon(
+                            onPressed: widget.onInviteContact,
+                            icon: const Icon(
+                              Icons.person_add_alt_1_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('Добавить контакт'),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
+                  )
+                : ListView.separated(
+                    padding: EdgeInsets.only(bottom: widget.bottomPadding),
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => Padding(
+                      padding: const EdgeInsets.only(
+                        left: 76,
+                        right: AppSpacing.md,
+                      ),
+                      child: Divider(height: 1, color: ext.hairlineBorder),
+                    ),
+                    itemBuilder: (context, index) {
+                      final contact = filtered[index];
+                      final handle = contact.username.trim();
+                      final presenceLabel = contact.isOnline
+                          ? 'в сети'
+                          : (contact.statusText?.trim().isNotEmpty == true
+                              ? contact.statusText!.trim()
+                              : null);
+                      return ListTile(
+                        onTap: () => widget.onContactTap(contact),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: AppSpacing.xxs + 2,
+                        ),
+                        leading: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            CircleAvatar(
+                              radius: 22,
+                              backgroundColor: scheme.secondaryContainer,
+                              foregroundColor: scheme.onSecondaryContainer,
+                              backgroundImage: contact.avatarUrl != null &&
+                                      contact.avatarUrl!.isNotEmpty
+                                  ? NetworkImage(contact.avatarUrl!)
+                                  : null,
+                              child: contact.avatarUrl == null ||
+                                      contact.avatarUrl!.isEmpty
+                                  ? Text(
+                                      _initials(contact.displayName),
+                                      style: textTheme.titleSmall,
+                                    )
+                                  : null,
+                            ),
+                            if (contact.isOnline)
+                              Positioned(
+                                right: -1,
+                                bottom: -1,
+                                child: Container(
+                                  width: 12,
+                                  height: 12,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF22C55E),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: scheme.surface,
+                                      width: 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                contact.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleSmall,
+                              ),
+                            ),
+                            if (handle.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  handle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        subtitle: presenceLabel == null
+                            ? null
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (contact.isOnline) ...[
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF22C55E),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                  ],
+                                  Flexible(
+                                    child: Text(
+                                      presenceLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: contact.isOnline
+                                            ? const Color(0xFF16A34A)
+                                            : scheme.onSurfaceVariant,
+                                        fontWeight: contact.isOnline
+                                            ? FontWeight.w500
+                                            : FontWeight.w400,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      );
+                    },
                   ),
-                  subtitle: Text(
-                    contact.statusText ?? contact.username,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall,
-                  ),
-                );
-              },
-            ),
           ),
         ],
       ),

@@ -301,6 +301,62 @@ final chatsProvider = AsyncNotifierProvider<ChatsNotifier, List<ChatSummary>>(
   ChatsNotifier.new,
 );
 
+class ContactsNotifier extends AsyncNotifier<List<ContactDto>> {
+  @override
+  Future<List<ContactDto>> build() async {
+    ref.watch(authControllerProvider.select((s) => s.profile?.id));
+    final contacts = await ref.read(chatRepositoryProvider).getContacts();
+    return _sortAlphabetically(contacts);
+  }
+
+  static String displayNameFor(ContactDto c) {
+    final nick = c.nickname?.trim();
+    if (nick != null && nick.isNotEmpty) return nick;
+    final display = c.profile.displayName?.trim();
+    if (display != null && display.isNotEmpty) return display;
+    final first = c.profile.firstName?.trim();
+    if (first != null && first.isNotEmpty) return first;
+    return c.profile.phone;
+  }
+
+  static List<ContactDto> _sortAlphabetically(List<ContactDto> items) {
+    final sorted = List<ContactDto>.from(items.where((c) => !c.isBlocked));
+    sorted.sort(
+      (a, b) => displayNameFor(a)
+          .toLowerCase()
+          .compareTo(displayNameFor(b).toLowerCase()),
+    );
+    return sorted;
+  }
+
+  Future<void> refresh() async {
+    try {
+      final fetched = await ref.read(chatRepositoryProvider).getContacts();
+      state = AsyncData(_sortAlphabetically(fetched));
+    } catch (err, st) {
+      if (!state.hasValue) {
+        state = AsyncError(err, st);
+      }
+    }
+  }
+
+  Future<void> addContact({
+    required UuidValue contactUserId,
+    String? nickname,
+  }) async {
+    await ref.read(chatRepositoryProvider).addContact(
+          contactUserId: contactUserId,
+          nickname: nickname,
+        );
+    await refresh();
+  }
+}
+
+final contactsProvider =
+    AsyncNotifierProvider<ContactsNotifier, List<ContactDto>>(
+  ContactsNotifier.new,
+);
+
 class ChatMessagesQuery {
   const ChatMessagesQuery({
     required this.chatId,
