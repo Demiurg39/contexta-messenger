@@ -74,7 +74,10 @@ ui.FraudAlertModel mapFraudAlert(rust.FraudAlertDto alert) {
   );
 }
 
-ui.ChatListItemModel mapChatSummary(rust.ChatSummary chat) {
+ui.ChatListItemModel mapChatSummary(
+  rust.ChatSummary chat, {
+  bool isTyping = false,
+}) {
   return ui.ChatListItemModel(
     id: chat.id.uuid,
     title: chat.title,
@@ -85,6 +88,8 @@ ui.ChatListItemModel mapChatSummary(rust.ChatSummary chat) {
     unreadCount: chat.unreadCount,
     isMuted: chat.isMuted,
     isTwinActive: chat.twinEnabled,
+    isOnline: chat.kind == rust.ChatKind.direct && chat.isOnline,
+    isTyping: isTyping,
   );
 }
 
@@ -310,6 +315,7 @@ ProfileFormData mapProfileToFormData(rust.UserProfile? profile) {
     bio: profile.bio ?? '',
     birthDate: profile.birthday ?? '',
     avatarUrl: profile.avatarUrl,
+    gender: profile.gender,
   );
 }
 

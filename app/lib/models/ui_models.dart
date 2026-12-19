@@ -49,6 +49,8 @@ class ChatListItemModel {
     this.isTwinActive = false,
     this.isOutgoingLast = false,
     this.deliveryStatus = DeliveryStatus.read,
+    this.isOnline = false,
+    this.isTyping = false,
   });
 
   final String id;
@@ -63,6 +65,8 @@ class ChatListItemModel {
   final bool isTwinActive;
   final bool isOutgoingLast;
   final DeliveryStatus deliveryStatus;
+  final bool isOnline;
+  final bool isTyping;
 }
 
 @immutable

@@ -50,6 +50,7 @@ class ChatListTile extends StatelessWidget {
                 avatarUrl: item.avatarUrl,
                 isTwinActive: item.isTwinActive,
                 isSelected: isSelected,
+                isOnline: item.isOnline,
               ),
               const SizedBox(width: AppSpacing.sm + 2),
               Expanded(
@@ -103,11 +104,18 @@ class ChatListTile extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            item.lastMessagePreview,
+                            item.isTyping
+                                ? 'печатает...'
+                                : item.lastMessagePreview,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.bodyMedium?.copyWith(
-                              color: scheme.onSurfaceVariant,
+                              color: item.isTyping
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant,
+                              fontStyle: item.isTyping
+                                  ? FontStyle.italic
+                                  : FontStyle.normal,
                             ),
                           ),
                         ),
@@ -164,6 +172,7 @@ class _AvatarWithTwinBadge extends StatelessWidget {
     required this.avatarUrl,
     required this.isTwinActive,
     required this.isSelected,
+    required this.isOnline,
   });
 
   final String title;
@@ -171,6 +180,7 @@ class _AvatarWithTwinBadge extends StatelessWidget {
   final String? avatarUrl;
   final bool isTwinActive;
   final bool isSelected;
+  final bool isOnline;
 
   String _computedInitials() {
     if (initials.trim().isNotEmpty) return initials.trim();
@@ -206,6 +216,21 @@ class _AvatarWithTwinBadge extends StatelessWidget {
           )
               : null,
         ),
+        if (isOnline)
+          Positioned(
+            right: -1,
+            top: isTwinActive ? -1 : null,
+            bottom: isTwinActive ? null : -1,
+            child: Container(
+              width: 13,
+              height: 13,
+              decoration: BoxDecoration(
+                color: const Color(0xFF22C55E),
+                shape: BoxShape.circle,
+                border: Border.all(color: scheme.surface, width: 2),
+              ),
+            ),
+          ),
         if (isTwinActive)
           Positioned(
             right: -2,

@@ -38,15 +38,65 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
   final Set<String> _transcribingIds = <String>{};
   String? _observedServerDraft;
   String? _acceptedServerDraft;
+  bool _isSendingTyping = false;
+  DateTime? _lastTypingSentAt;
+  Timer? _typingIdleTimer;
 
   @override
   void didUpdateWidget(covariant ConnectedChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chatId != widget.chatId) {
+      _stopTypingImmediately(chatIdOverride: oldWidget.chatId);
       _selectedThreadId = null;
       _observedServerDraft = null;
       _acceptedServerDraft = null;
     }
+  }
+
+  @override
+  void dispose() {
+    _stopTypingImmediately();
+    super.dispose();
+  }
+
+  void _handleComposerTextChanged(String text) {
+    if (text.trim().isEmpty) {
+      _stopTypingImmediately();
+      return;
+    }
+    final now = DateTime.now();
+    if (!_isSendingTyping ||
+        _lastTypingSentAt == null ||
+        now.difference(_lastTypingSentAt!) >= const Duration(seconds: 3)) {
+      _isSendingTyping = true;
+      _lastTypingSentAt = now;
+      unawaited(
+        ref
+            .read(twinAndEventsRepositoryProvider)
+            .sendTyping(chatId: widget.chatId.uuid, isTyping: true)
+            .catchError((_) {}),
+      );
+    }
+    _typingIdleTimer?.cancel();
+    _typingIdleTimer = Timer(
+      const Duration(seconds: 4),
+      _stopTypingImmediately,
+    );
+  }
+
+  void _stopTypingImmediately({UuidValue? chatIdOverride}) {
+    _typingIdleTimer?.cancel();
+    _typingIdleTimer = null;
+    if (!_isSendingTyping) return;
+    _isSendingTyping = false;
+    _lastTypingSentAt = null;
+    final targetChatId = (chatIdOverride ?? widget.chatId).uuid;
+    unawaited(
+      ref
+          .read(twinAndEventsRepositoryProvider)
+          .sendTyping(chatId: targetChatId, isTyping: false)
+          .catchError((_) {}),
+    );
   }
 
   Future<String?> _handleRequestLocalCompletion(String prefix) {
@@ -245,6 +295,35 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
     final currentUserId = ref.watch(
       authControllerProvider.select((s) => s.profile?.id),
     );
+    final chatInfo = ref.watch(chatInfoProvider(widget.chatId)).asData?.value;
+    final presenceState = ref.watch(presenceAndTypingProvider);
+    final peerProfile = chatInfo?.peerProfile;
+    final livePeerPresence = presenceState.presenceForUser(peerProfile?.id);
+    final isPeerTyping = presenceState.isAnyoneTyping(
+      widget.chatId,
+      excludeUserId: currentUserId,
+    );
+    final isDirect = (chat?.kind ?? chatInfo?.chat.kind) != rust.ChatKind.group;
+    final isPeerOnline = isDirect &&
+        (livePeerPresence?.isOnline ??
+            peerProfile?.isOnline ??
+            chat?.isOnline ??
+            false);
+    final lastSeenAt =
+        livePeerPresence?.lastSeenAt ?? peerProfile?.lastSeenAt ?? chat?.lastSeenAt;
+
+    String? headerSubtitle;
+    if (isPeerTyping) {
+      headerSubtitle = 'печатает...';
+    } else if (isPeerOnline) {
+      headerSubtitle = 'в сети';
+    } else if (isDirect && lastSeenAt != null) {
+      headerSubtitle = 'был(а) в ${formatShortTime(lastSeenAt)}';
+    } else if (!isDirect && chatInfo != null && chatInfo.memberCount > 0) {
+      headerSubtitle = 'Участников: ${chatInfo.memberCount}';
+    } else if (chat?.twinEnabled == true) {
+      headerSubtitle = 'Цифровой двойник активен';
+    }
 
     final rawMessages =
         messagesAsync.asData?.value ?? const <rust.MessageDto>[];
@@ -267,7 +346,9 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
 
     return ChatScreen(
       chatTitle: chatTitle,
-      chatSubtitle: isTwinActive ? 'Цифровой двойник активен' : null,
+      chatSubtitle: headerSubtitle,
+      isPeerOnline: isPeerOnline,
+      isPeerTyping: isPeerTyping,
       avatarUrl: chat?.avatarUrl,
       initials: computeInitials(chatTitle),
       messages: uiMessages,
@@ -314,6 +395,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
           );
         }
       },
+      onTextChanged: _handleComposerTextChanged,
       onRequestLocalCompletion: _handleRequestLocalCompletion,
       onRequestServerSuggestion: _handleRequestServerSuggestion,
       twinNeedsOwnerReason: twinNeedsOwnerReason,
@@ -321,6 +403,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
           .read(twinAndFraudProvider.notifier)
           .clearNeedsOwner(widget.chatId),
       onSendText: (text) {
+        _stopTypingImmediately();
         final draft = _observedServerDraft ?? ghostText;
         final wasAccepted = _acceptedServerDraft != null;
         _observedServerDraft = null;

@@ -198,6 +198,7 @@ class AuthController extends Notifier<AuthSessionState> {
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   }) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
@@ -208,6 +209,7 @@ class AuthController extends Notifier<AuthSessionState> {
             bio: _cleanOptional(bio),
             birthday: _cleanOptional(birthday),
             avatarUrl: _cleanOptional(avatarUrl),
+            gender: gender,
           );
       state = state.copyWith(
         isAuthenticated: true,
@@ -230,6 +232,7 @@ class AuthController extends Notifier<AuthSessionState> {
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   }) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
@@ -240,6 +243,7 @@ class AuthController extends Notifier<AuthSessionState> {
             bio: _cleanOptional(bio),
             birthday: _cleanOptional(birthday),
             avatarUrl: _cleanOptional(avatarUrl),
+            gender: gender,
           );
       state = state.copyWith(
         isProfileComplete: updated.isProfileComplete,

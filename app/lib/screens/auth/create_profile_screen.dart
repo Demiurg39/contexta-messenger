@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../src/rust/third_party/contexta_common/models.dart';
 import '../../theme/app_tokens.dart';
 
 @immutable
@@ -9,12 +10,14 @@ class NewProfileSubmission {
     this.lastName = '',
     this.username = '',
     this.avatarPath,
+    this.gender = UserGender.unspecified,
   });
 
   final String firstName;
   final String lastName;
   final String username;
   final String? avatarPath;
+  final UserGender gender;
 }
 
 class CreateProfileScreen extends StatefulWidget {
@@ -42,6 +45,7 @@ class _CreateProfileScreenState extends State<CreateProfileScreen> {
   final TextEditingController _firstNameCtrl = TextEditingController();
   final TextEditingController _lastNameCtrl = TextEditingController();
   final TextEditingController _usernameCtrl = TextEditingController();
+  UserGender _selectedGender = UserGender.unspecified;
 
   @override
   void dispose() {
@@ -66,6 +70,7 @@ class _CreateProfileScreenState extends State<CreateProfileScreen> {
         lastName: _lastNameCtrl.text.trim(),
         username: _normalizeUsername(_usernameCtrl.text),
         avatarPath: widget.avatarPreviewUrl,
+        gender: _selectedGender,
       ),
     );
   }
@@ -204,6 +209,38 @@ class _CreateProfileScreenState extends State<CreateProfileScreen> {
                       }
                       return null;
                     },
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'Пол',
+                    style: textTheme.labelLarge?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  SegmentedButton<UserGender>(
+                    key: const Key('create_profile_gender_selector'),
+                    segments: const [
+                      ButtonSegment<UserGender>(
+                        value: UserGender.unspecified,
+                        label: Text('Не указан'),
+                      ),
+                      ButtonSegment<UserGender>(
+                        value: UserGender.male,
+                        label: Text('Мужской'),
+                      ),
+                      ButtonSegment<UserGender>(
+                        value: UserGender.female,
+                        label: Text('Женский'),
+                      ),
+                    ],
+                    selected: <UserGender>{_selectedGender},
+                    onSelectionChanged: widget.isLoading
+                        ? null
+                        : (selection) {
+                            if (selection.isEmpty) return;
+                            setState(() => _selectedGender = selection.first);
+                          },
                   ),
                   const SizedBox(height: AppSpacing.xl),
                   SizedBox(

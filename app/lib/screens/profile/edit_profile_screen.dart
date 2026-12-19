@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../src/rust/third_party/contexta_common/models.dart';
 import '../../theme/app_tokens.dart';
 
 @immutable
@@ -11,6 +12,7 @@ class ProfileFormData {
     this.bio = '',
     this.birthDate = '',
     this.avatarUrl,
+    this.gender = UserGender.unspecified,
   });
 
   final String firstName;
@@ -19,6 +21,7 @@ class ProfileFormData {
   final String bio;
   final String birthDate;
   final String? avatarUrl;
+  final UserGender gender;
 }
 
 class EditProfileScreen extends StatefulWidget {
@@ -50,6 +53,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _usernameCtrl;
   late final TextEditingController _bioCtrl;
   late final TextEditingController _birthDateCtrl;
+  late UserGender _selectedGender;
 
   @override
   void initState() {
@@ -59,6 +63,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _usernameCtrl = TextEditingController(text: widget.initialData.username);
     _bioCtrl = TextEditingController(text: widget.initialData.bio);
     _birthDateCtrl = TextEditingController(text: widget.initialData.birthDate);
+    _selectedGender = widget.initialData.gender;
   }
 
   @override
@@ -88,6 +93,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         bio: _bioCtrl.text.trim(),
         birthDate: _birthDateCtrl.text.trim(),
         avatarUrl: widget.initialData.avatarUrl,
+        gender: _selectedGender,
       ),
     );
   }
@@ -257,6 +263,42 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 labelText: 'Дата рождения',
                 hintText: 'Например, 05.08.2007',
               ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Пол',
+              style: textTheme.labelLarge?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            SegmentedButton<UserGender>(
+              key: const Key('edit_profile_gender_selector'),
+              segments: const [
+                ButtonSegment<UserGender>(
+                  value: UserGender.unspecified,
+                  label: Text('Не указан'),
+                ),
+                ButtonSegment<UserGender>(
+                  value: UserGender.male,
+                  label: Text('Мужской'),
+                ),
+                ButtonSegment<UserGender>(
+                  value: UserGender.female,
+                  label: Text('Женский'),
+                ),
+              ],
+              selected: <UserGender>{
+                _selectedGender == UserGender.other
+                    ? UserGender.unspecified
+                    : _selectedGender,
+              },
+              onSelectionChanged: widget.isSaving
+                  ? null
+                  : (selection) {
+                      if (selection.isEmpty) return;
+                      setState(() => _selectedGender = selection.first);
+                    },
             ),
           ],
         ),

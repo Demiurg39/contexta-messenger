@@ -72,6 +72,9 @@ String formatMessagePreview(MessageDto message) {
 class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
   @override
   Future<List<ChatSummary>> build() async {
+    ref.onDispose(() {
+      _presenceRefreshDebounce?.cancel();
+    });
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData(_handleServerEvent);
     });
@@ -81,10 +84,23 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
   }
 
   bool _refreshInFlight = false;
+  Timer? _presenceRefreshDebounce;
+
+  void _schedulePresenceRefresh() {
+    _presenceRefreshDebounce?.cancel();
+    _presenceRefreshDebounce = Timer(const Duration(seconds: 2), () {
+      unawaited(_refreshSilently());
+    });
+  }
 
   void _handleServerEvent(ServerEvent event) {
     final current = state.asData?.value;
     if (current == null) return;
+
+    if (event case ServerEvent_PresenceChanged()) {
+      _schedulePresenceRefresh();
+      return;
+    }
 
     if (event case ServerEvent_ChatCreated(:final chat)) {
       final exists = current.any((c) => c.id == chat.id);
@@ -756,4 +772,130 @@ class WsConnectionNotifier extends Notifier<ConnectionState> {
 final wsConnectionStateProvider =
     NotifierProvider<WsConnectionNotifier, ConnectionState>(
   WsConnectionNotifier.new,
+);
+
+class UserPresenceInfo {
+  const UserPresenceInfo({
+    required this.isOnline,
+    this.lastSeenAt,
+  });
+
+  final bool isOnline;
+  final DateTime? lastSeenAt;
+}
+
+class PresenceAndTypingState {
+  const PresenceAndTypingState({
+    this.presenceByUserId = const <String, UserPresenceInfo>{},
+    this.typingUsersByChat = const <String, Set<String>>{},
+  });
+
+  final Map<String, UserPresenceInfo> presenceByUserId;
+  final Map<String, Set<String>> typingUsersByChat;
+
+  UserPresenceInfo? presenceForUser(UuidValue? userId) {
+    if (userId == null) return null;
+    return presenceByUserId[userId.uuid.toLowerCase()];
+  }
+
+  bool isAnyoneTyping(UuidValue chatId, {UuidValue? excludeUserId}) {
+    final users = typingUsersByChat[chatId.uuid.toLowerCase()];
+    if (users == null || users.isEmpty) return false;
+    final excluded = excludeUserId?.uuid.toLowerCase();
+    if (excluded == null) return true;
+    return users.any((u) => u != excluded);
+  }
+
+  PresenceAndTypingState copyWith({
+    Map<String, UserPresenceInfo>? presenceByUserId,
+    Map<String, Set<String>>? typingUsersByChat,
+  }) {
+    return PresenceAndTypingState(
+      presenceByUserId: presenceByUserId ?? this.presenceByUserId,
+      typingUsersByChat: typingUsersByChat ?? this.typingUsersByChat,
+    );
+  }
+}
+
+class PresenceAndTypingNotifier extends Notifier<PresenceAndTypingState> {
+  final Map<String, Timer> _typingExpiryTimers = <String, Timer>{};
+
+  @override
+  PresenceAndTypingState build() {
+    ref.onDispose(() {
+      for (final timer in _typingExpiryTimers.values) {
+        timer.cancel();
+      }
+      _typingExpiryTimers.clear();
+    });
+    ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
+      next.whenData(_onEvent);
+    });
+    return const PresenceAndTypingState();
+  }
+
+  void _onEvent(ServerEvent event) {
+    if (event case ServerEvent_PresenceChanged(
+      :final userId,
+      :final isOnline,
+      :final lastSeenAt,
+    )) {
+      final key = userId.uuid.toLowerCase();
+      final nextPresence =
+          Map<String, UserPresenceInfo>.from(state.presenceByUserId);
+      nextPresence[key] = UserPresenceInfo(
+        isOnline: isOnline,
+        lastSeenAt: lastSeenAt,
+      );
+      state = state.copyWith(presenceByUserId: nextPresence);
+    } else if (event case ServerEvent_TypingChanged(
+      :final chatId,
+      :final userId,
+      :final isTyping,
+    )) {
+      _setTyping(
+        chatKey: chatId.uuid.toLowerCase(),
+        userKey: userId.uuid.toLowerCase(),
+        isTyping: isTyping,
+      );
+    } else if (event case ServerEvent_MessageReceived(:final message)) {
+      _setTyping(
+        chatKey: message.chatId.uuid.toLowerCase(),
+        userKey: message.senderId.uuid.toLowerCase(),
+        isTyping: false,
+      );
+    }
+  }
+
+  void _setTyping({
+    required String chatKey,
+    required String userKey,
+    required bool isTyping,
+  }) {
+    final timerKey = '$chatKey:$userKey';
+    _typingExpiryTimers.remove(timerKey)?.cancel();
+
+    final nextTyping = <String, Set<String>>{
+      for (final e in state.typingUsersByChat.entries)
+        e.key: Set<String>.from(e.value),
+    };
+    final users = nextTyping.putIfAbsent(chatKey, () => <String>{});
+    final changed = isTyping ? users.add(userKey) : users.remove(userKey);
+    if (users.isEmpty) {
+      nextTyping.remove(chatKey);
+    }
+    if (isTyping) {
+      _typingExpiryTimers[timerKey] = Timer(const Duration(seconds: 6), () {
+        _setTyping(chatKey: chatKey, userKey: userKey, isTyping: false);
+      });
+    }
+    if (changed) {
+      state = state.copyWith(typingUsersByChat: nextTyping);
+    }
+  }
+}
+
+final presenceAndTypingProvider =
+    NotifierProvider<PresenceAndTypingNotifier, PresenceAndTypingState>(
+  PresenceAndTypingNotifier.new,
 );

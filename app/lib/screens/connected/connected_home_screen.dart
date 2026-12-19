@@ -193,6 +193,7 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
     ref.watch(twinAndFraudProvider);
     ref.watch(chatThreadsProvider);
     ref.watch(wsConnectionStateProvider);
+    final presenceState = ref.watch(presenceAndTypingProvider);
 
     final chatsAsync = ref.watch(chatsProvider);
     final selectedUuids = ref.watch(chatSelectionProvider);
@@ -200,7 +201,18 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
     final authState = ref.watch(authControllerProvider);
 
     final chats = chatsAsync.asData?.value ?? const <rust.ChatSummary>[];
-    final uiChats = chats.map(mapChatSummary).toList();
+    final currentUserId = authState.profile?.id;
+    final uiChats = chats
+        .map(
+          (c) => mapChatSummary(
+            c,
+            isTyping: presenceState.isAnyoneTyping(
+              c.id,
+              excludeUserId: currentUserId,
+            ),
+          ),
+        )
+        .toList();
     final selectedStrIds = selectedUuids.map((u) => u.uuid).toSet();
     final unreadChatsCount = chats.where((c) => c.unreadCount > 0).length;
 
@@ -324,6 +336,7 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
                       bio: form.bio,
                       birthday: form.birthDate,
                       avatarUrl: form.avatarUrl,
+                      gender: form.gender,
                     );
             if (mounted && updated != null) {
               setState(() => _currentTab = ui.MainNavTab.chats);

@@ -84,6 +84,7 @@ class ConnectedCreateProfileScreen extends ConsumerWidget {
                   lastName: submission.lastName,
                   username: submission.username,
                   avatarUrl: submission.avatarPath,
+                  gender: submission.gender,
                 );
         if (!context.mounted || updated == null) return;
         context.go(AppRoutes.chats);

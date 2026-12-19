@@ -25,6 +25,8 @@ class ChatScreen extends StatefulWidget {
     required this.onSendText,
     required this.onVoiceRecorded,
     this.chatSubtitle,
+    this.isPeerOnline = false,
+    this.isPeerTyping = false,
     this.avatarUrl,
     this.initials = '',
     this.isTwinActive = false,
@@ -58,6 +60,8 @@ class ChatScreen extends StatefulWidget {
 
   final String chatTitle;
   final String? chatSubtitle;
+  final bool isPeerOnline;
+  final bool isPeerTyping;
   final String? avatarUrl;
   final String initials;
   final List<ChatMessageItemModel> messages;
@@ -260,7 +264,44 @@ class _ChatScreenState extends State<ChatScreen> {
                           ],
                         ],
                       ),
-                      if (widget.chatSubtitle != null &&
+                      if (widget.isPeerTyping)
+                        Text(
+                          'печатает...',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.labelSmall?.copyWith(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w500,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        )
+                      else if (widget.isPeerOnline)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF22C55E),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                widget.chatSubtitle ?? 'в сети',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: const Color(0xFF16A34A),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      else if (widget.chatSubtitle != null &&
                           widget.chatSubtitle!.isNotEmpty)
                         Text(
                           widget.chatSubtitle!,
