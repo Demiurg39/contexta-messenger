@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE twin_settings SET mode = 'auto_reply', auto_reply_when_offline = TRUE WHERE user_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c09a70e9118450636c404c426d32837ac5ff54ad07b9766fc759e755e90338ff"
+}

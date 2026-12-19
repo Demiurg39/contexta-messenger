@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT style_rules, public_facts\n            FROM user_personas\n            WHERE user_id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "style_rules",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "user_personas",
+            "name": "style_rules"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "public_facts",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "user_personas",
+            "name": "public_facts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a37d8a02f4f54347def8f502d165d3d09696ef49f4fa5339569e4f8e1f56e363"
+}

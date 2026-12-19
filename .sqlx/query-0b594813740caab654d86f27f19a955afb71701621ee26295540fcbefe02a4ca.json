@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT kind, content\n        FROM chat_memories\n        WHERE chat_id = $1\n        ORDER BY created_at DESC\n        LIMIT 8\n        ",
+  "query": "\n            SELECT kind, content, due_at\n            FROM chat_memories\n            WHERE chat_id = $1\n            ORDER BY created_at DESC\n            LIMIT 12\n            ",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "content"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "due_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "chat_memories",
+            "name": "due_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "bb9a45694cde6cab7fe2d554bbc3bf6e8178abab74295c49899b184cf1c432b1"
+  "hash": "0b594813740caab654d86f27f19a955afb71701621ee26295540fcbefe02a4ca"
 }

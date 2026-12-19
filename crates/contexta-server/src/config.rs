@@ -35,8 +35,14 @@ pub const DEFAULT_AI_THREAD_SIMILARITY_THRESHOLD: f32 = 0.55;
 /// Default number of new text/voice messages per chat before triggering batch memory extraction.
 pub const DEFAULT_AI_MEMORY_BATCH_SIZE: u32 = 5;
 
+/// Default debounce window in seconds before the Digital Twin evaluates incoming bursts.
+pub const DEFAULT_AI_TWIN_DEBOUNCE_SECS: u64 = 4;
+
 /// Default debounce window in milliseconds before the Digital Twin evaluates incoming bursts.
-pub const DEFAULT_AI_TWIN_DEBOUNCE_MS: u64 = 3_000;
+pub const DEFAULT_AI_TWIN_DEBOUNCE_MS: u64 = DEFAULT_AI_TWIN_DEBOUNCE_SECS * 1_000;
+
+/// Default offline delay in seconds before the Digital Twin sends an AutoReply when a user disconnects.
+pub const DEFAULT_AI_TWIN_OFFLINE_DELAY_SECS: u64 = 120;
 
 /// Default idle window in seconds before a chat's buffered session is flushed to the Unified Digest.
 pub const DEFAULT_AI_SESSION_IDLE_SECS: u64 = 300;
@@ -97,6 +103,8 @@ pub struct AiConfig {
     pub thread_similarity_threshold: f32,
     pub memory_batch_size: u32,
     pub twin_debounce_ms: u64,
+    pub twin_debounce_secs: u64,
+    pub twin_offline_delay_secs: u64,
     pub session_idle_secs: u64,
     pub session_offline_secs: u64,
     pub session_max_messages: usize,
@@ -114,6 +122,8 @@ impl Default for AiConfig {
             thread_similarity_threshold: DEFAULT_AI_THREAD_SIMILARITY_THRESHOLD,
             memory_batch_size: DEFAULT_AI_MEMORY_BATCH_SIZE,
             twin_debounce_ms: DEFAULT_AI_TWIN_DEBOUNCE_MS,
+            twin_debounce_secs: DEFAULT_AI_TWIN_DEBOUNCE_SECS,
+            twin_offline_delay_secs: DEFAULT_AI_TWIN_OFFLINE_DELAY_SECS,
             session_idle_secs: DEFAULT_AI_SESSION_IDLE_SECS,
             session_offline_secs: DEFAULT_AI_SESSION_OFFLINE_SECS,
             session_max_messages: DEFAULT_AI_SESSION_MAX_MESSAGES,
@@ -201,12 +211,32 @@ impl AiConfig {
             None => DEFAULT_AI_MEMORY_BATCH_SIZE,
         };
 
-        let twin_debounce_ms = match non_empty(lookup("AI_TWIN_DEBOUNCE_MS")) {
+        let twin_debounce_secs = match non_empty(lookup("AI_TWIN_DEBOUNCE_SECS")) {
             Some(raw) => raw.parse::<u64>().map_err(|err| ConfigError::Invalid {
-                var: "AI_TWIN_DEBOUNCE_MS",
+                var: "AI_TWIN_DEBOUNCE_SECS",
                 reason: err.to_string(),
             })?,
-            None => DEFAULT_AI_TWIN_DEBOUNCE_MS,
+            None => DEFAULT_AI_TWIN_DEBOUNCE_SECS,
+        };
+
+        let twin_debounce_ms = if non_empty(lookup("AI_TWIN_DEBOUNCE_SECS")).is_some() {
+            twin_debounce_secs.saturating_mul(1_000)
+        } else {
+            match non_empty(lookup("AI_TWIN_DEBOUNCE_MS")) {
+                Some(raw) => raw.parse::<u64>().map_err(|err| ConfigError::Invalid {
+                    var: "AI_TWIN_DEBOUNCE_MS",
+                    reason: err.to_string(),
+                })?,
+                None => DEFAULT_AI_TWIN_DEBOUNCE_MS,
+            }
+        };
+
+        let twin_offline_delay_secs = match non_empty(lookup("AI_TWIN_OFFLINE_DELAY_SECS")) {
+            Some(raw) => raw.parse::<u64>().map_err(|err| ConfigError::Invalid {
+                var: "AI_TWIN_OFFLINE_DELAY_SECS",
+                reason: err.to_string(),
+            })?,
+            None => DEFAULT_AI_TWIN_OFFLINE_DELAY_SECS,
         };
 
         let session_idle_secs = match non_empty(lookup("AI_SESSION_IDLE_SECS")) {
@@ -270,6 +300,8 @@ impl AiConfig {
             thread_similarity_threshold,
             memory_batch_size,
             twin_debounce_ms,
+            twin_debounce_secs,
+            twin_offline_delay_secs,
             session_idle_secs,
             session_offline_secs,
             session_max_messages,

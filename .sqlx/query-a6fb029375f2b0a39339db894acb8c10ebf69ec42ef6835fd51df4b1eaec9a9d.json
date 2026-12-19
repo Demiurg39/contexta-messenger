@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id\n        FROM messages\n        WHERE chat_id = $1\n          AND sender_id <> $2\n          AND sent_by_twin = FALSE\n          AND deleted_at IS NULL\n        ORDER BY created_at DESC, id DESC\n        LIMIT 1\n        ",
+  "query": "\n            SELECT id\n            FROM messages\n            WHERE chat_id = $1\n              AND sender_id = $2\n              AND deleted_at IS NULL\n            ORDER BY created_at DESC, id DESC\n            LIMIT 1\n            ",
   "describe": {
     "columns": [
       {
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "3e7562d0907c830d566fd559d342b5d81b5dfb9feb019617cd8d8769d7c1146a"
+  "hash": "a6fb029375f2b0a39339db894acb8c10ebf69ec42ef6835fd51df4b1eaec9a9d"
 }

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT style_rules\n        FROM user_personas\n        WHERE user_id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "style_rules",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "user_personas",
+            "name": "style_rules"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5e830f61c3d7c6a13588c1ae8022ed4d6cb9c803c051dba55fba0121e206324a"
+}

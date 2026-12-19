@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT suggested_text\n            FROM twin_feedback\n            WHERE user_id = $1\n              AND outcome = 'accepted'\n            ORDER BY created_at DESC\n            LIMIT $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "suggested_text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "twin_feedback",
+            "name": "suggested_text"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "20f4e24c98be7b5bc33634e3c69db0cda09b78a11f12299aa84289a1af0d73c3"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT MAX(created_at) AS last_sent_at\n                FROM messages\n                WHERE chat_id = $1\n                  AND sender_id = $2\n                  AND sent_by_twin = FALSE\n                  AND deleted_at IS NULL\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_sent_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "653bcc3daf9ae70af12a6040bf201f266d88c245e39c48ebc6ad9e6d8a428e27"
+}

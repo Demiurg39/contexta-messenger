@@ -12,6 +12,7 @@ pub mod sms;
 pub mod state;
 pub mod storage;
 pub mod twin;
+pub mod twin_feedback;
 pub mod users;
 pub mod ws;
 
@@ -51,6 +52,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(chats::router())
         .merge(contacts::router())
         .merge(twin::router())
+        .merge(twin_feedback::router())
         .merge(messages::router())
         .merge(search::router())
         .merge(ws::router())

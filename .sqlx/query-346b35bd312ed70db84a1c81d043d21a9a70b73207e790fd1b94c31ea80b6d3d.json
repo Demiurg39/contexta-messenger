@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT suggested_text, actual_text, outcome\n        FROM twin_feedback\n        WHERE user_id = $1\n        ORDER BY created_at DESC\n        LIMIT 10\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "suggested_text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "twin_feedback",
+            "name": "suggested_text"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "actual_text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "twin_feedback",
+            "name": "actual_text"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "twin_feedback",
+            "name": "outcome"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "346b35bd312ed70db84a1c81d043d21a9a70b73207e790fd1b94c31ea80b6d3d"
+}

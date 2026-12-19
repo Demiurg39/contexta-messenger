@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO user_personas (user_id, style_rules, updated_at)\n        VALUES ($1, $2, NOW())\n        ON CONFLICT (user_id)\n        DO UPDATE SET\n            style_rules = EXCLUDED.style_rules,\n            updated_at = NOW()\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ee89f083b264e5c445aed20841a5c2b4f6d1043e2d94165196b7da81ceb8db14"
+}

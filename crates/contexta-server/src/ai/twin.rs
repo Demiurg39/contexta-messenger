@@ -1,14 +1,15 @@
-//! Digital Twin engine supporting Ghost-Text (`Suggest`) drafts and `AutoReply` responses
-//! with presence/activity guards, burst debouncing, style mirroring, and strict recursion
-//! protection against twin-to-twin reply loops.
+//! Presence-driven, privacy-safe, gender-aware Digital Twin engine with Three-Layer Context,
+//! SQL-enforced cross-chat secret isolation, simultaneous Ghost-Text + Offline AutoReply,
+//! zero-hallucination owner handoff (`TwinNeedsOwner`), and implicit feedback style reflection.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use contexta_common::{MessageDto, ServerEvent, TwinMode};
-use serde_json::Value;
+use contexta_common::{MessageDto, ServerEvent, TwinMode, UserGender};
+use serde_json::{json, Value};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::ai::traits::AiError;
@@ -24,19 +25,36 @@ pub const USER_ACTIVE_GUARD_SECS: i64 = 90;
 /// Maximum number of recent human-sent messages fetched to infer the user's texting style.
 pub const USER_STYLE_SAMPLE_LIMIT: i64 = 15;
 
+/// Maximum number of accepted feedback examples included in Layer 1 context.
+pub const ACCEPTED_FEEDBACK_LIMIT: i64 = 5;
+
 const TWIN_SYSTEM_PROMPT: &str = r#"You are a user's Digital Twin replying in a private messenger AS THAT USER (never as an AI assistant).
 CRITICAL RULES:
 1. ZERO HALLUCINATION & STRICT GROUNDING:
-   - NEVER invent, guess, or fabricate facts, names of places/cafes/restaurants/people, addresses, dates, times, prices, links, or promises that are NOT explicitly stated in the provided "Chat memories" or "Recent conversation".
-   - If the incoming message asks for a specific fact, name, place, address, date, time, or personal detail that is NOT in the provided context (for example: "Как называется та кафешка?", "Во сколько встреча?", "Какой адрес?"), you MUST abstain with {"should_reply": false, "reply": null} rather than guessing or making anything up.
-2. Language: Match the exact language of the conversation 100% (if the chat is in Russian, write ONLY natural Russian — NEVER mix English words like "productively", "actually", or "basically" into Russian).
-3. Style & Brevity: Closely mirror the user's real texting habits from their style summary and message examples (capitalization, punctuation, casual tone, emoji habits). Keep replies short: 1 to 2 brief sentences max, matching the user's typical message length.
-4. Zero AI Clichés: NEVER sound like an AI assistant or customer support bot. Strictly FORBIDDEN phrases and patterns: "Я могу рассказать много нового", "полезные фишки", "Чем могу помочь?", "Отличный вопрос!", "Рад помочь", overly polite/enthusiastic filler, or long lists.
-5. Abstention: Reply ONLY if you can answer truthfully and naturally using the provided conversation history, chat memories, and persona instructions. If a personal decision or missing fact is required, abstain with {"should_reply": false, "reply": null}.
-6. Output strict JSON ONLY: {"should_reply": true, "reply": "..."} or {"should_reply": false, "reply": null}."#;
+   - NEVER invent, guess, or fabricate facts, names of places/cafes/restaurants/people, addresses, dates, times, prices, links, or promises that are NOT explicitly stated in the provided Layer 1/2/3 context or "Recent conversation".
+   - If the incoming message asks for a specific fact, name, place, address, date, time, or personal decision that is NOT in the provided context (for example: "Как называется та кафешка?", "Во сколько встреча?", "Какой адрес?"), you MUST abstain with:
+     {"should_reply": false, "reply": null, "needs_owner": true, "handoff_reason": "<short reason in conversation language>"}
+   - NEVER guess or fabricate a placeholder name!
+2. GRAMMATICAL GENDER ACCURACY:
+   - Strictly obey the provided Owner Gender (for first-person verb/adjective agreement like "я сделал" vs "я сделала", "я рад" vs "я рада") AND Peer Gender (when addressing the peer like "ты сделал" vs "ты сделала", "ты успел" vs "ты успела", "ты готова" vs "ты готов").
+   - If a gender is "unspecified", use natural gender-neutral phrasing.
+3. LANGUAGE & STYLE:
+   - Match the exact language of the conversation 100% (if the chat is in Russian, write ONLY natural Russian — NEVER mix English words like "productively", "actually", or "basically" into Russian).
+   - Closely mirror the owner's texting style, persona rules, accepted examples, and relationship formality/tone with this peer.
+   - Keep replies brief and natural: 1 to 2 short sentences max.
+4. ZERO AI CLICHÉS:
+   - NEVER sound like an AI assistant or customer support bot. Strictly FORBIDDEN: "Я могу рассказать много нового", "полезные фишки", "Чем могу помочь?", "Отличный вопрос!", "Рад помочь", overly polite filler, or bulleted lists.
+5. PRIVACY & CROSS-CHAT FACTS:
+   - You may freely use the current chat's memories and the explicitly provided "Shareable facts from other chats". Never mention anything outside the supplied context.
+6. OUTPUT STRICT JSON ONLY:
+   {"should_reply": true, "reply": "...", "needs_owner": false, "handoff_reason": null}
+   OR when abstaining:
+   {"should_reply": false, "reply": null, "needs_owner": true, "handoff_reason": "..."}"#;
 
-/// Maximum debounce delay in milliseconds for Ghost-Text (`Suggest`) mode so drafts feel responsive.
-pub const SUGGEST_MAX_DEBOUNCE_MS: u64 = 1_000;
+const STYLE_REFLECTION_SYSTEM_PROMPT: &str = r#"You are Contexta's Digital Twin Style Coach.
+Compare the user's recent Ghost-Text feedback (accepted, edited, and dismissed drafts vs what the user actually wrote) alongside existing style rules.
+Distill concise, actionable writing style rules in 3 to 6 short bullet points describing how the user actually writes (length, casing, punctuation, formality, phrasing preferences, and what to avoid).
+Return strict JSON ONLY: {"style_rules": "..."}"#;
 
 static DEBOUNCE_GENERATIONS: OnceLock<Mutex<HashMap<(Uuid, Uuid), u64>>> = OnceLock::new();
 
@@ -54,11 +72,64 @@ fn is_latest_debounce_generation(chat_id: Uuid, target_user_id: Uuid, gen: u64) 
     guard.get(&(chat_id, target_user_id)).copied() == Some(gen)
 }
 
+/// Presence-driven delivery route chosen for a Digital Twin candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TwinRoute {
+    /// User is online -> generate a private Ghost-Text draft (`TwinDraftSuggested`).
+    GhostText,
+    /// User is offline -> wait remaining offline grace delay, emit typing, and post `AutoReply`.
+    AutoReply { wait_before_send: Duration },
+    /// Neither mode applies for the user's current presence state.
+    Skip,
+}
+
+/// Pure presence-routing decision function enabling simultaneous Ghost-Text (online) and
+/// Auto-Reply (offline) while staying backward-compatible with legacy `mode` settings.
+pub fn resolve_presence_route(
+    mode: TwinMode,
+    ghost_text_enabled: bool,
+    auto_reply_when_offline: bool,
+    is_online: bool,
+    offline_since: Option<Instant>,
+    now: Instant,
+    offline_delay_secs: u64,
+) -> TwinRoute {
+    let wants_ghost = ghost_text_enabled || mode == TwinMode::Suggest;
+    let wants_auto = auto_reply_when_offline || mode == TwinMode::AutoReply;
+
+    if mode == TwinMode::Off && !ghost_text_enabled && !auto_reply_when_offline {
+        return TwinRoute::Skip;
+    }
+
+    if is_online {
+        if wants_ghost {
+            TwinRoute::GhostText
+        } else {
+            TwinRoute::Skip
+        }
+    } else if wants_auto {
+        let required = Duration::from_secs(offline_delay_secs);
+        let wait_before_send = match offline_since {
+            Some(disconnected_at) => {
+                let elapsed = now.saturating_duration_since(disconnected_at);
+                required.saturating_sub(elapsed)
+            }
+            // Offline since before server startup (already beyond offline delay).
+            None => Duration::ZERO,
+        };
+        TwinRoute::AutoReply { wait_before_send }
+    } else {
+        TwinRoute::Skip
+    }
+}
+
 /// Parsed structured decision returned by the Digital Twin LLM prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TwinDecision {
     pub should_reply: bool,
     pub reply: Option<String>,
+    pub needs_owner: bool,
+    pub handoff_reason: Option<String>,
 }
 
 /// Basic texting style statistics computed from a user's recent human-sent messages.
@@ -128,23 +199,23 @@ pub fn analyze_user_style(samples: &[String]) -> UserStyleProfile {
         };
     }
 
-    let count = non_empty.len();
+    let sample_count = non_empty.len();
     let total_chars: usize = non_empty.iter().map(|s| s.chars().count()).sum();
-    let avg_char_len = (total_chars / count).max(1);
+    let avg_char_len = (total_chars / sample_count).max(1);
 
-    let mut alpha_starts = 0usize;
-    let mut lowercase_starts = 0usize;
+    let mut alpha_started = 0usize;
+    let mut lower_started = 0usize;
     let mut terminal_punct = 0usize;
     let mut emoji_msgs = 0usize;
 
     for msg in &non_empty {
         if let Some(first_alpha) = msg.chars().find(|c| c.is_alphabetic()) {
-            alpha_starts += 1;
+            alpha_started += 1;
             if first_alpha.is_lowercase() {
-                lowercase_starts += 1;
+                lower_started += 1;
             }
         }
-        if msg.ends_with(['.', '!', '?']) {
+        if msg.ends_with('.') || msg.ends_with('!') || msg.ends_with('?') {
             terminal_punct += 1;
         }
         if contains_emoji_or_emoticon(msg) {
@@ -153,15 +224,16 @@ pub fn analyze_user_style(samples: &[String]) -> UserStyleProfile {
     }
 
     UserStyleProfile {
-        sample_count: count,
+        sample_count,
         avg_char_len,
-        mostly_lowercase: alpha_starts > 0 && lowercase_starts * 10 >= alpha_starts * 6,
-        uses_terminal_punctuation: terminal_punct * 2 >= count,
-        uses_emoji: emoji_msgs * 5 >= count,
+        mostly_lowercase: alpha_started > 0 && lower_started * 2 >= alpha_started,
+        uses_terminal_punctuation: terminal_punct * 2 >= sample_count,
+        uses_emoji: emoji_msgs * 4 >= sample_count,
     }
 }
 
-/// Returns `true` if the target user sent a human message in this chat within `guard_secs`.
+/// Returns `true` when the target user sent a human message in this chat within `guard_secs`
+/// of `now`, indicating they are actively participating and `AutoReply` should stand down.
 pub fn is_user_recently_active(
     last_human_sent_at: Option<DateTime<Utc>>,
     now: DateTime<Utc>,
@@ -174,102 +246,120 @@ pub fn is_user_recently_active(
     elapsed >= 0 && elapsed < guard_secs
 }
 
-/// Recursion guard: always skips Digital Twin processing for messages already sent by a twin.
+/// Recursion guard: returns `true` when Digital Twin processing must be skipped completely.
 pub fn should_skip_twin_for_message(sent_by_twin: bool) -> bool {
     sent_by_twin
 }
 
-/// Parses a Digital Twin LLM JSON response `{ should_reply, reply }`.
-pub fn parse_twin_decision(raw: &Value) -> TwinDecision {
-    let should_reply = raw
+/// Parses `{ "should_reply": bool, "reply": Option<String>, "needs_owner": bool, "handoff_reason": Option<String> }`.
+pub fn parse_twin_decision(value: &Value) -> TwinDecision {
+    let should_reply = value
         .get("should_reply")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let reply = raw
+    let reply = value
         .get("reply")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned);
+        .map(str::to_owned);
+    let handoff_reason = value
+        .get("handoff_reason")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let needs_owner = value
+        .get("needs_owner")
+        .and_then(Value::as_bool)
+        .unwrap_or(!should_reply && handoff_reason.is_some());
 
-    if should_reply && reply.is_some() {
-        TwinDecision {
-            should_reply: true,
-            reply,
+    if should_reply {
+        if let Some(text) = reply {
+            return TwinDecision {
+                should_reply: true,
+                reply: Some(text),
+                needs_owner: false,
+                handoff_reason: None,
+            };
         }
-    } else {
-        TwinDecision {
-            should_reply: false,
-            reply: None,
-        }
+    }
+
+    TwinDecision {
+        should_reply: false,
+        reply: None,
+        needs_owner,
+        handoff_reason,
     }
 }
 
-async fn is_latest_incoming_peer_message(
-    state: &AppState,
-    chat_id: Uuid,
-    target_user_id: Uuid,
-    message_id: Uuid,
-) -> bool {
-    let latest = sqlx::query!(
-        r#"
-        SELECT id
-        FROM messages
-        WHERE chat_id = $1
-          AND sender_id <> $2
-          AND sent_by_twin = FALSE
-          AND deleted_at IS NULL
-        ORDER BY created_at DESC, id DESC
-        LIMIT 1
-        "#,
-        chat_id,
-        target_user_id
-    )
-    .fetch_optional(&state.db)
-    .await;
-
-    match latest {
-        Ok(Some(row)) => row.id == message_id,
-        Ok(None) => false,
-        Err(_) => true,
-    }
+/// Formats explicit Russian/general grammatical gender guidance for owner and peer.
+pub fn format_gender_guidance(owner_gender: UserGender, peer_gender: UserGender) -> String {
+    let owner_rule = match owner_gender {
+        UserGender::Male => "Owner is MALE (in Russian use masculine first-person forms: «я сделал», «я рад», «я был», «я готов»).",
+        UserGender::Female => "Owner is FEMALE (in Russian use feminine first-person forms: «я сделала», «я рада», «я была», «я готова»).",
+        UserGender::Other | UserGender::Unspecified => "Owner gender is UNSPECIFIED (use natural gender-neutral self-reference).",
+    };
+    let peer_rule = match peer_gender {
+        UserGender::Male => "Peer is MALE (in Russian address peer in masculine forms: «ты сделал», «ты успел», «ты рад», «ты готов»).",
+        UserGender::Female => "Peer is FEMALE (in Russian address peer in feminine forms: «ты сделала», «ты успела», «ты рада», «ты готова»).",
+        UserGender::Other | UserGender::Unspecified => "Peer gender is UNSPECIFIED (use natural gender-neutral addressing).",
+    };
+    format!("{owner_rule}\n{peer_rule}")
 }
 
-async fn target_user_last_human_message_at(
-    state: &AppState,
-    chat_id: Uuid,
-    target_user_id: Uuid,
-) -> Option<DateTime<Utc>> {
-    sqlx::query!(
-        r#"
-        SELECT created_at
-        FROM messages
-        WHERE chat_id = $1
-          AND sender_id = $2
-          AND sent_by_twin = FALSE
-          AND deleted_at IS NULL
-        ORDER BY created_at DESC
-        LIMIT 1
-        "#,
-        chat_id,
-        target_user_id
-    )
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten()
-    .map(|row| row.created_at)
+/// Cross-chat memory row guaranteed by SQL to have `visibility = 'shareable'`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareableMemoryRow {
+    pub kind: String,
+    pub content: String,
+    pub due_at: Option<DateTime<Utc>>,
 }
 
-/// Evaluates Digital Twin suggestions/auto-replies for all opted-in recipients of `msg`.
-pub async fn process_digital_twin(state: &AppState, msg: &MessageDto, content: &str) {
-    if should_skip_twin_for_message(msg.sent_by_twin) {
-        tracing::debug!(message_id = %msg.id, "skipping digital twin for sent_by_twin message");
+/// Strictly SQL-enforced cross-chat memory query: ONLY rows with `visibility = 'shareable'` from
+/// other chats the user belongs to are ever retrieved. `chat_only` and `secret` memories from
+/// other chats never leave PostgreSQL.
+pub async fn fetch_cross_chat_shareable_memories(
+    db: &PgPool,
+    user_id: Uuid,
+    current_chat_id: Uuid,
+) -> Result<Vec<ShareableMemoryRow>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT m.kind, m.content, m.due_at
+        FROM chat_memories m
+        INNER JOIN chat_members cm ON cm.chat_id = m.chat_id
+        WHERE cm.user_id = $1
+          AND m.chat_id <> $2
+          AND m.visibility = 'shareable'
+        ORDER BY m.created_at DESC
+        LIMIT 10
+        "#,
+        user_id,
+        current_chat_id
+    )
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|r| ShareableMemoryRow {
+            kind: r.kind,
+            content: r.content,
+            due_at: r.due_at,
+        })
+        .collect())
+}
+
+/// Evaluates eligible Digital Twin recipients for `incoming` using presence-driven dual-mode
+/// routing, burst debouncing, Three-Layer Context, SQL secret isolation, and zero-hallucination
+/// owner handoff.
+pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text: &str) {
+    // Immediate recursion guard: twin-authored messages NEVER trigger another twin.
+    if should_skip_twin_for_message(incoming.sent_by_twin) {
         return;
     }
-
-    let trimmed = content.trim();
-    if trimmed.is_empty() {
+    if text.trim().is_empty() {
         return;
     }
 
@@ -278,24 +368,26 @@ pub async fn process_digital_twin(state: &AppState, msg: &MessageDto, content: &
         SELECT
             cm.user_id,
             ts.mode,
-            ts.persona_prompt
+            ts.ghost_text_enabled,
+            ts.auto_reply_when_offline,
+            ts.persona_prompt,
+            ts.auto_reply_delay_secs
         FROM chat_members cm
         INNER JOIN twin_settings ts ON ts.user_id = cm.user_id
         WHERE cm.chat_id = $1
           AND cm.user_id <> $2
           AND cm.twin_enabled = TRUE
           AND ts.enabled = TRUE
-          AND ts.mode IN ('suggest', 'auto_reply')
         "#,
-        msg.chat_id,
-        msg.sender_id
+        incoming.chat_id,
+        incoming.sender_id
     )
     .fetch_all(&state.db)
     .await
     {
         Ok(rows) => rows,
         Err(err) => {
-            tracing::warn!(chat_id = %msg.chat_id, error = %err, "failed querying digital twin recipients");
+            tracing::warn!(chat_id = %incoming.chat_id, error = %err, "failed querying digital twin candidates");
             return;
         }
     };
@@ -304,218 +396,515 @@ pub async fn process_digital_twin(state: &AppState, msg: &MessageDto, content: &
         return;
     }
 
-    let memory_rows = sqlx::query!(
+    // Load Layer 2 peer profile once (sender of `incoming`).
+    let peer_profile = sqlx::query!(
         r#"
-        SELECT kind, content
-        FROM chat_memories
-        WHERE chat_id = $1
-        ORDER BY created_at DESC
-        LIMIT 8
+        SELECT
+            COALESCE(display_name, first_name, username, phone) AS "name!",
+            gender,
+            bio
+        FROM users
+        WHERE id = $1
         "#,
-        msg.chat_id
+        incoming.sender_id
     )
-    .fetch_all(&state.db)
+    .fetch_optional(&state.db)
     .await
-    .unwrap_or_default();
+    .ok()
+    .flatten();
 
-    let memory_lines: Vec<String> = memory_rows
-        .into_iter()
-        .map(|m| format!("- [{}] {}", m.kind, m.content))
-        .collect();
-
-    let all_members = chats::chat_member_ids(&state.db, msg.chat_id)
-        .await
+    let peer_name = peer_profile
+        .as_ref()
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| "Собеседник".to_owned());
+    let peer_gender = peer_profile
+        .as_ref()
+        .map(|p| UserGender::from_str_lossy(&p.gender))
+        .unwrap_or(UserGender::Unspecified);
+    let peer_bio = peer_profile
+        .as_ref()
+        .and_then(|p| p.bio.clone())
         .unwrap_or_default();
-
-    let debounce_ms = state.ai.config.twin_debounce_ms;
 
     for candidate in candidates {
         let Ok(mode) = parse_twin_mode(&candidate.mode) else {
             continue;
         };
-        if mode == TwinMode::Off {
+        let target_user_id = candidate.user_id;
+
+        let is_online = state.ws.is_user_online(target_user_id).await;
+        let offline_since = state.ws.offline_since(target_user_id).await;
+        let route = resolve_presence_route(
+            mode,
+            candidate.ghost_text_enabled,
+            candidate.auto_reply_when_offline,
+            is_online,
+            offline_since,
+            Instant::now(),
+            state.ai.config.twin_offline_delay_secs,
+        );
+
+        if route == TwinRoute::Skip {
             continue;
         }
 
-        // Fast pre-check: if a newer incoming peer message already arrived, skip before sleeping.
-        if !is_latest_incoming_peer_message(state, msg.chat_id, candidate.user_id, msg.id).await {
-            tracing::debug!(
-                chat_id = %msg.chat_id,
-                user_id = %candidate.user_id,
-                message_id = %msg.id,
-                "skipping digital twin: newer incoming peer message already exists"
-            );
-            continue;
-        }
-
-        // Debounce rapid bursts per (chat_id, target_user_id) so multiple consecutive messages
-        // are read together in a single LLM call. Keep Suggest (Ghost-Text) mode snappy.
-        let effective_debounce_ms = match mode {
-            TwinMode::Suggest => debounce_ms.min(SUGGEST_MAX_DEBOUNCE_MS),
-            TwinMode::AutoReply | TwinMode::Off => debounce_ms,
-        };
-        let generation = next_debounce_generation(msg.chat_id, candidate.user_id);
-        if effective_debounce_ms > 0 {
-            tokio::time::sleep(Duration::from_millis(effective_debounce_ms)).await;
-        }
-        if !is_latest_debounce_generation(msg.chat_id, candidate.user_id, generation)
-            || !is_latest_incoming_peer_message(state, msg.chat_id, candidate.user_id, msg.id).await
-        {
-            tracing::debug!(
-                chat_id = %msg.chat_id,
-                user_id = %candidate.user_id,
-                message_id = %msg.id,
-                "skipping digital twin after debounce: superseded by newer message"
-            );
-            continue;
-        }
-
-        // Presence/activity guard: if target user actively sent a human message in this chat
-        // within the last 90 seconds, suppress AutoReply (Suggest/GhostText still allowed).
-        if mode == TwinMode::AutoReply {
-            let last_active =
-                target_user_last_human_message_at(state, msg.chat_id, candidate.user_id).await;
-            if is_user_recently_active(last_active, Utc::now(), USER_ACTIVE_GUARD_SECS) {
+        // Per-(chat_id, target_user_id) burst debouncing: a burst of 3 rapid messages yields ONE LLM call.
+        let gen = next_debounce_generation(incoming.chat_id, target_user_id);
+        let debounce_ms = state.ai.config.twin_debounce_ms;
+        if debounce_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(debounce_ms)).await;
+            if !is_latest_debounce_generation(incoming.chat_id, target_user_id, gen) {
                 tracing::debug!(
-                    chat_id = %msg.chat_id,
-                    user_id = %candidate.user_id,
-                    "skipping digital twin AutoReply: user sent a message within last 90s"
+                    chat_id = %incoming.chat_id,
+                    user_id = %target_user_id,
+                    "superseded by newer burst message; skipping stale twin evaluation"
                 );
                 continue;
             }
         }
 
-        // Reload recent chat context AFTER debounce so consecutive burst messages are read together.
-        let recent_chat_rows = sqlx::query!(
+        // Also skip if a newer message from the same peer already exists in DB (handles sequential
+        // burst processing as well as concurrent tasks).
+        let latest_peer_msg_id = sqlx::query!(
             r#"
-            SELECT sender_id, text, transcript
+            SELECT id
             FROM messages
             WHERE chat_id = $1
+              AND sender_id = $2
+              AND deleted_at IS NULL
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            "#,
+            incoming.chat_id,
+            incoming.sender_id
+        )
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .map(|r| r.id);
+
+        if let Some(latest_id) = latest_peer_msg_id {
+            if latest_id != incoming.id {
+                tracing::debug!(
+                    chat_id = %incoming.chat_id,
+                    message_id = %incoming.id,
+                    %latest_id,
+                    "skipping older burst message; latest peer message will trigger Digital Twin"
+                );
+                continue;
+            }
+        }
+
+        // For AutoReply, respect offline grace delay and re-verify user hasn't come online or replied.
+        if let TwinRoute::AutoReply { wait_before_send } = route {
+            if !wait_before_send.is_zero() {
+                tokio::time::sleep(wait_before_send).await;
+            }
+            if !is_latest_debounce_generation(incoming.chat_id, target_user_id, gen) {
+                continue;
+            }
+            if state.ws.is_user_online(target_user_id).await {
+                tracing::debug!(
+                    chat_id = %incoming.chat_id,
+                    user_id = %target_user_id,
+                    "user came online during offline delay; cancelling AutoReply"
+                );
+                continue;
+            }
+            let last_human_sent_at = sqlx::query!(
+                r#"
+                SELECT MAX(created_at) AS last_sent_at
+                FROM messages
+                WHERE chat_id = $1
+                  AND sender_id = $2
+                  AND sent_by_twin = FALSE
+                  AND deleted_at IS NULL
+                "#,
+                incoming.chat_id,
+                target_user_id
+            )
+            .fetch_one(&state.db)
+            .await
+            .ok()
+            .and_then(|r| r.last_sent_at);
+
+            if is_user_recently_active(last_human_sent_at, Utc::now(), USER_ACTIVE_GUARD_SECS) {
+                tracing::debug!(
+                    chat_id = %incoming.chat_id,
+                    user_id = %target_user_id,
+                    "skipping Twin AutoReply because user sent a human message within the last 90s"
+                );
+                continue;
+            }
+        }
+
+        // === LAYER 1: Owner Identity, Persona Rules, Public Facts, Style & Accepted Feedback ===
+        let owner_profile = sqlx::query!(
+            r#"
+            SELECT
+                COALESCE(display_name, first_name, username, phone) AS "name!",
+                gender,
+                bio
+            FROM users
+            WHERE id = $1
+            "#,
+            target_user_id
+        )
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten();
+
+        let owner_name = owner_profile
+            .as_ref()
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| "Владелец".to_owned());
+        let owner_gender = owner_profile
+            .as_ref()
+            .map(|p| UserGender::from_str_lossy(&p.gender))
+            .unwrap_or(UserGender::Unspecified);
+        let owner_bio = owner_profile
+            .as_ref()
+            .and_then(|p| p.bio.clone())
+            .unwrap_or_default();
+
+        let persona = sqlx::query!(
+            r#"
+            SELECT style_rules, public_facts
+            FROM user_personas
+            WHERE user_id = $1
+            "#,
+            target_user_id
+        )
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten();
+
+        let style_samples: Vec<String> = sqlx::query!(
+            r#"
+            SELECT COALESCE(text, transcript) AS content
+            FROM messages
+            WHERE sender_id = $1
+              AND sent_by_twin = FALSE
               AND deleted_at IS NULL
               AND (text IS NOT NULL OR transcript IS NOT NULL)
             ORDER BY created_at DESC
-            LIMIT 12
-            "#,
-            msg.chat_id
-        )
-        .fetch_all(&state.db)
-        .await
-        .unwrap_or_default();
-
-        let chat_context: Vec<String> = recent_chat_rows
-            .into_iter()
-            .rev()
-            .filter_map(|r| {
-                let body = r.text.or(r.transcript)?;
-                let t = body.trim();
-                if t.is_empty() {
-                    None
-                } else {
-                    let speaker = if r.sender_id == candidate.user_id {
-                        "Me"
-                    } else {
-                        "Peer"
-                    };
-                    Some(format!("{speaker}: {t}"))
-                }
-            })
-            .collect();
-
-        let style_rows = sqlx::query!(
-            r#"
-            SELECT text
-            FROM messages
-            WHERE sender_id = $1
-              AND deleted_at IS NULL
-              AND sent_by_twin = FALSE
-              AND text IS NOT NULL
-            ORDER BY created_at DESC
             LIMIT $2
             "#,
-            candidate.user_id,
+            target_user_id,
             USER_STYLE_SAMPLE_LIMIT
         )
         .fetch_all(&state.db)
         .await
+        .map(|rows| {
+            rows.into_iter()
+                .filter_map(|r| r.content)
+                .filter(|s| !s.trim().is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+        let style_profile = analyze_user_style(&style_samples);
+
+        let accepted_examples: Vec<String> = sqlx::query!(
+            r#"
+            SELECT suggested_text
+            FROM twin_feedback
+            WHERE user_id = $1
+              AND outcome = 'accepted'
+            ORDER BY created_at DESC
+            LIMIT $2
+            "#,
+            target_user_id,
+            ACCEPTED_FEEDBACK_LIMIT
+        )
+        .fetch_all(&state.db)
+        .await
+        .map(|rows| rows.into_iter().map(|r| r.suggested_text).collect())
         .unwrap_or_default();
 
-        let style_examples: Vec<String> = style_rows
-            .into_iter()
-            .filter_map(|r| r.text)
-            .filter(|s| !s.trim().is_empty())
-            .collect();
-        let style_profile = analyze_user_style(&style_examples);
+        // === LAYER 2: Relationship Context with Peer ===
+        let relationship = sqlx::query!(
+            r#"
+            SELECT role_label, formality, tone_notes
+            FROM relationship_contexts
+            WHERE user_id = $1 AND peer_id = $2
+            "#,
+            target_user_id,
+            incoming.sender_id
+        )
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten();
 
-        let mode_instruction = match mode {
-            TwinMode::AutoReply => {
-                "Mode: AutoReply (message will be sent automatically — strictly abstain with should_reply=false if ANY requested fact, name, place, or time is missing from the context above)."
-            }
-            TwinMode::Suggest | TwinMode::Off => {
-                "Mode: GhostText Suggest (draft will be shown as a suggestion for the user — keep it grounded in the context above and never invent missing names, places, dates, or promises)."
-            }
+        // === LAYER 3: Current Chat History + Current Chat Memories + SQL-Isolated Cross-Chat Shareable Memories ===
+        let recent_chat_rows = sqlx::query!(
+            r#"
+            SELECT
+                m.sender_id,
+                m.text,
+                m.transcript,
+                COALESCE(u.display_name, u.first_name, u.username, u.phone) AS "sender_name!"
+            FROM messages m
+            INNER JOIN users u ON u.id = m.sender_id
+            WHERE m.chat_id = $1
+              AND m.deleted_at IS NULL
+              AND (m.text IS NOT NULL OR m.transcript IS NOT NULL)
+            ORDER BY m.created_at DESC
+            LIMIT 12
+            "#,
+            incoming.chat_id
+        )
+        .fetch_all(&state.db)
+        .await
+        .unwrap_or_default();
+
+        let recent_chat_lines: Vec<String> = recent_chat_rows
+            .into_iter()
+            .rev()
+            .filter_map(|r| {
+                let body = r.text.or(r.transcript)?;
+                let trimmed = body.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                let role = if r.sender_id == target_user_id {
+                    format!("ME ({owner_name})")
+                } else {
+                    format!("PEER ({})", r.sender_name)
+                };
+                Some(format!("{role}: {trimmed}"))
+            })
+            .collect();
+
+        let current_chat_memories: Vec<String> = sqlx::query!(
+            r#"
+            SELECT kind, content, due_at
+            FROM chat_memories
+            WHERE chat_id = $1
+            ORDER BY created_at DESC
+            LIMIT 12
+            "#,
+            incoming.chat_id
+        )
+        .fetch_all(&state.db)
+        .await
+        .map(|rows| {
+            rows.into_iter()
+                .map(|r| match r.due_at {
+                    Some(dt) => format!("[{}] {} (due {})", r.kind, r.content, dt.to_rfc3339()),
+                    None => format!("[{}] {}", r.kind, r.content),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+        // STRICT SQL PRIVACY ISOLATION: ONLY `visibility = 'shareable'` from other chats!
+        let cross_chat_shareable: Vec<String> =
+            fetch_cross_chat_shareable_memories(&state.db, target_user_id, incoming.chat_id)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| match r.due_at {
+                    Some(dt) => format!("[{}] {} (due {})", r.kind, r.content, dt.to_rfc3339()),
+                    None => format!("[{}] {}", r.kind, r.content),
+                })
+                .collect();
+
+        let persona_style_rules = persona
+            .as_ref()
+            .map(|p| p.style_rules.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("(none yet)");
+        let persona_public_facts = persona
+            .as_ref()
+            .map(|p| p.public_facts.to_string())
+            .unwrap_or_else(|| "[]".to_owned());
+
+        let relationship_block = match relationship {
+            Some(rel) => format!(
+                "role={}, formality={}, tone_notes={}",
+                if rel.role_label.is_empty() {
+                    "unspecified"
+                } else {
+                    &rel.role_label
+                },
+                rel.formality,
+                if rel.tone_notes.is_empty() {
+                    "none"
+                } else {
+                    &rel.tone_notes
+                }
+            ),
+            None => "role=unspecified, formality=casual, tone_notes=none".to_owned(),
         };
 
-        let prompt = format!(
-            "{}\n\nPersona instructions: {}\n\nUser texting style stats: {}\n\nUser's own recent messages (mimic this tone & brevity):\n{}\n\nChat memories:\n{}\n\nRecent conversation (oldest to newest):\n{}\n\nLatest incoming message to reply to:\n{}",
-            mode_instruction,
-            if candidate.persona_prompt.trim().is_empty() {
-                "Be casual, brief, and natural like a real person texting."
+        let gender_guidance = format_gender_guidance(owner_gender, peer_gender);
+
+        let user_prompt = format!(
+            "=== LAYER 1: OWNER IDENTITY & STYLE ===\n\
+             Owner: {owner_name} (gender={}; bio={})\n\
+             Owner custom persona instructions: {}\n\
+             Learned style rules: {persona_style_rules}\n\
+             Public facts: {persona_public_facts}\n\
+             Computed texting style: {}\n\
+             Recent messages by owner (for tone/style):\n{}\n\
+             Previously accepted ghost-text drafts:\n{}\n\n\
+             === LAYER 2: PEER & RELATIONSHIP ===\n\
+             Peer: {peer_name} (gender={}; bio={})\n\
+             Relationship context: {relationship_block}\n\
+             Grammatical gender rules:\n{gender_guidance}\n\n\
+             === LAYER 3: GROUNDED MEMORY & CONVERSATION ===\n\
+             Current chat memories:\n{}\n\
+             Shareable facts from owner's other chats:\n{}\n\
+             Recent conversation in this chat:\n{}\n\n\
+             Latest incoming message from {peer_name}:\n{text}\n\n\
+             Respond with strict JSON ONLY: {{\"should_reply\": bool, \"reply\": string|null, \"needs_owner\": bool, \"handoff_reason\": string|null}}",
+            owner_gender.as_str(),
+            if owner_bio.is_empty() { "none" } else { &owner_bio },
+            if candidate.persona_prompt.is_empty() {
+                "Reply naturally in the owner's tone."
             } else {
-                candidate.persona_prompt.as_str()
+                &candidate.persona_prompt
             },
             style_profile.format_summary(),
-            if style_examples.is_empty() {
+            if style_samples.is_empty() {
                 "(none)".to_owned()
             } else {
-                style_examples.join("\n")
+                style_samples
+                    .iter()
+                    .map(|s| format!("- {s}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
             },
-            if memory_lines.is_empty() {
+            if accepted_examples.is_empty() {
                 "(none)".to_owned()
             } else {
-                memory_lines.join("\n")
+                accepted_examples
+                    .iter()
+                    .map(|s| format!("- {s}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
             },
-            chat_context.join("\n"),
-            trimmed
+            peer_gender.as_str(),
+            if peer_bio.is_empty() { "none" } else { &peer_bio },
+            if current_chat_memories.is_empty() {
+                "(none)".to_owned()
+            } else {
+                current_chat_memories.join("\n")
+            },
+            if cross_chat_shareable.is_empty() {
+                "(none)".to_owned()
+            } else {
+                cross_chat_shareable.join("\n")
+            },
+            recent_chat_lines.join("\n"),
         );
 
-        let raw_json = match state
+        let llm_resp = match state
             .ai
             .llm
-            .complete_json(TWIN_SYSTEM_PROMPT, &prompt)
+            .complete_json(TWIN_SYSTEM_PROMPT, &user_prompt)
             .await
         {
             Ok(val) => val,
             Err(AiError::Disabled) => return,
             Err(err) => {
-                tracing::warn!(user_id = %candidate.user_id, error = %err, "digital twin LLM call failed");
+                tracing::warn!(
+                    chat_id = %incoming.chat_id,
+                    user_id = %target_user_id,
+                    error = %err,
+                    "digital twin LLM generation failed"
+                );
                 continue;
             }
         };
 
-        let decision = parse_twin_decision(&raw_json);
-        let Some(reply_text) = decision.reply.filter(|_| decision.should_reply) else {
-            continue;
-        };
+        let decision = parse_twin_decision(&llm_resp);
 
-        match mode {
-            TwinMode::Suggest => {
+        if !decision.should_reply || decision.reply.is_none() {
+            if decision.needs_owner {
+                let reason = decision
+                    .handoff_reason
+                    .unwrap_or_else(|| "Требуется ответ владельца: факт отсутствует в контексте.".to_owned());
                 state
                     .ws
                     .send_to_user(
-                        candidate.user_id,
+                        target_user_id,
+                        ServerEvent::TwinNeedsOwner {
+                            chat_id: incoming.chat_id,
+                            message_id: incoming.id,
+                            reason,
+                        },
+                    )
+                    .await;
+            }
+            continue;
+        }
+
+        let Some(reply_text) = decision.reply else {
+            continue;
+        };
+
+        match route {
+            TwinRoute::GhostText => {
+                state
+                    .ws
+                    .send_to_user(
+                        target_user_id,
                         ServerEvent::TwinDraftSuggested {
-                            chat_id: msg.chat_id,
+                            chat_id: incoming.chat_id,
                             suggested_text: reply_text,
                         },
                     )
                     .await;
             }
-            TwinMode::AutoReply => {
-                if let Some(sent) = persist_twin_reply(
+            TwinRoute::AutoReply { .. } => {
+                // Re-verify user is still offline and didn't just send a message while LLM ran.
+                if state.ws.is_user_online(target_user_id).await
+                    || !is_latest_debounce_generation(incoming.chat_id, target_user_id, gen)
+                {
+                    continue;
+                }
+
+                let members = chats::chat_member_ids(&state.db, incoming.chat_id)
+                    .await
+                    .unwrap_or_default();
+                let other_members: Vec<Uuid> = members
+                    .iter()
+                    .copied()
+                    .filter(|id| *id != target_user_id)
+                    .collect();
+
+                // Natural typing cadence: emit TypingChanged(true), pause briefly, post message, emit TypingChanged(false).
+                if !other_members.is_empty() {
+                    state
+                        .ws
+                        .broadcast_to_users(
+                            &other_members,
+                            ServerEvent::TypingChanged {
+                                chat_id: incoming.chat_id,
+                                user_id: target_user_id,
+                                is_typing: true,
+                            },
+                        )
+                        .await;
+                }
+
+                let typing_ms = if state.ai.config.twin_debounce_ms < 200 {
+                    20
+                } else {
+                    (350 + (reply_text.chars().count() as u64) * 15).min(1_500)
+                };
+                tokio::time::sleep(Duration::from_millis(typing_ms)).await;
+
+                if let Some(twin_msg) = insert_twin_message(
                     state,
-                    msg.chat_id,
-                    candidate.user_id,
-                    msg.thread_id,
+                    incoming.chat_id,
+                    target_user_id,
+                    incoming.thread_id,
                     &reply_text,
                 )
                 .await
@@ -523,18 +912,32 @@ pub async fn process_digital_twin(state: &AppState, msg: &MessageDto, content: &
                     state
                         .ws
                         .broadcast_to_users(
-                            &all_members,
-                            ServerEvent::MessageReceived { message: sent },
+                            &members,
+                            ServerEvent::MessageReceived { message: twin_msg },
+                        )
+                        .await;
+                }
+
+                if !other_members.is_empty() {
+                    state
+                        .ws
+                        .broadcast_to_users(
+                            &other_members,
+                            ServerEvent::TypingChanged {
+                                chat_id: incoming.chat_id,
+                                user_id: target_user_id,
+                                is_typing: false,
+                            },
                         )
                         .await;
                 }
             }
-            TwinMode::Off => {}
+            TwinRoute::Skip => {}
         }
     }
 }
 
-async fn persist_twin_reply(
+async fn insert_twin_message(
     state: &AppState,
     chat_id: Uuid,
     twin_owner_id: Uuid,
@@ -543,15 +946,7 @@ async fn persist_twin_reply(
 ) -> Option<MessageDto> {
     let inserted = match sqlx::query!(
         r#"
-        INSERT INTO messages (
-            chat_id,
-            sender_id,
-            thread_id,
-            kind,
-            text,
-            sent_by_twin,
-            delivery_status
-        )
+        INSERT INTO messages (chat_id, sender_id, thread_id, kind, text, sent_by_twin, delivery_status)
         VALUES ($1, $2, $3, 'text', $4, TRUE, 'sent')
         RETURNING id
         "#,
@@ -587,8 +982,106 @@ async fn persist_twin_reply(
         .flatten()
 }
 
-/// Runs background style reflection over recent `twin_feedback` entries (implemented in Stage A).
-pub async fn run_style_reflection(_state: &AppState, _user_id: Uuid) {}
+/// Runs a single background style-reflection LLM call comparing the user's latest 10 `twin_feedback`
+/// entries (accepted, edited, dismissed) against existing `user_personas.style_rules` and updates
+/// `user_personas.style_rules`.
+pub async fn run_style_reflection(state: &AppState, user_id: Uuid) {
+    let rows = match sqlx::query!(
+        r#"
+        SELECT suggested_text, actual_text, outcome
+        FROM twin_feedback
+        WHERE user_id = $1
+        ORDER BY created_at DESC
+        LIMIT 10
+        "#,
+        user_id
+    )
+    .fetch_all(&state.db)
+    .await
+    {
+        Ok(r) => r,
+        Err(err) => {
+            tracing::warn!(%user_id, error = %err, "failed loading twin_feedback for style reflection");
+            return;
+        }
+    };
+
+    if rows.is_empty() {
+        return;
+    }
+
+    let current_rules = sqlx::query!(
+        r#"
+        SELECT style_rules
+        FROM user_personas
+        WHERE user_id = $1
+        "#,
+        user_id
+    )
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten()
+    .map(|r| r.style_rules)
+    .unwrap_or_default();
+
+    let payload = json!({
+        "current_style_rules": current_rules,
+        "recent_feedback": rows.into_iter().map(|r| json!({
+            "outcome": r.outcome,
+            "suggested_text": r.suggested_text,
+            "actual_text": r.actual_text,
+        })).collect::<Vec<_>>()
+    });
+
+    let user_prompt = format!(
+        "Analyze the user's Ghost-Text feedback and update style_rules:\n{}",
+        serde_json::to_string_pretty(&payload).unwrap_or_default()
+    );
+
+    let llm_resp = match state
+        .ai
+        .llm
+        .complete_json(STYLE_REFLECTION_SYSTEM_PROMPT, &user_prompt)
+        .await
+    {
+        Ok(v) => v,
+        Err(AiError::Disabled) => return,
+        Err(err) => {
+            tracing::warn!(%user_id, error = %err, "style reflection LLM call failed");
+            return;
+        }
+    };
+
+    let Some(new_rules) = llm_resp
+        .get("style_rules")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
+
+    let truncated: String = new_rules.chars().take(1_500).collect();
+
+    if let Err(err) = sqlx::query!(
+        r#"
+        INSERT INTO user_personas (user_id, style_rules, updated_at)
+        VALUES ($1, $2, NOW())
+        ON CONFLICT (user_id)
+        DO UPDATE SET
+            style_rules = EXCLUDED.style_rules,
+            updated_at = NOW()
+        "#,
+        user_id,
+        truncated
+    )
+    .execute(&state.db)
+    .await
+    {
+        tracing::warn!(%user_id, error = %err, "failed persisting reflected user_personas.style_rules");
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -603,20 +1096,83 @@ mod tests {
     }
 
     #[test]
-    fn parse_twin_decision_handles_reply_and_abstention() {
+    fn presence_routing_supports_simultaneous_ghost_text_and_offline_auto_reply() {
+        let now = Instant::now();
+
+        // Both Ghost-Text and Offline AutoReply enabled simultaneously:
+        // Online -> GhostText
+        assert_eq!(
+            resolve_presence_route(TwinMode::Suggest, true, true, true, None, now, 120),
+            TwinRoute::GhostText
+        );
+        // Offline for 30s (out of 120s delay) -> AutoReply waiting remaining 90s
+        let route_recent_offline = resolve_presence_route(
+            TwinMode::Suggest,
+            true,
+            true,
+            false,
+            Some(now - Duration::from_secs(30)),
+            now,
+            120,
+        );
+        assert_eq!(
+            route_recent_offline,
+            TwinRoute::AutoReply {
+                wait_before_send: Duration::from_secs(90)
+            }
+        );
+        // Offline for 180s (> 120s delay) -> AutoReply immediately (Duration::ZERO)
+        assert_eq!(
+            resolve_presence_route(
+                TwinMode::Suggest,
+                true,
+                true,
+                false,
+                Some(now - Duration::from_secs(180)),
+                now,
+                120
+            ),
+            TwinRoute::AutoReply {
+                wait_before_send: Duration::ZERO
+            }
+        );
+        // Ghost-Text only while offline -> Skip
+        assert_eq!(
+            resolve_presence_route(TwinMode::Suggest, true, false, false, None, now, 120),
+            TwinRoute::Skip
+        );
+        // Everything off -> Skip
+        assert_eq!(
+            resolve_presence_route(TwinMode::Off, false, false, true, None, now, 120),
+            TwinRoute::Skip
+        );
+    }
+
+    #[test]
+    fn parse_twin_decision_handles_reply_abstention_and_owner_handoff() {
         let yes = parse_twin_decision(&json!({
             "should_reply": true,
-            "reply": "  I'll be there at 3pm!  "
+            "reply": "  I'll be there at 3pm!  ",
+            "needs_owner": false,
+            "handoff_reason": null
         }));
         assert!(yes.should_reply);
         assert_eq!(yes.reply.as_deref(), Some("I'll be there at 3pm!"));
+        assert!(!yes.needs_owner);
 
         let abstain = parse_twin_decision(&json!({
             "should_reply": false,
-            "reply": "ignored"
+            "reply": null,
+            "needs_owner": true,
+            "handoff_reason": "Название кафе не указано в истории"
         }));
         assert!(!abstain.should_reply);
         assert!(abstain.reply.is_none());
+        assert!(abstain.needs_owner);
+        assert_eq!(
+            abstain.handoff_reason.as_deref(),
+            Some("Название кафе не указано в истории")
+        );
 
         let blank = parse_twin_decision(&json!({
             "should_reply": true,
@@ -624,6 +1180,15 @@ mod tests {
         }));
         assert!(!blank.should_reply);
         assert!(blank.reply.is_none());
+    }
+
+    #[test]
+    fn gender_guidance_explicitly_covers_owner_and_peer_forms() {
+        let guidance = format_gender_guidance(UserGender::Male, UserGender::Female);
+        assert!(guidance.contains("Owner is MALE"));
+        assert!(guidance.contains("я сделал"));
+        assert!(guidance.contains("Peer is FEMALE"));
+        assert!(guidance.contains("ты сделала"));
     }
 
     #[test]
@@ -681,10 +1246,10 @@ mod tests {
     #[test]
     fn twin_system_prompt_forbids_hallucinations_ai_cliches_and_english_mixing() {
         assert!(TWIN_SYSTEM_PROMPT.contains("ZERO HALLUCINATION"));
-        assert!(TWIN_SYSTEM_PROMPT.contains("NEVER invent"));
+        assert!(TWIN_SYSTEM_PROMPT.contains("GRAMMATICAL GENDER ACCURACY"));
+        assert!(TWIN_SYSTEM_PROMPT.contains("needs_owner"));
+        assert!(TWIN_SYSTEM_PROMPT.contains("Я могу рассказать много нового"));
+        assert!(TWIN_SYSTEM_PROMPT.contains("NEVER mix English words"));
         assert!(TWIN_SYSTEM_PROMPT.contains("Как называется та кафешка?"));
-        assert!(TWIN_SYSTEM_PROMPT.contains("Russian"));
-        assert!(TWIN_SYSTEM_PROMPT.contains("Чем могу помочь?"));
-        assert!(TWIN_SYSTEM_PROMPT.contains("1 to 2"));
     }
 }

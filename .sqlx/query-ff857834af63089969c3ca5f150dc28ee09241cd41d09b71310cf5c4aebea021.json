@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT role_label, formality, tone_notes\n            FROM relationship_contexts\n            WHERE user_id = $1 AND peer_id = $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relationship_contexts",
+            "name": "role_label"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "formality",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relationship_contexts",
+            "name": "formality"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "tone_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relationship_contexts",
+            "name": "tone_notes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ff857834af63089969c3ca5f150dc28ee09241cd41d09b71310cf5c4aebea021"
+}

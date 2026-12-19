@@ -47,6 +47,7 @@ async fn setup_ai_state(mock: MockAiProvider) -> (AppState, TempDir) {
         enabled: true,
         api_key: Some("mock-key".to_owned()),
         twin_debounce_ms: 25,
+        twin_offline_delay_secs: 0,
         ..AiConfig::default()
     };
     let ai = AiServices::new(
@@ -534,9 +535,13 @@ async fn digital_twin_ghost_text_auto_reply_and_recursion_guard() {
     .await
     .unwrap();
 
+    // Disconnect u2 so Stage A presence routing takes the Offline AutoReply path.
+    drop(rx_u2);
+    state.ws.disconnect(u2).await;
+
     // Switch u2 to AutoReply AND also enable AutoReply on u1 to verify recursion guard
     sqlx::query!(
-        "UPDATE twin_settings SET mode = 'auto_reply' WHERE user_id = $1",
+        "UPDATE twin_settings SET mode = 'auto_reply', auto_reply_when_offline = TRUE WHERE user_id = $1",
         u2
     )
     .execute(&state.db)
