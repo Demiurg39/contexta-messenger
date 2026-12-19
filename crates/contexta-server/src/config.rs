@@ -38,6 +38,15 @@ pub const DEFAULT_AI_MEMORY_BATCH_SIZE: u32 = 5;
 /// Default debounce window in milliseconds before the Digital Twin evaluates incoming bursts.
 pub const DEFAULT_AI_TWIN_DEBOUNCE_MS: u64 = 3_000;
 
+/// Default idle window in seconds before a chat's buffered session is flushed to the Unified Digest.
+pub const DEFAULT_AI_SESSION_IDLE_SECS: u64 = 300;
+
+/// Default accelerated flush delay in seconds after all participants in a chat go offline.
+pub const DEFAULT_AI_SESSION_OFFLINE_SECS: u64 = 120;
+
+/// Default maximum buffered messages per chat before forcing an immediate session digest flush.
+pub const DEFAULT_AI_SESSION_MAX_MESSAGES: usize = 15;
+
 /// Errors raised while loading and validating [`ServerConfig`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ConfigError {
@@ -88,6 +97,9 @@ pub struct AiConfig {
     pub thread_similarity_threshold: f32,
     pub memory_batch_size: u32,
     pub twin_debounce_ms: u64,
+    pub session_idle_secs: u64,
+    pub session_offline_secs: u64,
+    pub session_max_messages: usize,
 }
 
 impl Default for AiConfig {
@@ -102,6 +114,9 @@ impl Default for AiConfig {
             thread_similarity_threshold: DEFAULT_AI_THREAD_SIMILARITY_THRESHOLD,
             memory_batch_size: DEFAULT_AI_MEMORY_BATCH_SIZE,
             twin_debounce_ms: DEFAULT_AI_TWIN_DEBOUNCE_MS,
+            session_idle_secs: DEFAULT_AI_SESSION_IDLE_SECS,
+            session_offline_secs: DEFAULT_AI_SESSION_OFFLINE_SECS,
+            session_max_messages: DEFAULT_AI_SESSION_MAX_MESSAGES,
         }
     }
 }
@@ -194,6 +209,57 @@ impl AiConfig {
             None => DEFAULT_AI_TWIN_DEBOUNCE_MS,
         };
 
+        let session_idle_secs = match non_empty(lookup("AI_SESSION_IDLE_SECS")) {
+            Some(raw) => {
+                let value = raw.parse::<u64>().map_err(|err| ConfigError::Invalid {
+                    var: "AI_SESSION_IDLE_SECS",
+                    reason: err.to_string(),
+                })?;
+                if value == 0 {
+                    return Err(ConfigError::Invalid {
+                        var: "AI_SESSION_IDLE_SECS",
+                        reason: "must be at least 1".to_owned(),
+                    });
+                }
+                value
+            }
+            None => DEFAULT_AI_SESSION_IDLE_SECS,
+        };
+
+        let session_offline_secs = match non_empty(lookup("AI_SESSION_OFFLINE_SECS")) {
+            Some(raw) => {
+                let value = raw.parse::<u64>().map_err(|err| ConfigError::Invalid {
+                    var: "AI_SESSION_OFFLINE_SECS",
+                    reason: err.to_string(),
+                })?;
+                if value == 0 {
+                    return Err(ConfigError::Invalid {
+                        var: "AI_SESSION_OFFLINE_SECS",
+                        reason: "must be at least 1".to_owned(),
+                    });
+                }
+                value
+            }
+            None => DEFAULT_AI_SESSION_OFFLINE_SECS,
+        };
+
+        let session_max_messages = match non_empty(lookup("AI_SESSION_MAX_MESSAGES")) {
+            Some(raw) => {
+                let value = raw.parse::<usize>().map_err(|err| ConfigError::Invalid {
+                    var: "AI_SESSION_MAX_MESSAGES",
+                    reason: err.to_string(),
+                })?;
+                if value == 0 {
+                    return Err(ConfigError::Invalid {
+                        var: "AI_SESSION_MAX_MESSAGES",
+                        reason: "must be at least 1".to_owned(),
+                    });
+                }
+                value
+            }
+            None => DEFAULT_AI_SESSION_MAX_MESSAGES,
+        };
+
         Ok(Self {
             enabled,
             base_url,
@@ -204,6 +270,9 @@ impl AiConfig {
             thread_similarity_threshold,
             memory_batch_size,
             twin_debounce_ms,
+            session_idle_secs,
+            session_offline_secs,
+            session_max_messages,
         })
     }
 }

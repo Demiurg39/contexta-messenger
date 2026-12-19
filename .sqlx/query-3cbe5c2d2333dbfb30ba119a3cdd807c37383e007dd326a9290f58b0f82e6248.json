@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO relationship_contexts (user_id, peer_id, role_label, formality, tone_notes, updated_at)\n            VALUES ($1, $2, $3, $4, $5, NOW())\n            ON CONFLICT (user_id, peer_id)\n            DO UPDATE SET\n                role_label = CASE WHEN EXCLUDED.role_label <> '' THEN EXCLUDED.role_label ELSE relationship_contexts.role_label END,\n                formality = EXCLUDED.formality,\n                tone_notes = CASE WHEN EXCLUDED.tone_notes <> '' THEN EXCLUDED.tone_notes ELSE relationship_contexts.tone_notes END,\n                updated_at = NOW()\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3cbe5c2d2333dbfb30ba119a3cdd807c37383e007dd326a9290f58b0f82e6248"
+}

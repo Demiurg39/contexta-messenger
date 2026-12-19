@@ -29,6 +29,15 @@ pub enum AiError {
 pub trait EmbeddingProvider: Send + Sync {
     /// Embeds `text` into a unit-normalized [`super::EMBEDDING_DIM`]-element vector.
     async fn embed(&self, text: &str) -> Result<Vec<f32>, AiError>;
+
+    /// Embeds a batch of texts in order, defaulting to sequential single-input calls.
+    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, AiError> {
+        let mut results = Vec::with_capacity(texts.len());
+        for text in texts {
+            results.push(self.embed(text).await?);
+        }
+        Ok(results)
+    }
 }
 
 /// Executes structured JSON and free-form text chat completions.

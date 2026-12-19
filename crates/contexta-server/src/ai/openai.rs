@@ -469,6 +469,101 @@ impl EmbeddingProvider for OpenAiCompatibleProvider {
 
         normalize_embedding(raw)
     }
+
+    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, AiError> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+        if texts.len() == 1 {
+            return Ok(vec![self.embed(&texts[0]).await?]);
+        }
+
+        #[derive(Serialize)]
+        struct BatchEmbedRequest<'a> {
+            model: &'a str,
+            input: &'a [String],
+            dimensions: usize,
+        }
+
+        #[derive(Deserialize)]
+        struct BatchEmbedResponse {
+            data: Vec<BatchEmbedData>,
+        }
+
+        #[derive(Deserialize)]
+        struct BatchEmbedData {
+            #[serde(default)]
+            index: Option<usize>,
+            embedding: Vec<f32>,
+        }
+
+        let url = self.endpoint("embeddings");
+        let auth_header = format!("Bearer {}", self.api_key);
+        let payload = BatchEmbedRequest {
+            model: &self.embedding_model,
+            input: texts,
+            dimensions: EMBEDDING_DIM,
+        };
+
+        let batch_attempt: Result<Vec<Vec<f32>>, AiError> = async {
+            let resp = self
+                .send_with_rate_guard(|| {
+                    self.client
+                        .post(&url)
+                        .header(AUTHORIZATION, &auth_header)
+                        .json(&payload)
+                })
+                .await?;
+
+            if !resp.status().is_success() {
+                return Err(Self::map_error_response(resp).await);
+            }
+
+            let raw_body = resp.text().await.map_err(|err| {
+                AiError::Upstream(format!("failed reading batch embeddings body: {err}"))
+            })?;
+
+            if let Some(embedded_err) = extract_embedded_error(&raw_body) {
+                return Err(embedded_err);
+            }
+
+            let mut parsed: BatchEmbedResponse = serde_json::from_str(&raw_body).map_err(|err| {
+                AiError::InvalidResponse(format!("invalid batch embeddings response: {err}"))
+            })?;
+
+            if parsed.data.len() != texts.len() {
+                return Err(AiError::InvalidResponse(format!(
+                    "batch embeddings count mismatch: expected {}, got {}",
+                    texts.len(),
+                    parsed.data.len()
+                )));
+            }
+
+            if parsed.data.iter().all(|d| d.index.is_some()) {
+                parsed.data.sort_by_key(|d| d.index.unwrap_or(0));
+            }
+
+            parsed
+                .data
+                .into_iter()
+                .map(|d| normalize_embedding(d.embedding))
+                .collect()
+        }
+        .await;
+
+        match batch_attempt {
+            Ok(vectors) => Ok(vectors),
+            Err(AiError::Disabled) | Err(AiError::RateLimited(_)) => batch_attempt,
+            Err(err) => {
+                tracing::debug!(error = %err, "batch embeddings failed; falling back to single-input calls");
+                let mut fallback = Vec::with_capacity(texts.len());
+                for text in texts {
+                    fallback.push(self.embed(text).await?);
+                }
+                Ok(fallback)
+            }
+        }
+    }
 }
 
 #[async_trait]

@@ -1,5 +1,5 @@
-//! Non-blocking bounded background AI worker loop with debounced batched auto-threading
-//! and graceful shutdown.
+//! Non-blocking bounded background AI worker loop with an adaptive per-chat session state machine,
+//! Unified Session Digest batching, and graceful shutdown.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -9,25 +9,33 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
+use crate::ai::session::{
+    are_all_chat_members_offline, digest_chat_session, evaluate_all_participants_offline,
+    evaluate_message_arrival, evaluate_typing_activity, SessionPolicy, SessionScheduleDecision,
+    SessionTimerMode,
+};
 use crate::ai::{antifraud, memory, threading, transcription, twin};
+use crate::chats;
 use crate::messages;
 use crate::state::AppState;
 
 /// Default bounded capacity for the background AI job queue.
 pub const AI_QUEUE_CAPACITY: usize = 1024;
 
-/// Asynchronous AI job enqueued by REST handlers after persisting a message or attachment.
+/// Asynchronous AI job enqueued by REST/WebSocket handlers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AiJob {
-    /// Runs the full proactive AI pipeline (transcription, embeddings, memory, twin, anti-fraud)
-    /// for a newly persisted message and schedules debounced batched auto-threading.
+    /// Runs immediate per-message tasks (voice transcription, anti-fraud, digital twin) and
+    /// buffers the message into the chat's adaptive session for Unified Session Digest.
     ProcessMessage {
         message_id: Uuid,
         chat_id: Uuid,
         sender_id: Uuid,
     },
-    /// Flushes debounced auto-threading for accumulated unclustered topical messages in a chat.
+    /// Legacy explicit clustering flush (delegates to `threading::cluster_chat_batch`).
     ClusterChatThreads { chat_id: Uuid },
+    /// Flushes the chat's buffered messages into one Unified Session Digest LLM pass.
+    FlushSession { chat_id: Uuid },
     /// Re-runs voice transcription on demand for an existing voice message.
     TranscribeVoice { message_id: Uuid, chat_id: Uuid },
     /// Signals that a user's last WebSocket connection closed (used to accelerate offline session flush).
@@ -38,6 +46,8 @@ pub enum AiJob {
         user_id: Uuid,
         is_typing: bool,
     },
+    /// Triggers background style reflection after new Digital Twin feedback accumulates.
+    ReflectTwinStyle { user_id: Uuid },
 }
 
 /// Creates a bounded [`mpsc`] channel pair for dispatching [`AiJob`]s.
@@ -45,9 +55,50 @@ pub fn create_job_channel() -> (mpsc::Sender<AiJob>, mpsc::Receiver<AiJob>) {
     mpsc::channel(AI_QUEUE_CAPACITY)
 }
 
-struct PendingThreadBatch {
-    count: usize,
+struct ChatSessionBuffer {
+    message_ids: Vec<Uuid>,
     timer: Option<JoinHandle<()>>,
+    mode: Option<SessionTimerMode>,
+}
+
+impl ChatSessionBuffer {
+    fn new() -> Self {
+        Self {
+            message_ids: Vec::new(),
+            timer: None,
+            mode: None,
+        }
+    }
+
+    fn cancel_timer(&mut self) {
+        if let Some(handle) = self.timer.take() {
+            handle.abort();
+        }
+    }
+}
+
+fn session_policy(state: &AppState) -> SessionPolicy {
+    SessionPolicy {
+        idle_secs: state.ai.config.session_idle_secs,
+        offline_secs: state.ai.config.session_offline_secs,
+        max_messages: state.ai.config.session_max_messages,
+    }
+}
+
+fn arm_session_timer(
+    state: &AppState,
+    chat_id: Uuid,
+    buffer: &mut ChatSessionBuffer,
+    delay_secs: u64,
+    mode: SessionTimerMode,
+) {
+    buffer.cancel_timer();
+    buffer.mode = Some(mode);
+    let state_clone = state.clone();
+    buffer.timer = Some(tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(delay_secs)).await;
+        state_clone.enqueue_ai_job(AiJob::FlushSession { chat_id });
+    }));
 }
 
 /// Spawns the background AI worker task listening for [`AiJob`]s until `shutdown` fires
@@ -59,7 +110,7 @@ pub fn spawn_ai_worker(
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         tracing::info!("AI background worker started");
-        let mut pending_batches: HashMap<Uuid, PendingThreadBatch> = HashMap::new();
+        let mut sessions: HashMap<Uuid, ChatSessionBuffer> = HashMap::new();
 
         loop {
             tokio::select! {
@@ -81,7 +132,7 @@ pub fn spawn_ai_worker(
                                         break;
                                     }
                                 }
-                                _ = handle_worker_job(&state, job, &mut pending_batches) => {}
+                                _ = handle_worker_job(&state, job, &mut sessions) => {}
                             }
                         }
                         None => {
@@ -93,10 +144,8 @@ pub fn spawn_ai_worker(
             }
         }
 
-        for (_, mut entry) in pending_batches {
-            if let Some(handle) = entry.timer.take() {
-                handle.abort();
-            }
+        for (_, mut entry) in sessions {
+            entry.cancel_timer();
         }
     })
 }
@@ -104,52 +153,96 @@ pub fn spawn_ai_worker(
 async fn handle_worker_job(
     state: &AppState,
     job: AiJob,
-    pending_batches: &mut HashMap<Uuid, PendingThreadBatch>,
+    sessions: &mut HashMap<Uuid, ChatSessionBuffer>,
 ) {
+    let policy = session_policy(state);
+
     match job {
         AiJob::ProcessMessage {
             message_id,
             chat_id,
             sender_id,
         } => {
-            let should_schedule_threading =
-                process_message_pipeline(state, message_id, chat_id, sender_id, false).await;
+            let has_text = run_immediate_message_stages(state, message_id, chat_id, sender_id).await;
+            if !has_text {
+                return;
+            }
 
-            if should_schedule_threading {
-                let entry = pending_batches
-                    .entry(chat_id)
-                    .or_insert(PendingThreadBatch {
-                        count: 0,
-                        timer: None,
-                    });
-                entry.count += 1;
+            let entry = sessions
+                .entry(chat_id)
+                .or_insert_with(ChatSessionBuffer::new);
+            if !entry.message_ids.contains(&message_id) {
+                entry.message_ids.push(message_id);
+            }
 
-                if let Some(prev) = entry.timer.take() {
-                    prev.abort();
-                }
-
-                if entry.count >= threading::THREAD_BATCH_IMMEDIATE_THRESHOLD {
-                    entry.count = 0;
-                    let _ = threading::cluster_chat_batch(state, chat_id).await;
-                } else {
+            match evaluate_message_arrival(entry.message_ids.len(), policy) {
+                SessionScheduleDecision::FlushNow => {
+                    let message_ids = std::mem::take(&mut entry.message_ids);
+                    entry.cancel_timer();
+                    entry.mode = None;
                     let state_clone = state.clone();
-                    entry.timer = Some(tokio::spawn(async move {
-                        tokio::time::sleep(Duration::from_secs(
-                            threading::THREAD_BATCH_DEBOUNCE_SECS,
-                        ))
-                        .await;
-                        state_clone.enqueue_ai_job(AiJob::ClusterChatThreads { chat_id });
-                    }));
+                    tokio::spawn(async move {
+                        digest_chat_session(&state_clone, chat_id, message_ids).await;
+                    });
+                }
+                SessionScheduleDecision::ArmTimer { delay_secs, mode } => {
+                    arm_session_timer(state, chat_id, entry, delay_secs, mode);
+                }
+                SessionScheduleDecision::NoChange => {}
+            }
+        }
+        AiJob::TypingActivity { chat_id, .. } => {
+            if let Some(entry) = sessions.get_mut(&chat_id) {
+                let has_buffered = !entry.message_ids.is_empty();
+                if let SessionScheduleDecision::ArmTimer { delay_secs, mode } =
+                    evaluate_typing_activity(has_buffered, policy)
+                {
+                    arm_session_timer(state, chat_id, entry, delay_secs, mode);
+                }
+            }
+        }
+        AiJob::UserWentOffline { user_id } => {
+            let candidate_chats: Vec<Uuid> = sessions
+                .iter()
+                .filter_map(|(&cid, buf)| (!buf.message_ids.is_empty()).then_some(cid))
+                .collect();
+
+            for chat_id in candidate_chats {
+                let members = chats::chat_member_ids(&state.db, chat_id)
+                    .await
+                    .unwrap_or_default();
+                if !members.contains(&user_id) {
+                    continue;
+                }
+                if !are_all_chat_members_offline(state, chat_id).await {
+                    continue;
+                }
+                if let Some(entry) = sessions.get_mut(&chat_id) {
+                    if let SessionScheduleDecision::ArmTimer { delay_secs, mode } =
+                        evaluate_all_participants_offline(
+                            !entry.message_ids.is_empty(),
+                            entry.mode,
+                            policy,
+                        )
+                    {
+                        arm_session_timer(state, chat_id, entry, delay_secs, mode);
+                    }
+                }
+            }
+        }
+        AiJob::FlushSession { chat_id } => {
+            if let Some(mut entry) = sessions.remove(&chat_id) {
+                entry.cancel_timer();
+                let message_ids = entry.message_ids;
+                if !message_ids.is_empty() {
+                    let state_clone = state.clone();
+                    tokio::spawn(async move {
+                        digest_chat_session(&state_clone, chat_id, message_ids).await;
+                    });
                 }
             }
         }
         AiJob::ClusterChatThreads { chat_id } => {
-            if let Some(entry) = pending_batches.get_mut(&chat_id) {
-                entry.count = 0;
-                if let Some(prev) = entry.timer.take() {
-                    prev.abort();
-                }
-            }
             let _ = threading::cluster_chat_batch(state, chat_id).await;
         }
         AiJob::TranscribeVoice {
@@ -162,7 +255,77 @@ async fn handle_worker_job(
                 let _ = threading::persist_message_embedding(state, message_id, &transcript).await;
             }
         }
-        AiJob::UserWentOffline { .. } | AiJob::TypingActivity { .. } => {}
+        AiJob::ReflectTwinStyle { user_id } => {
+            let state_clone = state.clone();
+            tokio::spawn(async move {
+                twin::run_style_reflection(&state_clone, user_id).await;
+            });
+        }
+    }
+}
+
+/// Runs the immediate per-message stages in the live background worker:
+/// 1. Voice transcription (if `Voice` without transcript)
+/// 2. Two-Tier Anti-Fraud (Tier 1 instant Rust heuristics + Tier 2 LLM if active)
+/// 3. Presence-driven Digital Twin (debounced per `(chat_id, target_user_id)`)
+///
+/// Returns `true` if the message has non-empty text/transcript eligible for Unified Session Digest.
+async fn run_immediate_message_stages(
+    state: &AppState,
+    message_id: Uuid,
+    chat_id: Uuid,
+    _sender_id: Uuid,
+) -> bool {
+    let msg = match messages::fetch_message_dto(&state.db, message_id).await {
+        Ok(Some(m)) => m,
+        Ok(None) => return false,
+        Err(err) => {
+            tracing::warn!(%message_id, error = %err, "AI worker failed loading message");
+            return false;
+        }
+    };
+
+    // 1. Immediate Voice Transcription
+    let transcript = if msg.kind == MessageKind::Voice && msg.transcript.is_none() {
+        transcription::transcribe_voice_message(state, message_id, chat_id).await
+    } else {
+        msg.transcript.clone()
+    };
+
+    let effective_text = combine_message_text(msg.text.as_deref(), transcript.as_deref());
+
+    let latest_msg = messages::fetch_message_dto(&state.db, message_id)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(msg);
+
+    // 2. Immediate Anti-Fraud (Tier 1 heuristics always run) + Presence-Driven Digital Twin
+    let antifraud_fut =
+        antifraud::evaluate_antifraud(state, &latest_msg, effective_text.as_deref());
+    let twin_fut = async {
+        if let Some(ref content) = effective_text {
+            let state_clone = state.clone();
+            let msg_clone = latest_msg.clone();
+            let content_clone = content.clone();
+            tokio::spawn(async move {
+                twin::process_digital_twin(&state_clone, &msg_clone, &content_clone).await;
+            });
+        }
+    };
+
+    tokio::join!(antifraud_fut, twin_fut);
+    effective_text.is_some()
+}
+
+fn combine_message_text(text: Option<&str>, transcript: Option<&str>) -> Option<String> {
+    match (text, transcript) {
+        (Some(t), Some(tr)) if !t.trim().is_empty() && !tr.trim().is_empty() => {
+            Some(format!("{}\n{}", t.trim(), tr.trim()))
+        }
+        (Some(t), _) if !t.trim().is_empty() => Some(t.trim().to_owned()),
+        (_, Some(tr)) if !tr.trim().is_empty() => Some(tr.trim().to_owned()),
+        _ => None,
     }
 }
 
@@ -175,10 +338,28 @@ pub async fn process_job(state: &AppState, job: AiJob) {
             chat_id,
             sender_id,
         } => {
-            let _ = process_message_pipeline(state, message_id, chat_id, sender_id, true).await;
+            let _ = process_message_pipeline_sync(state, message_id, chat_id, sender_id).await;
         }
         AiJob::ClusterChatThreads { chat_id } => {
             let _ = threading::cluster_chat_batch(state, chat_id).await;
+        }
+        AiJob::FlushSession { chat_id } => {
+            let recent_ids: Vec<Uuid> = sqlx::query!(
+                r#"
+                SELECT id
+                FROM messages
+                WHERE chat_id = $1
+                  AND deleted_at IS NULL
+                ORDER BY created_at DESC
+                LIMIT 20
+                "#,
+                chat_id
+            )
+            .fetch_all(&state.db)
+            .await
+            .map(|rows| rows.into_iter().map(|r| r.id).collect())
+            .unwrap_or_default();
+            digest_chat_session(state, chat_id, recent_ids).await;
         }
         AiJob::TranscribeVoice {
             message_id,
@@ -190,19 +371,19 @@ pub async fn process_job(state: &AppState, job: AiJob) {
                 let _ = threading::persist_message_embedding(state, message_id, &transcript).await;
             }
         }
+        AiJob::ReflectTwinStyle { user_id } => {
+            twin::run_style_reflection(state, user_id).await;
+        }
         AiJob::UserWentOffline { .. } | AiJob::TypingActivity { .. } => {}
     }
 }
 
-/// Runs transcription, embedding persistence, optional immediate threading, and concurrent downstream
-/// stages (memory, anti-fraud, digital twin). Returns `true` if the message has topical content
-/// eligible for debounced batch auto-threading.
-async fn process_message_pipeline(
+/// Runs the synchronous per-message pipeline (retained for direct Stage 3 unit/integration tests).
+async fn process_message_pipeline_sync(
     state: &AppState,
     message_id: Uuid,
     chat_id: Uuid,
     sender_id: Uuid,
-    run_threading_immediately: bool,
 ) -> bool {
     let msg = match messages::fetch_message_dto(&state.db, message_id).await {
         Ok(Some(m)) => m,
@@ -213,44 +394,24 @@ async fn process_message_pipeline(
         }
     };
 
-    // 1. Voice transcription
     let transcript = if msg.kind == MessageKind::Voice && msg.transcript.is_none() {
         transcription::transcribe_voice_message(state, message_id, chat_id).await
     } else {
         msg.transcript.clone()
     };
 
-    let effective_text = match (&msg.text, &transcript) {
-        (Some(t), Some(tr)) if !t.trim().is_empty() && !tr.trim().is_empty() => {
-            Some(format!("{t}\n{tr}"))
-        }
-        (Some(t), _) if !t.trim().is_empty() => Some(t.clone()),
-        (_, Some(tr)) if !tr.trim().is_empty() => Some(tr.clone()),
-        _ => None,
-    };
+    let effective_text = combine_message_text(msg.text.as_deref(), transcript.as_deref());
 
-    // 2. Embeddings (always immediate for RAG search) & optional immediate threading.
-    let mut eligible_for_batch = false;
     if let Some(ref content) = effective_text {
-        if run_threading_immediately {
-            let _ = threading::embed_and_assign_thread(state, message_id, chat_id, content).await;
-        } else if threading::persist_message_embedding(state, message_id, content)
-            .await
-            .is_some()
-            && !threading::is_casual_small_talk(content)
-        {
-            eligible_for_batch = true;
-        }
+        let _ = threading::embed_and_assign_thread(state, message_id, chat_id, content).await;
     }
 
-    // Reload message to capture updated transcript / thread_id before downstream checks.
     let latest_msg = messages::fetch_message_dto(&state.db, message_id)
         .await
         .ok()
         .flatten()
         .unwrap_or(msg);
 
-    // 3. Run independent downstream stages (Live Chat Memory, Two-Tier Anti-Fraud, Digital Twin) concurrently.
     let memory_fut = async {
         if let Some(ref content) = effective_text {
             memory::maybe_extract_memories(state, message_id, chat_id, sender_id, content).await;
@@ -265,7 +426,7 @@ async fn process_message_pipeline(
     };
 
     tokio::join!(memory_fut, antifraud_fut, twin_fut);
-    eligible_for_batch
+    effective_text.is_some()
 }
 
 #[cfg(test)]

@@ -134,9 +134,9 @@ pub fn should_extract_memory(text: &str, chat_message_count: i64, batch_size: u3
     batch_size > 0 && chat_message_count > 0 && chat_message_count % i64::from(batch_size) == 0
 }
 
-fn parse_memory_kind_str(raw: &str) -> Option<MemoryKind> {
+pub(crate) fn parse_memory_kind_str(raw: &str) -> Option<MemoryKind> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "task" => Some(MemoryKind::Task),
+        "task" | "todo" => Some(MemoryKind::Task),
         "decision" => Some(MemoryKind::Decision),
         "fact" => Some(MemoryKind::Fact),
         "agreement" => Some(MemoryKind::Agreement),
@@ -145,7 +145,7 @@ fn parse_memory_kind_str(raw: &str) -> Option<MemoryKind> {
     }
 }
 
-fn memory_kind_to_str(kind: MemoryKind) -> &'static str {
+pub(crate) fn memory_kind_to_str(kind: MemoryKind) -> &'static str {
     match kind {
         MemoryKind::Decision => "decision",
         MemoryKind::Task => "task",

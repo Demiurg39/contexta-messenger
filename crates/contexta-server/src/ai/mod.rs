@@ -4,6 +4,7 @@ pub mod antifraud;
 pub mod memory;
 pub mod openai;
 pub mod providers;
+pub mod session;
 pub mod threading;
 pub mod traits;
 pub mod transcription;

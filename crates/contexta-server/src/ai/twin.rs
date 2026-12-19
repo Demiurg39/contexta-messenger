@@ -587,6 +587,9 @@ async fn persist_twin_reply(
         .flatten()
 }
 
+/// Runs background style reflection over recent `twin_feedback` entries (implemented in Stage A).
+pub async fn run_style_reflection(_state: &AppState, _user_id: Uuid) {}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
