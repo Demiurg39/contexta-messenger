@@ -878,6 +878,183 @@ impl LocalDb {
         })
         .await
     }
+
+    /// Level 0 zero-latency local phrase completer querying up to 500 of the current user's own
+    /// human-sent messages (`sent_by_twin == false`) in SQLite, prioritizing `chat_id` first.
+    pub async fn suggest_local_completion(
+        &self,
+        chat_id: Uuid,
+        prefix: String,
+    ) -> Result<Option<String>, ContextaError> {
+        if prefix.trim().chars().count() < 3 {
+            return Ok(None);
+        }
+        let chat_id_str = chat_id.to_string();
+
+        self.with_conn(move |conn| {
+            let my_user_id_str: Option<String> = conn
+                .query_row(
+                    "SELECT user_id FROM local_profile WHERE singleton_id = 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| db_err("load local_profile user_id", e))?;
+
+            let Some(my_uid_str) = my_user_id_str else {
+                return Ok(None);
+            };
+            let Ok(my_user_id) = Uuid::parse_str(&my_uid_str) else {
+                return Ok(None);
+            };
+
+            let mut stmt = conn
+                .prepare_cached(
+                    r#"
+                    SELECT chat_id, payload_json
+                    FROM local_messages
+                    ORDER BY CASE WHEN chat_id = ?1 THEN 0 ELSE 1 END, created_at_ms DESC
+                    LIMIT 500
+                    "#,
+                )
+                .map_err(|e| db_err("prepare local_completion", e))?;
+
+            let rows = stmt
+                .query_map(params![chat_id_str], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|e| db_err("query local_completion", e))?;
+
+            let mut same_chat_candidates = Vec::new();
+            let mut global_candidates = Vec::new();
+
+            for row in rows {
+                let (row_chat_id, json) = row.map_err(|e| db_err("read local_completion", e))?;
+                let Ok(msg) = serde_json::from_str::<MessageDto>(&json) else {
+                    continue;
+                };
+                if msg.sender_id != my_user_id || msg.sent_by_twin {
+                    continue;
+                }
+                let Some(text) = msg.text.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                else {
+                    continue;
+                };
+                if row_chat_id == chat_id_str {
+                    same_chat_candidates.push(text.to_owned());
+                } else {
+                    global_candidates.push(text.to_owned());
+                }
+            }
+
+            Ok(match_local_completion(
+                &prefix,
+                &same_chat_candidates,
+                &global_candidates,
+            ))
+        })
+        .await
+    }
+}
+
+/// Preserves the user's exact typed prefix casing while appending the matched suffix from `candidate`.
+fn combine_prefix_with_suffix(prefix_trimmed_start: &str, candidate: &str) -> Option<String> {
+    let prefix_chars = prefix_trimmed_start.chars().count();
+    let cand_chars = candidate.chars().count();
+    if cand_chars < prefix_chars + 2 {
+        return None;
+    }
+    let suffix: String = candidate.chars().skip(prefix_chars).collect();
+    if suffix.trim().is_empty() {
+        return None;
+    }
+    Some(format!("{prefix_trimmed_start}{suffix}"))
+}
+
+/// Attempts a case-insensitive full-message prefix match against `candidates`.
+fn find_prefix_match(prefix_trimmed_start: &str, candidates: &[String]) -> Option<String> {
+    let prefix_lower = prefix_trimmed_start.to_lowercase();
+    for cand in candidates {
+        let cand_lower = cand.to_lowercase();
+        if cand_lower.starts_with(&prefix_lower) {
+            if let Some(full) = combine_prefix_with_suffix(prefix_trimmed_start, cand) {
+                return Some(full);
+            }
+        }
+    }
+    None
+}
+
+/// Attempts a trailing 2-word suffix match against `candidates` (case-insensitive) when full-message
+/// prefix matching finds no hit.
+fn find_two_word_suffix_match(prefix_trimmed_start: &str, candidates: &[String]) -> Option<String> {
+    let words: Vec<&str> = prefix_trimmed_start.split_whitespace().collect();
+    if words.len() < 2 {
+        return None;
+    }
+    let trailing_two = format!("{} {}", words[words.len() - 2], words[words.len() - 1]);
+    let needle_lower = trailing_two.to_lowercase();
+    if needle_lower.chars().count() < 4 {
+        return None;
+    }
+
+    let has_trailing_space = prefix_trimmed_start.ends_with(char::is_whitespace);
+
+    for cand in candidates {
+        let cand_lower = cand.to_lowercase();
+        let Some(match_byte_idx) = cand_lower.find(&needle_lower) else {
+            continue;
+        };
+        // Ensure the match starts on a word boundary inside `cand`.
+        if match_byte_idx > 0 {
+            let prev_char = cand_lower[..match_byte_idx].chars().next_back();
+            if prev_char.is_some_and(|c| c.is_alphanumeric()) {
+                continue;
+            }
+        }
+        // Compute character index into the original `cand` cleanly (safe for Unicode/Cyrillic).
+        let chars_before = cand_lower[..match_byte_idx].chars().count();
+        let needle_chars = needle_lower.chars().count();
+        let remainder: String = cand.chars().skip(chars_before + needle_chars).collect();
+        let trimmed_remainder = remainder.trim_end();
+        if trimmed_remainder.trim().chars().count() < 2 {
+            continue;
+        }
+        // Only match if remainder starts cleanly (whitespace or punctuation), not mid-word.
+        let first_rem = trimmed_remainder.chars().next();
+        if first_rem.is_some_and(|c| c.is_alphanumeric()) {
+            continue;
+        }
+
+        let cleaned_remainder = if has_trailing_space {
+            trimmed_remainder.trim_start()
+        } else {
+            trimmed_remainder
+        };
+        if cleaned_remainder.trim().chars().count() < 2 {
+            continue;
+        }
+        return Some(format!("{prefix_trimmed_start}{cleaned_remainder}"));
+    }
+
+    None
+}
+
+/// Pure Level 0 completion matcher prioritizing `same_chat` candidates over `global` candidates.
+pub fn match_local_completion(
+    prefix: &str,
+    same_chat: &[String],
+    global: &[String],
+) -> Option<String> {
+    if prefix.trim().chars().count() < 3 {
+        return None;
+    }
+    let prefix_trimmed_start = prefix.trim_start();
+
+    find_prefix_match(prefix_trimmed_start, same_chat)
+        .or_else(|| find_prefix_match(prefix_trimmed_start, global))
+        .or_else(|| find_two_word_suffix_match(prefix_trimmed_start, same_chat))
+        .or_else(|| find_two_word_suffix_match(prefix_trimmed_start, global))
 }
 
 #[cfg(test)]
@@ -1147,6 +1324,102 @@ mod tests {
         assert_eq!(
             format_message_preview(&msg).as_deref(),
             Some("🎤 Очень длинная расшифровка голосового соо…")
+        );
+    }
+
+    #[tokio::test]
+    async fn local_completion_matches_prefix_excludes_twin_and_prioritizes_current_chat() {
+        let db = LocalDb::open(":memory:".to_owned()).await.expect("open db");
+        let me_id = Uuid::new_v4();
+        let peer_id = Uuid::new_v4();
+        let chat_a = Uuid::new_v4();
+        let chat_b = Uuid::new_v4();
+
+        let profile = UserProfile {
+            id: me_id,
+            phone: "+15550101234".to_owned(),
+            first_name: Some("Timur".to_owned()),
+            last_name: None,
+            display_name: Some("Timur".to_owned()),
+            username: Some("timur".to_owned()),
+            bio: None,
+            birthday: None,
+            avatar_url: None,
+            gender: contexta_common::UserGender::Male,
+            is_profile_complete: true,
+            is_online: true,
+            last_seen_at: None,
+        };
+        db.save_profile(profile).await.expect("save profile");
+
+        let mk = |chat_id: Uuid, sender_id: Uuid, text: &str, sent_by_twin: bool, offset: i64| {
+            MessageDto {
+                id: Uuid::new_v4(),
+                chat_id,
+                sender_id,
+                thread_id: None,
+                reply_to_id: None,
+                kind: MessageKind::Text,
+                text: Some(text.to_owned()),
+                transcript: None,
+                sent_by_twin,
+                delivery_status: DeliveryStatus::Sent,
+                attachment: None,
+                created_at: base_time() + Duration::seconds(offset),
+                edited_at: None,
+            }
+        };
+
+        // Older message in chat_a, newer message in chat_b, twin message in chat_a, peer message in chat_a
+        db.upsert_messages(vec![
+            mk(chat_a, me_id, "Буду в офисе завтра в 10:00", false, 10),
+            mk(chat_b, me_id, "Буду в офисе в пятницу после обеда", false, 50),
+            mk(chat_a, me_id, "Секретный автоответ двойника", true, 60),
+            mk(chat_a, peer_id, "Сообщение собеседника для проверки", false, 70),
+            mk(chat_b, me_id, "Увидимся завтра на созвоне в 15:00", false, 80),
+        ])
+        .await
+        .expect("upsert messages");
+
+        // < 3 chars returns None
+        assert_eq!(
+            db.suggest_local_completion(chat_a, "Бу".to_owned())
+                .await
+                .unwrap(),
+            None
+        );
+
+        // Current-chat priority: chat_a message beats newer chat_b message!
+        let hit_a = db
+            .suggest_local_completion(chat_a, "буду в оф".to_owned())
+            .await
+            .unwrap();
+        assert_eq!(hit_a.as_deref(), Some("буду в офисе завтра в 10:00"));
+
+        // Global fallback when current chat has no match (plus trailing 2-word suffix match!)
+        let hit_two_word = db
+            .suggest_local_completion(chat_a, "Окей, увидимся завтра".to_owned())
+            .await
+            .unwrap();
+        assert_eq!(
+            hit_two_word.as_deref(),
+            Some("Окей, увидимся завтра на созвоне в 15:00")
+        );
+
+        // sent_by_twin == true is strictly excluded
+        assert_eq!(
+            db.suggest_local_completion(chat_a, "Секрет".to_owned())
+                .await
+                .unwrap(),
+            None
+        );
+
+        // Peer messages are strictly excluded
+        assert_eq!(
+            db.suggest_local_completion(chat_a, "Сообщение соб".to_owned())
+                .await
+                .unwrap(),
+            None
         );
     }
 }

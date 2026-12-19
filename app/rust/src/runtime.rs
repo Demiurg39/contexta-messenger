@@ -3,8 +3,8 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use contexta_common::ContextaError;
-use tokio::sync::{watch, RwLock};
+use contexta_common::{ClientEvent, ContextaError};
+use tokio::sync::{mpsc, watch, RwLock};
 use url::Url;
 
 use crate::db::LocalDb;
@@ -17,6 +17,7 @@ pub struct ClientContext {
     pub db: LocalDb,
     auth_token: Arc<RwLock<Option<String>>>,
     ws_cancel: Arc<RwLock<Option<watch::Sender<bool>>>>,
+    ws_outbound: Arc<RwLock<Option<mpsc::Sender<ClientEvent>>>>,
 }
 
 impl std::fmt::Debug for ClientContext {
@@ -52,6 +53,7 @@ impl ClientContext {
             db,
             auth_token: Arc::new(RwLock::new(normalized_token)),
             ws_cancel: Arc::new(RwLock::new(None)),
+            ws_outbound: Arc::new(RwLock::new(None)),
         })
     }
 
@@ -81,6 +83,22 @@ impl ClientContext {
         let mut guard = self.ws_cancel.write().await;
         if let Some(prev) = guard.take() {
             let _ = prev.send(true);
+        }
+        *self.ws_outbound.write().await = None;
+    }
+
+    /// Registers or clears the active WebSocket outbound channel for client-to-server events.
+    pub async fn set_ws_outbound(&self, tx: Option<mpsc::Sender<ClientEvent>>) {
+        *self.ws_outbound.write().await = tx;
+    }
+
+    /// Attempts to send a [`ClientEvent`] over the active WebSocket connection without blocking.
+    /// Silently acts as a no-op if no WebSocket is currently connected.
+    pub async fn send_ws_event(&self, event: ClientEvent) -> bool {
+        let guard = self.ws_outbound.read().await;
+        match guard.as_ref() {
+            Some(tx) => tx.try_send(event).is_ok(),
+            None => false,
         }
     }
 }

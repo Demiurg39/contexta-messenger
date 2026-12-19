@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use contexta_common::{
     AuthResultDto, ChatInfoDto, ChatKind, ChatSummary, ContextaError, MemoryItemDto, MessageDto,
-    SearchResponseDto, TwinMode, TwinSettingsDto, UserProfile,
+    SearchResponseDto, TwinFeedbackOutcome, TwinMode, TwinSettingsDto, UserGender, UserProfile,
 };
 use reqwest::header::AUTHORIZATION;
 use reqwest::multipart::{Form, Part};
@@ -42,6 +42,8 @@ struct CompleteProfileBody {
     avatar_url: Option<String>,
     bio: Option<String>,
     birthday: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gender: Option<UserGender>,
 }
 
 #[derive(Debug, Serialize)]
@@ -52,6 +54,8 @@ struct UpdateProfileBody {
     avatar_url: Option<String>,
     bio: Option<String>,
     birthday: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gender: Option<UserGender>,
 }
 
 #[derive(Debug, Serialize)]
@@ -90,10 +94,34 @@ struct ToggleMemoryBody {
 struct UpdateTwinBody {
     enabled: bool,
     mode: TwinMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ghost_text_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auto_reply_when_offline: Option<bool>,
     persona_prompt: String,
     active_from: Option<String>,
     active_until: Option<String>,
     auto_reply_delay_secs: u32,
+}
+
+#[derive(Debug, Serialize)]
+struct TwinFeedbackBody {
+    chat_id: Uuid,
+    suggested_text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    actual_text: Option<String>,
+    outcome: TwinFeedbackOutcome,
+}
+
+#[derive(Debug, Serialize)]
+struct SuggestTwinBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    draft_prefix: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SuggestTwinWireResponse {
+    suggestion: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -253,6 +281,7 @@ impl ApiClient {
     }
 
     /// `POST /api/v1/auth/complete-profile`
+    #[allow(clippy::too_many_arguments)]
     pub async fn complete_profile(
         &self,
         first_name: String,
@@ -261,6 +290,7 @@ impl ApiClient {
         bio: Option<String>,
         birthday: Option<String>,
         avatar_url: Option<String>,
+        gender: Option<UserGender>,
     ) -> Result<UserProfile, ContextaError> {
         let req = self
             .build_request(Method::POST, "/api/v1/auth/complete-profile", &[])
@@ -272,6 +302,7 @@ impl ApiClient {
                 avatar_url,
                 bio,
                 birthday,
+                gender,
             });
         self.send_json(req).await
     }
@@ -285,6 +316,7 @@ impl ApiClient {
     }
 
     /// `PATCH /api/v1/users/me`
+    #[allow(clippy::too_many_arguments)]
     pub async fn update_profile(
         &self,
         first_name: Option<String>,
@@ -293,6 +325,7 @@ impl ApiClient {
         bio: Option<String>,
         birthday: Option<String>,
         avatar_url: Option<String>,
+        gender: Option<UserGender>,
     ) -> Result<UserProfile, ContextaError> {
         let req = self
             .build_request(Method::PATCH, "/api/v1/users/me", &[])
@@ -304,6 +337,7 @@ impl ApiClient {
                 avatar_url,
                 bio,
                 birthday,
+                gender,
             });
         self.send_json(req).await
     }
@@ -599,10 +633,13 @@ impl ApiClient {
     }
 
     /// `PUT /api/v1/twin/settings`
+    #[allow(clippy::too_many_arguments)]
     pub async fn update_twin_settings(
         &self,
         enabled: bool,
         mode: TwinMode,
+        ghost_text_enabled: Option<bool>,
+        auto_reply_when_offline: Option<bool>,
         persona_prompt: String,
         active_from: Option<String>,
         active_until: Option<String>,
@@ -614,12 +651,56 @@ impl ApiClient {
             .json(&UpdateTwinBody {
                 enabled,
                 mode,
+                ghost_text_enabled,
+                auto_reply_when_offline,
                 persona_prompt,
                 active_from,
                 active_until,
                 auto_reply_delay_secs,
             });
         self.send_json(req).await
+    }
+
+    /// `POST /api/v1/twin/feedback`
+    pub async fn submit_twin_feedback(
+        &self,
+        chat_id: Uuid,
+        suggested_text: String,
+        actual_text: Option<String>,
+        outcome: TwinFeedbackOutcome,
+    ) -> Result<(), ContextaError> {
+        let req = self
+            .build_request(Method::POST, "/api/v1/twin/feedback", &[])
+            .await?
+            .json(&TwinFeedbackBody {
+                chat_id,
+                suggested_text,
+                actual_text,
+                outcome,
+            });
+        let _ = self.send_and_check(req).await?;
+        Ok(())
+    }
+
+    /// `POST /api/v1/chats/{id}/twin/suggest`
+    pub async fn request_twin_suggestion(
+        &self,
+        chat_id: Uuid,
+        draft_prefix: Option<String>,
+    ) -> Result<Option<String>, ContextaError> {
+        let req = self
+            .build_request(
+                Method::POST,
+                &format!("/api/v1/chats/{chat_id}/twin/suggest"),
+                &[],
+            )
+            .await?
+            .json(&SuggestTwinBody { draft_prefix });
+        let wire: SuggestTwinWireResponse = self.send_json(req).await?;
+        Ok(wire
+            .suggestion
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty()))
     }
 
     /// `POST /api/v1/devices`

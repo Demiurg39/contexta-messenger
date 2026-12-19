@@ -3,9 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use contexta_common::{ConnectionState, ContextaError, ServerEvent};
+use contexta_common::{ClientEvent, ConnectionState, ContextaError, ServerEvent};
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -195,14 +195,26 @@ pub async fn run_ws_loop(
                 }
 
                 let (mut ws_tx, mut ws_rx) = ws_stream.split();
+                let (out_tx, mut out_rx) = mpsc::channel::<ClientEvent>(64);
+                ctx.set_ws_outbound(Some(out_tx)).await;
                 let mut sink_closed = false;
 
                 loop {
                     tokio::select! {
                         _ = cancel.changed() => {
+                            ctx.set_ws_outbound(None).await;
                             let _ = ws_tx.send(WsMessage::Close(None)).await;
                             let _ = emit_state(&*sink, &mut last_state, ConnectionState::Disconnected);
                             return;
+                        }
+                        outbound = out_rx.recv() => {
+                            if let Some(client_event) = outbound {
+                                if let Ok(json) = serde_json::to_string(&client_event) {
+                                    if ws_tx.send(WsMessage::Text(json.into())).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
                         }
                         frame = ws_rx.next() => {
                             match frame {
@@ -255,6 +267,8 @@ pub async fn run_ws_loop(
                         }
                     }
                 }
+
+                ctx.set_ws_outbound(None).await;
 
                 if sink_closed {
                     let _ = ws_tx.send(WsMessage::Close(None)).await;
@@ -688,5 +702,150 @@ mod tests {
             .collect();
         assert!(created_ids.contains(&created_chat_id));
         assert!(created_ids.contains(&unknown_chat_id));
+    }
+
+    #[tokio::test]
+    async fn ws_client_sends_typing_and_forwards_presence_typing_and_twin_events() {
+        let chat_id = Uuid::new_v4();
+        let peer_id = Uuid::new_v4();
+        let msg_id = Uuid::new_v4();
+        let received_client_events = Arc::new(Mutex::new(Vec::<ClientEvent>::new()));
+        let recv_clone = Arc::clone(&received_client_events);
+
+        let app = Router::new().route(
+            "/ws",
+            get(move |ws: WebSocketUpgrade| {
+                let recv = Arc::clone(&recv_clone);
+                async move {
+                    ws.on_upgrade(move |mut socket| async move {
+                        let events = vec![
+                            ServerEvent::PresenceChanged {
+                                user_id: peer_id,
+                                is_online: true,
+                                last_seen_at: None,
+                            },
+                            ServerEvent::TypingChanged {
+                                chat_id,
+                                user_id: peer_id,
+                                is_typing: true,
+                            },
+                            ServerEvent::TwinDraftSuggested {
+                                chat_id,
+                                suggested_text: "Буду к 11:00".to_owned(),
+                            },
+                            ServerEvent::TwinNeedsOwner {
+                                chat_id,
+                                message_id: msg_id,
+                                reason: "Missing cafe name".to_owned(),
+                            },
+                        ];
+                        for ev in events {
+                            let _ = socket
+                                .send(axum::extract::ws::Message::Text(
+                                    serde_json::to_string(&ev).unwrap().into(),
+                                ))
+                                .await;
+                        }
+                        while let Some(Ok(frame)) = socket.recv().await {
+                            if let axum::extract::ws::Message::Text(txt) = frame {
+                                if let Ok(ce) = serde_json::from_str::<ClientEvent>(&txt) {
+                                    recv.lock().unwrap().push(ce);
+                                    break;
+                                }
+                            }
+                        }
+                    })
+                }
+            }),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let ctx = Arc::new(
+            ClientContext::new(
+                &format!("http://{addr}"),
+                ":memory:",
+                Some("ws-jwt".to_owned()),
+            )
+            .await
+            .unwrap(),
+        );
+        let sink = Arc::new(MockEventSink::new());
+        let cancel_rx = ctx.reset_ws_cancellation().await;
+
+        let ws_task = tokio::spawn(run_ws_loop(
+            Arc::clone(&ctx),
+            sink.clone(),
+            cancel_rx,
+            BackoffConfig {
+                initial: Duration::from_millis(20),
+                max: Duration::from_millis(100),
+            },
+        ));
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let events = sink.snapshot();
+                if events
+                    .iter()
+                    .any(|e| matches!(e, ServerEvent::TwinNeedsOwner { .. }))
+                {
+                    break;
+                }
+                sink.notify.notified().await;
+            }
+        })
+        .await
+        .expect("timed out waiting for Stage A WS events");
+
+        assert!(
+            ctx.send_ws_event(ClientEvent::Typing {
+                chat_id,
+                is_typing: true
+            })
+            .await
+        );
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if !received_client_events.lock().unwrap().is_empty() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("timed out waiting for outbound ClientEvent::Typing");
+
+        ctx.cancel_ws().await;
+        ws_task.await.expect("ws task finished");
+        server.abort();
+
+        let events = sink.snapshot();
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, ServerEvent::PresenceChanged { user_id, is_online: true, .. } if *user_id == peer_id)));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, ServerEvent::TypingChanged { chat_id: c, is_typing: true, .. } if *c == chat_id)));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, ServerEvent::TwinDraftSuggested { suggested_text, .. } if suggested_text == "Буду к 11:00")));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, ServerEvent::TwinNeedsOwner { message_id, .. } if *message_id == msg_id)));
+
+        let sent = received_client_events.lock().unwrap().clone();
+        assert_eq!(
+            sent,
+            vec![ClientEvent::Typing {
+                chat_id,
+                is_typing: true
+            }]
+        );
     }
 }

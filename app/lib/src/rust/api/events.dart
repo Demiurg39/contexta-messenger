@@ -21,6 +21,14 @@ Stream<ServerEvent> subscribeEvents() =>
 Future<void> disconnectEvents() =>
     RustLib.instance.api.crateApiEventsDisconnectEvents();
 
+/// Sends a real-time typing indicator (`ClientEvent::Typing`) over the active WebSocket.
+/// Acts as a silent no-op if the WebSocket is currently disconnected.
+Future<void> sendTyping({required String chatId, required bool isTyping}) =>
+    RustLib.instance.api.crateApiEventsSendTyping(
+      chatId: chatId,
+      isTyping: isTyping,
+    );
+
 @freezed
 sealed class ServerEvent with _$ServerEvent {
   const ServerEvent._();

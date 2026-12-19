@@ -3,8 +3,8 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 pub use contexta_common::ServerEvent;
 use contexta_common::{
-    ChatSummary, ConnectionState, ContextaError, DeliveryStatus, FraudAlertDto, MemoryItemDto,
-    MessageDto, ThreadDto,
+    ChatSummary, ClientEvent, ConnectionState, ContextaError, DeliveryStatus, FraudAlertDto,
+    MemoryItemDto, MessageDto, ThreadDto,
 };
 use flutter_rust_bridge::frb;
 use uuid::Uuid;
@@ -90,5 +90,20 @@ pub async fn subscribe_events(sink: StreamSink<ServerEvent>) -> Result<(), Conte
 pub async fn disconnect_events() -> Result<(), ContextaError> {
     let ctx = ClientRuntime::global().context().await?;
     ctx.cancel_ws().await;
+    Ok(())
+}
+
+/// Sends a real-time typing indicator (`ClientEvent::Typing`) over the active WebSocket.
+/// Acts as a silent no-op if the WebSocket is currently disconnected.
+pub async fn send_typing(chat_id: String, is_typing: bool) -> Result<(), ContextaError> {
+    let parsed_chat_id = Uuid::parse_str(chat_id.trim())
+        .map_err(|err| ContextaError::Validation(format!("invalid chat_id: {err}")))?;
+    let ctx = ClientRuntime::global().context().await?;
+    let _ = ctx
+        .send_ws_event(ClientEvent::Typing {
+            chat_id: parsed_chat_id,
+            is_typing,
+        })
+        .await;
     Ok(())
 }

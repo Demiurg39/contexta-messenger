@@ -38,6 +38,7 @@ class RustLibRepositories
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   }) =>
       _api.crateApiAuthCompleteProfile(
         firstName: firstName,
@@ -46,6 +47,7 @@ class RustLibRepositories
         bio: bio,
         birthday: birthday,
         avatarUrl: avatarUrl,
+        gender: gender,
       );
 
   @override
@@ -63,6 +65,7 @@ class RustLibRepositories
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   }) =>
       _api.crateApiAuthUpdateProfile(
         firstName: firstName,
@@ -71,6 +74,7 @@ class RustLibRepositories
         bio: bio,
         birthday: birthday,
         avatarUrl: avatarUrl,
+        gender: gender,
       );
 
   @override
@@ -219,6 +223,8 @@ class RustLibRepositories
   Future<TwinSettingsDto> updateTwinSettings({
     required bool enabled,
     required TwinMode mode,
+    bool? ghostTextEnabled,
+    bool? autoReplyWhenOffline,
     required String personaPrompt,
     String? activeFrom,
     String? activeUntil,
@@ -227,11 +233,44 @@ class RustLibRepositories
       _api.crateApiTwinUpdateTwinSettings(
         enabled: enabled,
         mode: mode,
+        ghostTextEnabled: ghostTextEnabled,
+        autoReplyWhenOffline: autoReplyWhenOffline,
         personaPrompt: personaPrompt,
         activeFrom: activeFrom,
         activeUntil: activeUntil,
         autoReplyDelaySecs: autoReplyDelaySecs,
       );
+
+  @override
+  Future<void> submitTwinFeedback({
+    required String chatId,
+    required String suggestedText,
+    String? actualText,
+    required TwinFeedbackOutcome outcome,
+  }) =>
+      _api.crateApiTwinSubmitTwinFeedback(
+        chatId: chatId,
+        suggestedText: suggestedText,
+        actualText: actualText,
+        outcome: outcome,
+      );
+
+  @override
+  Future<String?> requestTwinSuggestion({
+    required String chatId,
+    String? draftPrefix,
+  }) =>
+      _api.crateApiTwinRequestTwinSuggestion(
+        chatId: chatId,
+        draftPrefix: draftPrefix,
+      );
+
+  @override
+  Future<String?> suggestLocalCompletion({
+    required String chatId,
+    required String prefix,
+  }) =>
+      _api.crateApiTwinSuggestLocalCompletion(chatId: chatId, prefix: prefix);
 
   @override
   Future<void> dismissFraudAlert({required UuidValue alertId}) =>
@@ -253,4 +292,8 @@ class RustLibRepositories
 
   @override
   Future<void> disconnectEvents() => _api.crateApiEventsDisconnectEvents();
+
+  @override
+  Future<void> sendTyping({required String chatId, required bool isTyping}) =>
+      _api.crateApiEventsSendTyping(chatId: chatId, isTyping: isTyping);
 }

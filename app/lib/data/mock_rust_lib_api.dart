@@ -221,6 +221,7 @@ class MockRustLibApi implements RustLibApi {
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   }) async {
     _me = UserProfile(
       id: _me.id,
@@ -234,7 +235,7 @@ class MockRustLibApi implements RustLibApi {
       bio: bio,
       birthday: birthday,
       avatarUrl: avatarUrl,
-      gender: _me.gender,
+      gender: gender ?? _me.gender,
       isProfileComplete: true,
       isOnline: true,
       lastSeenAt: DateTime.now(),
@@ -277,6 +278,7 @@ class MockRustLibApi implements RustLibApi {
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   }) async {
     return crateApiAuthCompleteProfile(
       firstName: firstName ?? _me.firstName ?? 'Данияр',
@@ -285,6 +287,7 @@ class MockRustLibApi implements RustLibApi {
       bio: bio ?? _me.bio,
       birthday: birthday ?? _me.birthday,
       avatarUrl: avatarUrl ?? _me.avatarUrl,
+      gender: gender ?? _me.gender,
     );
   }
 
@@ -615,6 +618,8 @@ class MockRustLibApi implements RustLibApi {
   Future<TwinSettingsDto> crateApiTwinUpdateTwinSettings({
     required bool enabled,
     required TwinMode mode,
+    bool? ghostTextEnabled,
+    bool? autoReplyWhenOffline,
     required String personaPrompt,
     String? activeFrom,
     String? activeUntil,
@@ -623,8 +628,8 @@ class MockRustLibApi implements RustLibApi {
     _twinSettings = TwinSettingsDto(
       enabled: enabled,
       mode: mode,
-      ghostTextEnabled: mode != TwinMode.off,
-      autoReplyWhenOffline: mode == TwinMode.autoReply,
+      ghostTextEnabled: ghostTextEnabled ?? (mode != TwinMode.off),
+      autoReplyWhenOffline: autoReplyWhenOffline ?? (mode == TwinMode.autoReply),
       personaPrompt: personaPrompt,
       activeFrom: activeFrom,
       activeUntil: activeUntil,
@@ -632,6 +637,64 @@ class MockRustLibApi implements RustLibApi {
       updatedAt: DateTime.now(),
     );
     return _twinSettings;
+  }
+
+  final List<({String chatId, String suggestedText, String? actualText, TwinFeedbackOutcome outcome})>
+      recordedFeedback = [];
+  final List<({String chatId, bool isTyping})> sentTypingEvents = [];
+
+  @override
+  Future<void> crateApiTwinSubmitTwinFeedback({
+    required String chatId,
+    required String suggestedText,
+    String? actualText,
+    required TwinFeedbackOutcome outcome,
+  }) async {
+    recordedFeedback.add((
+      chatId: chatId,
+      suggestedText: suggestedText,
+      actualText: actualText,
+      outcome: outcome,
+    ));
+  }
+
+  @override
+  Future<String?> crateApiTwinRequestTwinSuggestion({
+    required String chatId,
+    String? draftPrefix,
+  }) async {
+    final prefix = draftPrefix?.trim() ?? '';
+    if (prefix.isNotEmpty) {
+      return '$prefix — скоро проверю и отвечу!';
+    }
+    return 'Ок, посмотрю и скоро отвечу!';
+  }
+
+  @override
+  Future<String?> crateApiTwinSuggestLocalCompletion({
+    required String chatId,
+    required String prefix,
+  }) async {
+    final trimmed = prefix.trim();
+    if (trimmed.length < 3) return null;
+    final lower = trimmed.toLowerCase();
+    for (final msg in _messages.reversed) {
+      if (msg.senderId != currentUserId || msg.sentByTwin) continue;
+      final text = msg.text?.trim();
+      if (text == null || text.length < trimmed.length + 2) continue;
+      if (text.toLowerCase().startsWith(lower)) {
+        return '$trimmed${text.substring(trimmed.length)}';
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<void> crateApiEventsSendTyping({
+    required String chatId,
+    required bool isTyping,
+  }) async {
+    sentTypingEvents.add((chatId: chatId, isTyping: isTyping));
   }
 
   @override

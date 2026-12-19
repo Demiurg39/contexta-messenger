@@ -21,6 +21,7 @@ abstract class AuthRepository {
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   });
 
   Future<UserProfile> getMyProfile();
@@ -34,6 +35,7 @@ abstract class AuthRepository {
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   });
 }
 
@@ -123,10 +125,29 @@ abstract class TwinAndEventsRepository {
   Future<TwinSettingsDto> updateTwinSettings({
     required bool enabled,
     required TwinMode mode,
+    bool? ghostTextEnabled,
+    bool? autoReplyWhenOffline,
     required String personaPrompt,
     String? activeFrom,
     String? activeUntil,
     required int autoReplyDelaySecs,
+  });
+
+  Future<void> submitTwinFeedback({
+    required String chatId,
+    required String suggestedText,
+    String? actualText,
+    required TwinFeedbackOutcome outcome,
+  });
+
+  Future<String?> requestTwinSuggestion({
+    required String chatId,
+    String? draftPrefix,
+  });
+
+  Future<String?> suggestLocalCompletion({
+    required String chatId,
+    required String prefix,
   });
 
   Future<void> dismissFraudAlert({required UuidValue alertId});
@@ -141,4 +162,6 @@ abstract class TwinAndEventsRepository {
   Stream<ServerEvent> subscribeEvents();
 
   Future<void> disconnectEvents();
+
+  Future<void> sendTyping({required String chatId, required bool isTyping});
 }

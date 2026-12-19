@@ -1,4 +1,4 @@
-use contexta_common::{AuthResultDto, ContextaError, UserProfile};
+use contexta_common::{AuthResultDto, ContextaError, UserGender, UserProfile};
 
 use crate::http::ApiClient;
 use crate::runtime::ClientRuntime;
@@ -52,6 +52,7 @@ pub async fn complete_profile(
     bio: Option<String>,
     birthday: Option<String>,
     avatar_url: Option<String>,
+    gender: Option<UserGender>,
 ) -> Result<UserProfile, ContextaError> {
     let trimmed_first = first_name.trim().to_owned();
     if trimmed_first.is_empty() {
@@ -69,6 +70,7 @@ pub async fn complete_profile(
             bio,
             birthday,
             avatar_url,
+            gender,
         )
         .await?;
     ctx.db.save_profile(profile.clone()).await?;
@@ -83,6 +85,7 @@ pub async fn update_profile(
     bio: Option<String>,
     birthday: Option<String>,
     avatar_url: Option<String>,
+    gender: Option<UserGender>,
 ) -> Result<UserProfile, ContextaError> {
     if let Some(ref name) = first_name {
         if name.trim().is_empty() {
@@ -94,7 +97,9 @@ pub async fn update_profile(
 
     let ctx = ClientRuntime::global().context().await?;
     let profile = ApiClient::new(ctx.clone())
-        .update_profile(first_name, last_name, username, bio, birthday, avatar_url)
+        .update_profile(
+            first_name, last_name, username, bio, birthday, avatar_url, gender,
+        )
         .await?;
     ctx.db.save_profile(profile.clone()).await?;
     Ok(profile)
@@ -144,11 +149,11 @@ mod tests {
             Err(ContextaError::Validation(_))
         ));
         assert!(matches!(
-            complete_profile("   ".to_owned(), None, None, None, None, None).await,
+            complete_profile("   ".to_owned(), None, None, None, None, None, None).await,
             Err(ContextaError::Validation(_))
         ));
         assert!(matches!(
-            update_profile(Some("  ".to_owned()), None, None, None, None, None).await,
+            update_profile(Some("  ".to_owned()), None, None, None, None, None, None).await,
             Err(ContextaError::Validation(_))
         ));
         assert!(matches!(

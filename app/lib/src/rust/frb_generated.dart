@@ -77,7 +77,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1385862184;
+  int get rustContentHash => 420474290;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -107,6 +107,7 @@ abstract class RustLibApi extends BaseApi {
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   });
 
   Future<ChatSummary> crateApiChatsCreateChat({
@@ -170,6 +171,11 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiAuthRequestOtp({required String phone});
 
+  Future<String?> crateApiTwinRequestTwinSuggestion({
+    required String chatId,
+    String? draftPrefix,
+  });
+
   Future<SearchResponseDto> crateApiSearchSearch({
     required String query,
     UuidValue? chatId,
@@ -196,6 +202,11 @@ abstract class RustLibApi extends BaseApi {
     UuidValue? threadId,
   });
 
+  Future<void> crateApiEventsSendTyping({
+    required String chatId,
+    required bool isTyping,
+  });
+
   Future<MessageDto> crateApiMessagesSendVoice({
     required UuidValue chatId,
     required List<int> audioBytes,
@@ -212,7 +223,19 @@ abstract class RustLibApi extends BaseApi {
     required bool enabled,
   });
 
+  Future<void> crateApiTwinSubmitTwinFeedback({
+    required String chatId,
+    required String suggestedText,
+    String? actualText,
+    required TwinFeedbackOutcome outcome,
+  });
+
   Stream<ServerEvent> crateApiEventsSubscribeEvents();
+
+  Future<String?> crateApiTwinSuggestLocalCompletion({
+    required String chatId,
+    required String prefix,
+  });
 
   Future<MemoryItemDto> crateApiSearchToggleMemoryDone({
     required UuidValue memoryId,
@@ -234,11 +257,14 @@ abstract class RustLibApi extends BaseApi {
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   });
 
   Future<TwinSettingsDto> crateApiTwinUpdateTwinSettings({
     required bool enabled,
     required TwinMode mode,
+    bool? ghostTextEnabled,
+    bool? autoReplyWhenOffline,
     required String personaPrompt,
     String? activeFrom,
     String? activeUntil,
@@ -395,6 +421,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -406,6 +433,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_opt_String(bio, serializer);
           sse_encode_opt_String(birthday, serializer);
           sse_encode_opt_String(avatarUrl, serializer);
+          sse_encode_opt_box_autoadd_user_gender(gender, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -418,7 +446,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_contexta_error,
         ),
         constMeta: kCrateApiAuthCompleteProfileConstMeta,
-        argValues: [firstName, lastName, username, bio, birthday, avatarUrl],
+        argValues: [
+          firstName,
+          lastName,
+          username,
+          bio,
+          birthday,
+          avatarUrl,
+          gender,
+        ],
         apiImpl: this,
       ),
     );
@@ -434,6 +470,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "bio",
           "birthday",
           "avatarUrl",
+          "gender",
         ],
       );
 
@@ -1013,6 +1050,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "request_otp", argNames: ["phone"]);
 
   @override
+  Future<String?> crateApiTwinRequestTwinSuggestion({
+    required String chatId,
+    String? draftPrefix,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(chatId, serializer);
+          sse_encode_opt_String(draftPrefix, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 25,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiTwinRequestTwinSuggestionConstMeta,
+        argValues: [chatId, draftPrefix],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTwinRequestTwinSuggestionConstMeta =>
+      const TaskConstMeta(
+        debugName: "request_twin_suggestion",
+        argNames: ["chatId", "draftPrefix"],
+      );
+
+  @override
   Future<SearchResponseDto> crateApiSearchSearch({
     required String query,
     UuidValue? chatId,
@@ -1026,7 +1098,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1056,7 +1128,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1101,7 +1173,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1156,7 +1228,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1176,6 +1248,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "send_message",
         argNames: ["chatId", "text", "replyToId", "threadId"],
       );
+
+  @override
+  Future<void> crateApiEventsSendTyping({
+    required String chatId,
+    required bool isTyping,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(chatId, serializer);
+          sse_encode_bool(isTyping, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 30,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiEventsSendTypingConstMeta,
+        argValues: [chatId, isTyping],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEventsSendTypingConstMeta => const TaskConstMeta(
+    debugName: "send_typing",
+    argNames: ["chatId", "isTyping"],
+  );
 
   @override
   Future<MessageDto> crateApiMessagesSendVoice({
@@ -1199,7 +1305,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1243,7 +1349,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1275,7 +1381,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1297,6 +1403,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiTwinSubmitTwinFeedback({
+    required String chatId,
+    required String suggestedText,
+    String? actualText,
+    required TwinFeedbackOutcome outcome,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(chatId, serializer);
+          sse_encode_String(suggestedText, serializer);
+          sse_encode_opt_String(actualText, serializer);
+          sse_encode_twin_feedback_outcome(outcome, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 34,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiTwinSubmitTwinFeedbackConstMeta,
+        argValues: [chatId, suggestedText, actualText, outcome],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTwinSubmitTwinFeedbackConstMeta =>
+      const TaskConstMeta(
+        debugName: "submit_twin_feedback",
+        argNames: ["chatId", "suggestedText", "actualText", "outcome"],
+      );
+
+  @override
   Stream<ServerEvent> crateApiEventsSubscribeEvents() {
     final sink = RustStreamSink<ServerEvent>();
     unawaited(
@@ -1308,7 +1453,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 32,
+              funcId: 35,
               port: port_,
             );
           },
@@ -1329,6 +1474,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "subscribe_events", argNames: ["sink"]);
 
   @override
+  Future<String?> crateApiTwinSuggestLocalCompletion({
+    required String chatId,
+    required String prefix,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(chatId, serializer);
+          sse_encode_String(prefix, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 36,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: sse_decode_contexta_error,
+        ),
+        constMeta: kCrateApiTwinSuggestLocalCompletionConstMeta,
+        argValues: [chatId, prefix],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTwinSuggestLocalCompletionConstMeta =>
+      const TaskConstMeta(
+        debugName: "suggest_local_completion",
+        argNames: ["chatId", "prefix"],
+      );
+
+  @override
   Future<MemoryItemDto> crateApiSearchToggleMemoryDone({
     required UuidValue memoryId,
     required bool isDone,
@@ -1342,7 +1522,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1375,7 +1555,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1408,7 +1588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1437,6 +1617,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     String? bio,
     String? birthday,
     String? avatarUrl,
+    UserGender? gender,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1448,10 +1629,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_opt_String(bio, serializer);
           sse_encode_opt_String(birthday, serializer);
           sse_encode_opt_String(avatarUrl, serializer);
+          sse_encode_opt_box_autoadd_user_gender(gender, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1460,7 +1642,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_contexta_error,
         ),
         constMeta: kCrateApiAuthUpdateProfileConstMeta,
-        argValues: [firstName, lastName, username, bio, birthday, avatarUrl],
+        argValues: [
+          firstName,
+          lastName,
+          username,
+          bio,
+          birthday,
+          avatarUrl,
+          gender,
+        ],
         apiImpl: this,
       ),
     );
@@ -1475,6 +1665,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       "bio",
       "birthday",
       "avatarUrl",
+      "gender",
     ],
   );
 
@@ -1482,6 +1673,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<TwinSettingsDto> crateApiTwinUpdateTwinSettings({
     required bool enabled,
     required TwinMode mode,
+    bool? ghostTextEnabled,
+    bool? autoReplyWhenOffline,
     required String personaPrompt,
     String? activeFrom,
     String? activeUntil,
@@ -1493,6 +1686,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(enabled, serializer);
           sse_encode_twin_mode(mode, serializer);
+          sse_encode_opt_box_autoadd_bool(ghostTextEnabled, serializer);
+          sse_encode_opt_box_autoadd_bool(autoReplyWhenOffline, serializer);
           sse_encode_String(personaPrompt, serializer);
           sse_encode_opt_String(activeFrom, serializer);
           sse_encode_opt_String(activeUntil, serializer);
@@ -1500,7 +1695,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1512,6 +1707,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         argValues: [
           enabled,
           mode,
+          ghostTextEnabled,
+          autoReplyWhenOffline,
           personaPrompt,
           activeFrom,
           activeUntil,
@@ -1528,6 +1725,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         argNames: [
           "enabled",
           "mode",
+          "ghostTextEnabled",
+          "autoReplyWhenOffline",
           "personaPrompt",
           "activeFrom",
           "activeUntil",
@@ -1545,7 +1744,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1572,7 +1771,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 43,
             port: port_,
           );
         },
@@ -1602,7 +1801,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 44,
             port: port_,
           );
         },
@@ -1637,7 +1836,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 45,
             port: port_,
           );
         },
@@ -1734,6 +1933,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
   ChatSummary dco_decode_box_autoadd_chat_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_chat_summary(raw);
@@ -1767,6 +1972,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int dco_decode_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  UserGender dco_decode_box_autoadd_user_gender(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_user_gender(raw);
   }
 
   @protected
@@ -2047,9 +2258,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bool(raw);
+  }
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
+  }
+
+  @protected
+  UserGender? dco_decode_opt_box_autoadd_user_gender(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_user_gender(raw);
   }
 
   @protected
@@ -2383,6 +2606,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bool(deserializer));
+  }
+
+  @protected
   ChatSummary sse_decode_box_autoadd_chat_summary(
     SseDeserializer deserializer,
   ) {
@@ -2422,6 +2651,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_32(deserializer));
+  }
+
+  @protected
+  UserGender sse_decode_box_autoadd_user_gender(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_user_gender(deserializer));
   }
 
   @protected
@@ -2827,11 +3062,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bool(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_u_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  UserGender? sse_decode_opt_box_autoadd_user_gender(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_user_gender(deserializer));
     } else {
       return null;
     }
@@ -3223,6 +3482,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_chat_summary(
     ChatSummary self,
     SseSerializer serializer,
@@ -3271,6 +3536,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_user_gender(
+    UserGender self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_user_gender(self, serializer);
   }
 
   @protected
@@ -3612,12 +3886,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bool(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_u_32(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_user_gender(
+    UserGender? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_user_gender(self, serializer);
     }
   }
 

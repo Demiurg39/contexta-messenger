@@ -29,6 +29,7 @@ Future<UserProfile> completeProfile({
   String? bio,
   String? birthday,
   String? avatarUrl,
+  UserGender? gender,
 }) => RustLib.instance.api.crateApiAuthCompleteProfile(
   firstName: firstName,
   lastName: lastName,
@@ -36,6 +37,7 @@ Future<UserProfile> completeProfile({
   bio: bio,
   birthday: birthday,
   avatarUrl: avatarUrl,
+  gender: gender,
 );
 
 /// Updates editable profile fields for the authenticated user and updates the local profile cache.
@@ -46,6 +48,7 @@ Future<UserProfile> updateProfile({
   String? bio,
   String? birthday,
   String? avatarUrl,
+  UserGender? gender,
 }) => RustLib.instance.api.crateApiAuthUpdateProfile(
   firstName: firstName,
   lastName: lastName,
@@ -53,6 +56,7 @@ Future<UserProfile> updateProfile({
   bio: bio,
   birthday: birthday,
   avatarUrl: avatarUrl,
+  gender: gender,
 );
 
 /// Fetches the authenticated user's profile (falling back to cached local profile on network error).

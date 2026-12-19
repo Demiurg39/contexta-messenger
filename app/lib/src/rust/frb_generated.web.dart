@@ -64,6 +64,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AttachmentDto dco_decode_box_autoadd_attachment_dto(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
   ChatSummary dco_decode_box_autoadd_chat_summary(dynamic raw);
 
   @protected
@@ -80,6 +83,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  UserGender dco_decode_box_autoadd_user_gender(dynamic raw);
 
   @protected
   UserProfile dco_decode_box_autoadd_user_profile(dynamic raw);
@@ -172,7 +178,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AttachmentDto? dco_decode_opt_box_autoadd_attachment_dto(dynamic raw);
 
   @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  UserGender? dco_decode_opt_box_autoadd_user_gender(dynamic raw);
 
   @protected
   UserProfile? dco_decode_opt_box_autoadd_user_profile(dynamic raw);
@@ -260,6 +272,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   ChatSummary sse_decode_box_autoadd_chat_summary(SseDeserializer deserializer);
 
   @protected
@@ -280,6 +295,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  UserGender sse_decode_box_autoadd_user_gender(SseDeserializer deserializer);
 
   @protected
   UserProfile sse_decode_box_autoadd_user_profile(SseDeserializer deserializer);
@@ -382,7 +400,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  UserGender? sse_decode_opt_box_autoadd_user_gender(
+    SseDeserializer deserializer,
+  );
 
   @protected
   UserProfile? sse_decode_opt_box_autoadd_user_profile(
@@ -486,6 +512,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_chat_summary(
     ChatSummary self,
     SseSerializer serializer,
@@ -517,6 +546,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_user_gender(
+    UserGender self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_user_profile(
@@ -648,7 +683,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_user_gender(
+    UserGender? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_user_profile(

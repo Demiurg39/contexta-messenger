@@ -9,14 +9,19 @@ import '../third_party/contexta_common/models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
+// These functions are ignored because they are not marked as `pub`: `parse_chat_id`
+
 /// Fetches the authenticated user's digital twin settings.
 Future<TwinSettingsDto> getTwinSettings() =>
     RustLib.instance.api.crateApiTwinGetTwinSettings();
 
-/// Updates the authenticated user's digital twin configuration.
+/// Updates the authenticated user's digital twin configuration (including simultaneous
+/// online Ghost-Text and offline Auto-Reply toggles).
 Future<TwinSettingsDto> updateTwinSettings({
   required bool enabled,
   required TwinMode mode,
+  bool? ghostTextEnabled,
+  bool? autoReplyWhenOffline,
   required String personaPrompt,
   String? activeFrom,
   String? activeUntil,
@@ -24,10 +29,45 @@ Future<TwinSettingsDto> updateTwinSettings({
 }) => RustLib.instance.api.crateApiTwinUpdateTwinSettings(
   enabled: enabled,
   mode: mode,
+  ghostTextEnabled: ghostTextEnabled,
+  autoReplyWhenOffline: autoReplyWhenOffline,
   personaPrompt: personaPrompt,
   activeFrom: activeFrom,
   activeUntil: activeUntil,
   autoReplyDelaySecs: autoReplyDelaySecs,
+);
+
+/// Records implicit feedback (`accepted`, `edited`, or `dismissed`) on a server Ghost-Text draft.
+Future<void> submitTwinFeedback({
+  required String chatId,
+  required String suggestedText,
+  String? actualText,
+  required TwinFeedbackOutcome outcome,
+}) => RustLib.instance.api.crateApiTwinSubmitTwinFeedback(
+  chatId: chatId,
+  suggestedText: suggestedText,
+  actualText: actualText,
+  outcome: outcome,
+);
+
+/// Requests an on-demand Digital Twin Ghost-Text suggestion for `chat_id` (optionally completing
+/// the user's partial `draft_prefix`).
+Future<String?> requestTwinSuggestion({
+  required String chatId,
+  String? draftPrefix,
+}) => RustLib.instance.api.crateApiTwinRequestTwinSuggestion(
+  chatId: chatId,
+  draftPrefix: draftPrefix,
+);
+
+/// Level 0 zero-latency local phrase completer querying the user's own human-sent messages in
+/// SQLite (`sent_by_twin == false`) with current-chat priority and zero network calls.
+Future<String?> suggestLocalCompletion({
+  required String chatId,
+  required String prefix,
+}) => RustLib.instance.api.crateApiTwinSuggestLocalCompletion(
+  chatId: chatId,
+  prefix: prefix,
 );
 
 /// Dismisses a fraud alert so it is no longer shown as active.
