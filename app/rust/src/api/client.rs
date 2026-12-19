@@ -62,6 +62,7 @@ mod tests {
             bio: None,
             birthday: None,
             avatar_url: None,
+            gender: contexta_common::UserGender::Female,
             is_profile_complete: true,
             is_online: true,
             last_seen_at: Some(Utc::now()),
@@ -78,6 +79,8 @@ mod tests {
             twin_enabled: false,
             is_muted: false,
             is_archived: false,
+            is_online: false,
+            last_seen_at: None,
         };
 
         let profile_for_verify = sample_profile.clone();
@@ -134,6 +137,7 @@ mod tests {
                         source_message_id: Some(confirmed_msg_id),
                         kind: MemoryKind::Task,
                         content: "Verify SQLite sync".to_owned(),
+                        visibility: contexta_common::MemoryVisibility::ChatOnly,
                         is_done: true,
                         due_at: None,
                         created_at: Utc::now(),

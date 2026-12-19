@@ -5,7 +5,8 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, patch};
 use axum::{Json, Router};
 use contexta_common::{
-    MemoryItemDto, MessageDto, SearchQueryMode, SearchResponseDto, SearchResultDto,
+    MemoryItemDto, MemoryVisibility, MessageDto, SearchQueryMode, SearchResponseDto,
+    SearchResultDto,
 };
 use pgvector::Vector;
 use serde::{Deserialize, Serialize};
@@ -458,6 +459,7 @@ async fn toggle_memory_done(
             m.source_message_id,
             m.kind,
             m.content,
+            m.visibility,
             m.is_done,
             m.due_at,
             m.created_at
@@ -476,6 +478,7 @@ async fn toggle_memory_done(
         source_message_id: row.source_message_id,
         kind: chats::parse_memory_kind(&row.kind)?,
         content: row.content,
+        visibility: MemoryVisibility::from_str_lossy(&row.visibility),
         is_done: row.is_done,
         due_at: row.due_at,
         created_at: row.created_at,

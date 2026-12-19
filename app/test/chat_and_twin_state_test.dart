@@ -79,6 +79,8 @@ void main() {
       twinEnabled: false,
       isMuted: false,
       isArchived: false,
+      isOnline: false,
+      lastSeenAt: null,
     );
 
     mockApi.extraEvents.add(ServerEvent.chatCreated(chat: newChat));
@@ -125,6 +127,8 @@ void main() {
         twinEnabled: false,
         isMuted: false,
         isArchived: false,
+        isOnline: false,
+        lastSeenAt: null,
       ),
     );
 

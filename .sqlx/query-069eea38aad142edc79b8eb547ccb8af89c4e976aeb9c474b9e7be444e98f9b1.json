@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, chat_id, source_message_id, kind, content, is_done, due_at, created_at\n        FROM chat_memories\n        WHERE chat_id = $1\n        ORDER BY created_at DESC\n        ",
+  "query": "\n            INSERT INTO chat_memories (chat_id, source_message_id, kind, content, due_at, created_by)\n            VALUES ($1, $2, $3, $4, $5, $6)\n            RETURNING id, chat_id, source_message_id, kind, content, visibility, is_done, due_at, created_at\n            ",
   "describe": {
     "columns": [
       {
@@ -60,6 +60,17 @@
       },
       {
         "ordinal": 5,
+        "name": "visibility",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "chat_memories",
+            "name": "visibility"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "is_done",
         "type_info": "Bool",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "due_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -94,6 +105,11 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
         "Uuid"
       ]
     },
@@ -104,9 +120,10 @@
       false,
       false,
       false,
+      false,
       true,
       false
     ]
   },
-  "hash": "290b6ab37881da0d6f2eb2c775eb8808fb35d9ed345d015c8dfa6dd7f6b11ada"
+  "hash": "069eea38aad142edc79b8eb547ccb8af89c4e976aeb9c474b9e7be444e98f9b1"
 }

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -967140304;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1385862184;
 
 // Section: executor
 
@@ -760,6 +760,110 @@ fn wire__crate__api__auth__lookup_user_impl(
         },
     )
 }
+fn wire__contexta_common__models__memory_visibility_as_str_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "memory_visibility_as_str",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that =
+                <contexta_common::models::MemoryVisibility>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>({
+                        contexta_common::models::MemoryVisibility::as_str(api_that);
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__contexta_common__models__memory_visibility_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "memory_visibility_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok =
+                        Ok::<_, ()>(contexta_common::models::MemoryVisibility::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__contexta_common__models__memory_visibility_from_str_lossy_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "memory_visibility_from_str_lossy",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_raw = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(
+                        contexta_common::models::MemoryVisibility::from_str_lossy(&api_raw),
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__twin__register_device_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1240,6 +1344,42 @@ fn wire__crate__api__messages__transcribe_message_impl(
         },
     )
 }
+fn wire__contexta_common__models__twin_feedback_outcome_as_str_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "twin_feedback_outcome_as_str",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that =
+                <contexta_common::models::TwinFeedbackOutcome>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>({
+                        contexta_common::models::TwinFeedbackOutcome::as_str(api_that);
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__auth__update_profile_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1338,6 +1478,108 @@ fn wire__crate__api__twin__update_twin_settings_impl(
         },
     )
 }
+fn wire__contexta_common__models__user_gender_as_str_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "user_gender_as_str",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <contexta_common::models::UserGender>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>({
+                        contexta_common::models::UserGender::as_str(api_that);
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__contexta_common__models__user_gender_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "user_gender_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(contexta_common::models::UserGender::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__contexta_common__models__user_gender_from_str_lossy_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "user_gender_from_str_lossy",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_raw = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(
+                        contexta_common::models::UserGender::from_str_lossy(&api_raw),
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__auth__verify_otp_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1418,6 +1660,8 @@ const _: fn() = || {
         let _: bool = ChatSummary.twin_enabled;
         let _: bool = ChatSummary.is_muted;
         let _: bool = ChatSummary.is_archived;
+        let _: bool = ChatSummary.is_online;
+        let _: Option<chrono::DateTime<chrono::Utc>> = ChatSummary.last_seen_at;
     }
     match None::<crate::api::ContextaError>.unwrap() {
         crate::api::ContextaError::Validation(field0) => {
@@ -1461,6 +1705,7 @@ const _: fn() = || {
         let _: Option<uuid::Uuid> = MemoryItemDto.source_message_id;
         let _: contexta_common::models::MemoryKind = MemoryItemDto.kind;
         let _: String = MemoryItemDto.content;
+        let _: contexta_common::models::MemoryVisibility = MemoryItemDto.visibility;
         let _: bool = MemoryItemDto.is_done;
         let _: Option<chrono::DateTime<chrono::Utc>> = MemoryItemDto.due_at;
         let _: chrono::DateTime<chrono::Utc> = MemoryItemDto.created_at;
@@ -1531,7 +1776,7 @@ const _: fn() = || {
             let _: uuid::Uuid = message_id;
             let _: contexta_common::models::DeliveryStatus = status;
         }
-        crate::api::events::ServerEvent::TypingIndicator {
+        crate::api::events::ServerEvent::TypingChanged {
             chat_id,
             user_id,
             is_typing,
@@ -1540,7 +1785,7 @@ const _: fn() = || {
             let _: uuid::Uuid = user_id;
             let _: bool = is_typing;
         }
-        crate::api::events::ServerEvent::PresenceUpdated {
+        crate::api::events::ServerEvent::PresenceChanged {
             user_id,
             is_online,
             last_seen_at,
@@ -1568,6 +1813,15 @@ const _: fn() = || {
             let _: uuid::Uuid = chat_id;
             let _: String = suggested_text;
         }
+        crate::api::events::ServerEvent::TwinNeedsOwner {
+            chat_id,
+            message_id,
+            reason,
+        } => {
+            let _: uuid::Uuid = chat_id;
+            let _: uuid::Uuid = message_id;
+            let _: String = reason;
+        }
     }
     {
         let SharedLinkDto = None::<contexta_common::models::SharedLinkDto>.unwrap();
@@ -1590,6 +1844,8 @@ const _: fn() = || {
         let TwinSettingsDto = None::<contexta_common::models::TwinSettingsDto>.unwrap();
         let _: bool = TwinSettingsDto.enabled;
         let _: contexta_common::models::TwinMode = TwinSettingsDto.mode;
+        let _: bool = TwinSettingsDto.ghost_text_enabled;
+        let _: bool = TwinSettingsDto.auto_reply_when_offline;
         let _: String = TwinSettingsDto.persona_prompt;
         let _: Option<String> = TwinSettingsDto.active_from;
         let _: Option<String> = TwinSettingsDto.active_until;
@@ -1607,6 +1863,7 @@ const _: fn() = || {
         let _: Option<String> = UserProfile.bio;
         let _: Option<String> = UserProfile.birthday;
         let _: Option<String> = UserProfile.avatar_url;
+        let _: contexta_common::models::UserGender = UserProfile.gender;
         let _: bool = UserProfile.is_profile_complete;
         let _: bool = UserProfile.is_online;
         let _: Option<chrono::DateTime<chrono::Utc>> = UserProfile.last_seen_at;
@@ -1756,6 +2013,8 @@ impl SseDecode for contexta_common::models::ChatSummary {
         let mut var_twinEnabled = <bool>::sse_decode(deserializer);
         let mut var_isMuted = <bool>::sse_decode(deserializer);
         let mut var_isArchived = <bool>::sse_decode(deserializer);
+        let mut var_isOnline = <bool>::sse_decode(deserializer);
+        let mut var_lastSeenAt = <Option<chrono::DateTime<chrono::Utc>>>::sse_decode(deserializer);
         return contexta_common::models::ChatSummary {
             id: var_id,
             kind: var_kind,
@@ -1767,6 +2026,8 @@ impl SseDecode for contexta_common::models::ChatSummary {
             twin_enabled: var_twinEnabled,
             is_muted: var_isMuted,
             is_archived: var_isArchived,
+            is_online: var_isOnline,
+            last_seen_at: var_lastSeenAt,
         };
     }
 }
@@ -2017,6 +2278,8 @@ impl SseDecode for contexta_common::models::MemoryItemDto {
         let mut var_sourceMessageId = <Option<uuid::Uuid>>::sse_decode(deserializer);
         let mut var_kind = <contexta_common::models::MemoryKind>::sse_decode(deserializer);
         let mut var_content = <String>::sse_decode(deserializer);
+        let mut var_visibility =
+            <contexta_common::models::MemoryVisibility>::sse_decode(deserializer);
         let mut var_isDone = <bool>::sse_decode(deserializer);
         let mut var_dueAt = <Option<chrono::DateTime<chrono::Utc>>>::sse_decode(deserializer);
         let mut var_createdAt = <chrono::DateTime<chrono::Utc>>::sse_decode(deserializer);
@@ -2026,6 +2289,7 @@ impl SseDecode for contexta_common::models::MemoryItemDto {
             source_message_id: var_sourceMessageId,
             kind: var_kind,
             content: var_content,
+            visibility: var_visibility,
             is_done: var_isDone,
             due_at: var_dueAt,
             created_at: var_createdAt,
@@ -2044,6 +2308,19 @@ impl SseDecode for contexta_common::models::MemoryKind {
             3 => contexta_common::models::MemoryKind::Fact,
             4 => contexta_common::models::MemoryKind::Deadline,
             _ => unreachable!("Invalid variant for MemoryKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for contexta_common::models::MemoryVisibility {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => contexta_common::models::MemoryVisibility::Shareable,
+            1 => contexta_common::models::MemoryVisibility::ChatOnly,
+            2 => contexta_common::models::MemoryVisibility::Secret,
+            _ => unreachable!("Invalid variant for MemoryVisibility: {}", inner),
         };
     }
 }
@@ -2285,7 +2562,7 @@ impl SseDecode for crate::api::events::ServerEvent {
                 let mut var_chatId = <uuid::Uuid>::sse_decode(deserializer);
                 let mut var_userId = <uuid::Uuid>::sse_decode(deserializer);
                 let mut var_isTyping = <bool>::sse_decode(deserializer);
-                return crate::api::events::ServerEvent::TypingIndicator {
+                return crate::api::events::ServerEvent::TypingChanged {
                     chat_id: var_chatId,
                     user_id: var_userId,
                     is_typing: var_isTyping,
@@ -2296,7 +2573,7 @@ impl SseDecode for crate::api::events::ServerEvent {
                 let mut var_isOnline = <bool>::sse_decode(deserializer);
                 let mut var_lastSeenAt =
                     <Option<chrono::DateTime<chrono::Utc>>>::sse_decode(deserializer);
-                return crate::api::events::ServerEvent::PresenceUpdated {
+                return crate::api::events::ServerEvent::PresenceChanged {
                     user_id: var_userId,
                     is_online: var_isOnline,
                     last_seen_at: var_lastSeenAt,
@@ -2327,6 +2604,16 @@ impl SseDecode for crate::api::events::ServerEvent {
                 return crate::api::events::ServerEvent::TwinDraftSuggested {
                     chat_id: var_chatId,
                     suggested_text: var_suggestedText,
+                };
+            }
+            13 => {
+                let mut var_chatId = <uuid::Uuid>::sse_decode(deserializer);
+                let mut var_messageId = <uuid::Uuid>::sse_decode(deserializer);
+                let mut var_reason = <String>::sse_decode(deserializer);
+                return crate::api::events::ServerEvent::TwinNeedsOwner {
+                    chat_id: var_chatId,
+                    message_id: var_messageId,
+                    reason: var_reason,
                 };
             }
             _ => {
@@ -2375,6 +2662,19 @@ impl SseDecode for contexta_common::models::ThreadDto {
     }
 }
 
+impl SseDecode for contexta_common::models::TwinFeedbackOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => contexta_common::models::TwinFeedbackOutcome::Accepted,
+            1 => contexta_common::models::TwinFeedbackOutcome::Edited,
+            2 => contexta_common::models::TwinFeedbackOutcome::Dismissed,
+            _ => unreachable!("Invalid variant for TwinFeedbackOutcome: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for contexta_common::models::TwinMode {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2393,6 +2693,8 @@ impl SseDecode for contexta_common::models::TwinSettingsDto {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_enabled = <bool>::sse_decode(deserializer);
         let mut var_mode = <contexta_common::models::TwinMode>::sse_decode(deserializer);
+        let mut var_ghostTextEnabled = <bool>::sse_decode(deserializer);
+        let mut var_autoReplyWhenOffline = <bool>::sse_decode(deserializer);
         let mut var_personaPrompt = <String>::sse_decode(deserializer);
         let mut var_activeFrom = <Option<String>>::sse_decode(deserializer);
         let mut var_activeUntil = <Option<String>>::sse_decode(deserializer);
@@ -2401,6 +2703,8 @@ impl SseDecode for contexta_common::models::TwinSettingsDto {
         return contexta_common::models::TwinSettingsDto {
             enabled: var_enabled,
             mode: var_mode,
+            ghost_text_enabled: var_ghostTextEnabled,
+            auto_reply_when_offline: var_autoReplyWhenOffline,
             persona_prompt: var_personaPrompt,
             active_from: var_activeFrom,
             active_until: var_activeUntil,
@@ -2436,6 +2740,20 @@ impl SseDecode for () {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {}
 }
 
+impl SseDecode for contexta_common::models::UserGender {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => contexta_common::models::UserGender::Unspecified,
+            1 => contexta_common::models::UserGender::Male,
+            2 => contexta_common::models::UserGender::Female,
+            3 => contexta_common::models::UserGender::Other,
+            _ => unreachable!("Invalid variant for UserGender: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for contexta_common::models::UserProfile {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2448,6 +2766,7 @@ impl SseDecode for contexta_common::models::UserProfile {
         let mut var_bio = <Option<String>>::sse_decode(deserializer);
         let mut var_birthday = <Option<String>>::sse_decode(deserializer);
         let mut var_avatarUrl = <Option<String>>::sse_decode(deserializer);
+        let mut var_gender = <contexta_common::models::UserGender>::sse_decode(deserializer);
         let mut var_isProfileComplete = <bool>::sse_decode(deserializer);
         let mut var_isOnline = <bool>::sse_decode(deserializer);
         let mut var_lastSeenAt = <Option<chrono::DateTime<chrono::Utc>>>::sse_decode(deserializer);
@@ -2461,6 +2780,7 @@ impl SseDecode for contexta_common::models::UserProfile {
             bio: var_bio,
             birthday: var_birthday,
             avatar_url: var_avatarUrl,
+            gender: var_gender,
             is_profile_complete: var_isProfileComplete,
             is_online: var_isOnline,
             last_seen_at: var_lastSeenAt,
@@ -2497,28 +2817,70 @@ fn pde_ffi_dispatcher_primary_impl(
         17 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
         18 => wire__crate__api__client__init_client_impl(port, ptr, rust_vec_len, data_len),
         19 => wire__crate__api__auth__lookup_user_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__twin__register_device_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__auth__request_otp_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__search__search_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__contexta_common__models__search_query_mode_parse_impl(
+        20 => wire__contexta_common__models__memory_visibility_as_str_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__messages__send_attachment_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__messages__send_message_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__messages__send_voice_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__client__set_auth_token_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__chats__set_twin_for_chats_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__events__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__search__toggle_memory_done_impl(port, ptr, rust_vec_len, data_len),
-        31 => {
+        21 => wire__contexta_common__models__memory_visibility_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        22 => wire__contexta_common__models__memory_visibility_from_str_lossy_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        23 => wire__crate__api__twin__register_device_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__auth__request_otp_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__search__search_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__contexta_common__models__search_query_mode_parse_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        27 => wire__crate__api__messages__send_attachment_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__messages__send_message_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__messages__send_voice_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__client__set_auth_token_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__chats__set_twin_for_chats_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__events__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__search__toggle_memory_done_impl(port, ptr, rust_vec_len, data_len),
+        34 => {
             wire__crate__api__messages__transcribe_message_impl(port, ptr, rust_vec_len, data_len)
         }
-        32 => wire__crate__api__auth__update_profile_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__twin__update_twin_settings_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__auth__verify_otp_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__contexta_common__models__twin_feedback_outcome_as_str_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        36 => wire__crate__api__auth__update_profile_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__twin__update_twin_settings_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__contexta_common__models__user_gender_as_str_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        39 => wire__contexta_common__models__user_gender_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        40 => wire__contexta_common__models__user_gender_from_str_lossy_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        41 => wire__crate__api__auth__verify_otp_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2647,6 +3009,8 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::ChatS
             self.0.twin_enabled.into_into_dart().into_dart(),
             self.0.is_muted.into_into_dart().into_dart(),
             self.0.is_archived.into_into_dart().into_dart(),
+            self.0.is_online.into_into_dart().into_dart(),
+            self.0.last_seen_at.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2811,6 +3175,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::Memor
             self.0.source_message_id.into_into_dart().into_dart(),
             self.0.kind.into_into_dart().into_dart(),
             self.0.content.into_into_dart().into_dart(),
+            self.0.visibility.into_into_dart().into_dart(),
             self.0.is_done.into_into_dart().into_dart(),
             self.0.due_at.into_into_dart().into_dart(),
             self.0.created_at.into_into_dart().into_dart(),
@@ -2850,6 +3215,28 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::Memor
     for contexta_common::models::MemoryKind
 {
     fn into_into_dart(self) -> FrbWrapper<contexta_common::models::MemoryKind> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::MemoryVisibility> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            contexta_common::models::MemoryVisibility::Shareable => 0.into_dart(),
+            contexta_common::models::MemoryVisibility::ChatOnly => 1.into_dart(),
+            contexta_common::models::MemoryVisibility::Secret => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<contexta_common::models::MemoryVisibility>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::MemoryVisibility>>
+    for contexta_common::models::MemoryVisibility
+{
+    fn into_into_dart(self) -> FrbWrapper<contexta_common::models::MemoryVisibility> {
         self.into()
     }
 }
@@ -3036,7 +3423,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::events::ServerEven
                 status.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::events::ServerEvent::TypingIndicator {
+            crate::api::events::ServerEvent::TypingChanged {
                 chat_id,
                 user_id,
                 is_typing,
@@ -3047,7 +3434,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::events::ServerEven
                 is_typing.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::events::ServerEvent::PresenceUpdated {
+            crate::api::events::ServerEvent::PresenceChanged {
                 user_id,
                 is_online,
                 last_seen_at,
@@ -3077,6 +3464,17 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::events::ServerEven
                 12.into_dart(),
                 chat_id.into_into_dart().into_dart(),
                 suggested_text.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::events::ServerEvent::TwinNeedsOwner {
+                chat_id,
+                message_id,
+                reason,
+            } => [
+                13.into_dart(),
+                chat_id.into_into_dart().into_dart(),
+                message_id.into_into_dart().into_dart(),
+                reason.into_into_dart().into_dart(),
             ]
             .into_dart(),
             _ => {
@@ -3146,6 +3544,28 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::Threa
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::TwinFeedbackOutcome> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            contexta_common::models::TwinFeedbackOutcome::Accepted => 0.into_dart(),
+            contexta_common::models::TwinFeedbackOutcome::Edited => 1.into_dart(),
+            contexta_common::models::TwinFeedbackOutcome::Dismissed => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<contexta_common::models::TwinFeedbackOutcome>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::TwinFeedbackOutcome>>
+    for contexta_common::models::TwinFeedbackOutcome
+{
+    fn into_into_dart(self) -> FrbWrapper<contexta_common::models::TwinFeedbackOutcome> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::TwinMode> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self.0 {
@@ -3173,6 +3593,8 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::TwinS
         [
             self.0.enabled.into_into_dart().into_dart(),
             self.0.mode.into_into_dart().into_dart(),
+            self.0.ghost_text_enabled.into_into_dart().into_dart(),
+            self.0.auto_reply_when_offline.into_into_dart().into_dart(),
             self.0.persona_prompt.into_into_dart().into_dart(),
             self.0.active_from.into_into_dart().into_dart(),
             self.0.active_until.into_into_dart().into_dart(),
@@ -3194,6 +3616,29 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::TwinS
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::UserGender> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            contexta_common::models::UserGender::Unspecified => 0.into_dart(),
+            contexta_common::models::UserGender::Male => 1.into_dart(),
+            contexta_common::models::UserGender::Female => 2.into_dart(),
+            contexta_common::models::UserGender::Other => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<contexta_common::models::UserGender>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::UserGender>>
+    for contexta_common::models::UserGender
+{
+    fn into_into_dart(self) -> FrbWrapper<contexta_common::models::UserGender> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::UserProfile> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3206,6 +3651,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::UserP
             self.0.bio.into_into_dart().into_dart(),
             self.0.birthday.into_into_dart().into_dart(),
             self.0.avatar_url.into_into_dart().into_dart(),
+            self.0.gender.into_into_dart().into_dart(),
             self.0.is_profile_complete.into_into_dart().into_dart(),
             self.0.is_online.into_into_dart().into_dart(),
             self.0.last_seen_at.into_into_dart().into_dart(),
@@ -3333,6 +3779,8 @@ impl SseEncode for contexta_common::models::ChatSummary {
         <bool>::sse_encode(self.twin_enabled, serializer);
         <bool>::sse_encode(self.is_muted, serializer);
         <bool>::sse_encode(self.is_archived, serializer);
+        <bool>::sse_encode(self.is_online, serializer);
+        <Option<chrono::DateTime<chrono::Utc>>>::sse_encode(self.last_seen_at, serializer);
     }
 }
 
@@ -3554,6 +4002,7 @@ impl SseEncode for contexta_common::models::MemoryItemDto {
         <Option<uuid::Uuid>>::sse_encode(self.source_message_id, serializer);
         <contexta_common::models::MemoryKind>::sse_encode(self.kind, serializer);
         <String>::sse_encode(self.content, serializer);
+        <contexta_common::models::MemoryVisibility>::sse_encode(self.visibility, serializer);
         <bool>::sse_encode(self.is_done, serializer);
         <Option<chrono::DateTime<chrono::Utc>>>::sse_encode(self.due_at, serializer);
         <chrono::DateTime<chrono::Utc>>::sse_encode(self.created_at, serializer);
@@ -3570,6 +4019,23 @@ impl SseEncode for contexta_common::models::MemoryKind {
                 contexta_common::models::MemoryKind::Agreement => 2,
                 contexta_common::models::MemoryKind::Fact => 3,
                 contexta_common::models::MemoryKind::Deadline => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for contexta_common::models::MemoryVisibility {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                contexta_common::models::MemoryVisibility::Shareable => 0,
+                contexta_common::models::MemoryVisibility::ChatOnly => 1,
+                contexta_common::models::MemoryVisibility::Secret => 2,
                 _ => {
                     unimplemented!("");
                 }
@@ -3762,7 +4228,7 @@ impl SseEncode for crate::api::events::ServerEvent {
                 <uuid::Uuid>::sse_encode(message_id, serializer);
                 <contexta_common::models::DeliveryStatus>::sse_encode(status, serializer);
             }
-            crate::api::events::ServerEvent::TypingIndicator {
+            crate::api::events::ServerEvent::TypingChanged {
                 chat_id,
                 user_id,
                 is_typing,
@@ -3772,7 +4238,7 @@ impl SseEncode for crate::api::events::ServerEvent {
                 <uuid::Uuid>::sse_encode(user_id, serializer);
                 <bool>::sse_encode(is_typing, serializer);
             }
-            crate::api::events::ServerEvent::PresenceUpdated {
+            crate::api::events::ServerEvent::PresenceChanged {
                 user_id,
                 is_online,
                 last_seen_at,
@@ -3806,6 +4272,16 @@ impl SseEncode for crate::api::events::ServerEvent {
                 <uuid::Uuid>::sse_encode(chat_id, serializer);
                 <String>::sse_encode(suggested_text, serializer);
             }
+            crate::api::events::ServerEvent::TwinNeedsOwner {
+                chat_id,
+                message_id,
+                reason,
+            } => {
+                <i32>::sse_encode(13, serializer);
+                <uuid::Uuid>::sse_encode(chat_id, serializer);
+                <uuid::Uuid>::sse_encode(message_id, serializer);
+                <String>::sse_encode(reason, serializer);
+            }
             _ => {
                 unimplemented!("");
             }
@@ -3836,6 +4312,23 @@ impl SseEncode for contexta_common::models::ThreadDto {
     }
 }
 
+impl SseEncode for contexta_common::models::TwinFeedbackOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                contexta_common::models::TwinFeedbackOutcome::Accepted => 0,
+                contexta_common::models::TwinFeedbackOutcome::Edited => 1,
+                contexta_common::models::TwinFeedbackOutcome::Dismissed => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for contexta_common::models::TwinMode {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3858,6 +4351,8 @@ impl SseEncode for contexta_common::models::TwinSettingsDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.enabled, serializer);
         <contexta_common::models::TwinMode>::sse_encode(self.mode, serializer);
+        <bool>::sse_encode(self.ghost_text_enabled, serializer);
+        <bool>::sse_encode(self.auto_reply_when_offline, serializer);
         <String>::sse_encode(self.persona_prompt, serializer);
         <Option<String>>::sse_encode(self.active_from, serializer);
         <Option<String>>::sse_encode(self.active_until, serializer);
@@ -3892,6 +4387,24 @@ impl SseEncode for () {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {}
 }
 
+impl SseEncode for contexta_common::models::UserGender {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                contexta_common::models::UserGender::Unspecified => 0,
+                contexta_common::models::UserGender::Male => 1,
+                contexta_common::models::UserGender::Female => 2,
+                contexta_common::models::UserGender::Other => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for contexta_common::models::UserProfile {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3904,6 +4417,7 @@ impl SseEncode for contexta_common::models::UserProfile {
         <Option<String>>::sse_encode(self.bio, serializer);
         <Option<String>>::sse_encode(self.birthday, serializer);
         <Option<String>>::sse_encode(self.avatar_url, serializer);
+        <contexta_common::models::UserGender>::sse_encode(self.gender, serializer);
         <bool>::sse_encode(self.is_profile_complete, serializer);
         <bool>::sse_encode(self.is_online, serializer);
         <Option<chrono::DateTime<chrono::Utc>>>::sse_encode(self.last_seen_at, serializer);

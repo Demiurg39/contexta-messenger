@@ -43,16 +43,16 @@ sealed class ServerEvent with _$ServerEvent {
     required UuidValue messageId,
     required DeliveryStatus status,
   }) = ServerEvent_DeliveryStatusUpdated;
-  const factory ServerEvent.typingIndicator({
+  const factory ServerEvent.typingChanged({
     required UuidValue chatId,
     required UuidValue userId,
     required bool isTyping,
-  }) = ServerEvent_TypingIndicator;
-  const factory ServerEvent.presenceUpdated({
+  }) = ServerEvent_TypingChanged;
+  const factory ServerEvent.presenceChanged({
     required UuidValue userId,
     required bool isOnline,
     DateTime? lastSeenAt,
-  }) = ServerEvent_PresenceUpdated;
+  }) = ServerEvent_PresenceChanged;
   const factory ServerEvent.threadUpdated({required ThreadDto thread}) =
       ServerEvent_ThreadUpdated;
   const factory ServerEvent.memoryExtracted({required MemoryItemDto memory}) =
@@ -65,4 +65,9 @@ sealed class ServerEvent with _$ServerEvent {
     required UuidValue chatId,
     required String suggestedText,
   }) = ServerEvent_TwinDraftSuggested;
+  const factory ServerEvent.twinNeedsOwner({
+    required UuidValue chatId,
+    required UuidValue messageId,
+    required String reason,
+  }) = ServerEvent_TwinNeedsOwner;
 }

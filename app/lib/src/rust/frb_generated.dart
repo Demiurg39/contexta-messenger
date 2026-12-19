@@ -77,7 +77,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -967140304;
+  int get rustContentHash => 1385862184;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -153,6 +153,16 @@ abstract class RustLibApi extends BaseApi {
 
   Future<UserProfile> crateApiAuthLookupUser({required String query});
 
+  Future<void> contextaCommonModelsMemoryVisibilityAsStr({
+    required MemoryVisibility that,
+  });
+
+  Future<MemoryVisibility> contextaCommonModelsMemoryVisibilityDefault();
+
+  Future<MemoryVisibility> contextaCommonModelsMemoryVisibilityFromStrLossy({
+    required String raw,
+  });
+
   Future<void> crateApiTwinRegisterDevice({
     required String platform,
     required String token,
@@ -213,6 +223,10 @@ abstract class RustLibApi extends BaseApi {
     required UuidValue messageId,
   });
 
+  Future<void> contextaCommonModelsTwinFeedbackOutcomeAsStr({
+    required TwinFeedbackOutcome that,
+  });
+
   Future<UserProfile> crateApiAuthUpdateProfile({
     String? firstName,
     String? lastName,
@@ -229,6 +243,14 @@ abstract class RustLibApi extends BaseApi {
     String? activeFrom,
     String? activeUntil,
     required int autoReplyDelaySecs,
+  });
+
+  Future<void> contextaCommonModelsUserGenderAsStr({required UserGender that});
+
+  Future<UserGender> contextaCommonModelsUserGenderDefault();
+
+  Future<UserGender> contextaCommonModelsUserGenderFromStrLossy({
+    required String raw,
   });
 
   Future<AuthResultDto> crateApiAuthVerifyOtp({
@@ -835,6 +857,100 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "lookup_user", argNames: ["query"]);
 
   @override
+  Future<void> contextaCommonModelsMemoryVisibilityAsStr({
+    required MemoryVisibility that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_memory_visibility(that, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kContextaCommonModelsMemoryVisibilityAsStrConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kContextaCommonModelsMemoryVisibilityAsStrConstMeta =>
+      const TaskConstMeta(
+        debugName: "memory_visibility_as_str",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<MemoryVisibility> contextaCommonModelsMemoryVisibilityDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 21,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_memory_visibility,
+          decodeErrorData: null,
+        ),
+        constMeta: kContextaCommonModelsMemoryVisibilityDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kContextaCommonModelsMemoryVisibilityDefaultConstMeta =>
+      const TaskConstMeta(debugName: "memory_visibility_default", argNames: []);
+
+  @override
+  Future<MemoryVisibility> contextaCommonModelsMemoryVisibilityFromStrLossy({
+    required String raw,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(raw, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_memory_visibility,
+          decodeErrorData: null,
+        ),
+        constMeta: kContextaCommonModelsMemoryVisibilityFromStrLossyConstMeta,
+        argValues: [raw],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kContextaCommonModelsMemoryVisibilityFromStrLossyConstMeta =>
+      const TaskConstMeta(
+        debugName: "memory_visibility_from_str_lossy",
+        argNames: ["raw"],
+      );
+
+  @override
   Future<void> crateApiTwinRegisterDevice({
     required String platform,
     required String token,
@@ -848,7 +964,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 23,
             port: port_,
           );
         },
@@ -878,7 +994,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 24,
             port: port_,
           );
         },
@@ -910,7 +1026,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 25,
             port: port_,
           );
         },
@@ -940,7 +1056,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 26,
             port: port_,
           );
         },
@@ -985,7 +1101,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1040,7 +1156,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1083,7 +1199,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1127,7 +1243,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1159,7 +1275,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1192,7 +1308,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 29,
+              funcId: 32,
               port: port_,
             );
           },
@@ -1226,7 +1342,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1259,7 +1375,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1278,6 +1394,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "transcribe_message",
         argNames: ["messageId"],
+      );
+
+  @override
+  Future<void> contextaCommonModelsTwinFeedbackOutcomeAsStr({
+    required TwinFeedbackOutcome that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_twin_feedback_outcome(that, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 35,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kContextaCommonModelsTwinFeedbackOutcomeAsStrConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kContextaCommonModelsTwinFeedbackOutcomeAsStrConstMeta =>
+      const TaskConstMeta(
+        debugName: "twin_feedback_outcome_as_str",
+        argNames: ["that"],
       );
 
   @override
@@ -1302,7 +1451,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1351,7 +1500,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1387,6 +1536,94 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> contextaCommonModelsUserGenderAsStr({required UserGender that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_user_gender(that, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 38,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kContextaCommonModelsUserGenderAsStrConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kContextaCommonModelsUserGenderAsStrConstMeta =>
+      const TaskConstMeta(debugName: "user_gender_as_str", argNames: ["that"]);
+
+  @override
+  Future<UserGender> contextaCommonModelsUserGenderDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 39,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_user_gender,
+          decodeErrorData: null,
+        ),
+        constMeta: kContextaCommonModelsUserGenderDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kContextaCommonModelsUserGenderDefaultConstMeta =>
+      const TaskConstMeta(debugName: "user_gender_default", argNames: []);
+
+  @override
+  Future<UserGender> contextaCommonModelsUserGenderFromStrLossy({
+    required String raw,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(raw, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 40,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_user_gender,
+          decodeErrorData: null,
+        ),
+        constMeta: kContextaCommonModelsUserGenderFromStrLossyConstMeta,
+        argValues: [raw],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kContextaCommonModelsUserGenderFromStrLossyConstMeta =>
+      const TaskConstMeta(
+        debugName: "user_gender_from_str_lossy",
+        argNames: ["raw"],
+      );
+
+  @override
   Future<AuthResultDto> crateApiAuthVerifyOtp({
     required String phone,
     required String code,
@@ -1400,7 +1637,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1567,8 +1804,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ChatSummary dco_decode_chat_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return ChatSummary(
       id: dco_decode_Uuid(arr[0]),
       kind: dco_decode_chat_kind(arr[1]),
@@ -1580,6 +1817,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       twinEnabled: dco_decode_bool(arr[7]),
       isMuted: dco_decode_bool(arr[8]),
       isArchived: dco_decode_bool(arr[9]),
+      isOnline: dco_decode_bool(arr[10]),
+      lastSeenAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[11]),
     );
   }
 
@@ -1727,17 +1966,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   MemoryItemDto dco_decode_memory_item_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return MemoryItemDto(
       id: dco_decode_Uuid(arr[0]),
       chatId: dco_decode_Uuid(arr[1]),
       sourceMessageId: dco_decode_opt_Uuid(arr[2]),
       kind: dco_decode_memory_kind(arr[3]),
       content: dco_decode_String(arr[4]),
-      isDone: dco_decode_bool(arr[5]),
-      dueAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[6]),
-      createdAt: dco_decode_Chrono_Utc(arr[7]),
+      visibility: dco_decode_memory_visibility(arr[5]),
+      isDone: dco_decode_bool(arr[6]),
+      dueAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[7]),
+      createdAt: dco_decode_Chrono_Utc(arr[8]),
     );
   }
 
@@ -1745,6 +1985,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   MemoryKind dco_decode_memory_kind(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return MemoryKind.values[raw as int];
+  }
+
+  @protected
+  MemoryVisibility dco_decode_memory_visibility(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return MemoryVisibility.values[raw as int];
   }
 
   @protected
@@ -1892,13 +2138,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           status: dco_decode_delivery_status(raw[3]),
         );
       case 6:
-        return ServerEvent_TypingIndicator(
+        return ServerEvent_TypingChanged(
           chatId: dco_decode_Uuid(raw[1]),
           userId: dco_decode_Uuid(raw[2]),
           isTyping: dco_decode_bool(raw[3]),
         );
       case 7:
-        return ServerEvent_PresenceUpdated(
+        return ServerEvent_PresenceChanged(
           userId: dco_decode_Uuid(raw[1]),
           isOnline: dco_decode_bool(raw[2]),
           lastSeenAt: dco_decode_opt_box_autoadd_Chrono_Utc(raw[3]),
@@ -1923,6 +2169,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return ServerEvent_TwinDraftSuggested(
           chatId: dco_decode_Uuid(raw[1]),
           suggestedText: dco_decode_String(raw[2]),
+        );
+      case 13:
+        return ServerEvent_TwinNeedsOwner(
+          chatId: dco_decode_Uuid(raw[1]),
+          messageId: dco_decode_Uuid(raw[2]),
+          reason: dco_decode_String(raw[3]),
         );
       default:
         throw Exception("unreachable");
@@ -1961,6 +2213,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TwinFeedbackOutcome dco_decode_twin_feedback_outcome(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TwinFeedbackOutcome.values[raw as int];
+  }
+
+  @protected
   TwinMode dco_decode_twin_mode(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return TwinMode.values[raw as int];
@@ -1970,16 +2228,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TwinSettingsDto dco_decode_twin_settings_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return TwinSettingsDto(
       enabled: dco_decode_bool(arr[0]),
       mode: dco_decode_twin_mode(arr[1]),
-      personaPrompt: dco_decode_String(arr[2]),
-      activeFrom: dco_decode_opt_String(arr[3]),
-      activeUntil: dco_decode_opt_String(arr[4]),
-      autoReplyDelaySecs: dco_decode_u_32(arr[5]),
-      updatedAt: dco_decode_Chrono_Utc(arr[6]),
+      ghostTextEnabled: dco_decode_bool(arr[2]),
+      autoReplyWhenOffline: dco_decode_bool(arr[3]),
+      personaPrompt: dco_decode_String(arr[4]),
+      activeFrom: dco_decode_opt_String(arr[5]),
+      activeUntil: dco_decode_opt_String(arr[6]),
+      autoReplyDelaySecs: dco_decode_u_32(arr[7]),
+      updatedAt: dco_decode_Chrono_Utc(arr[8]),
     );
   }
 
@@ -2008,11 +2268,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  UserGender dco_decode_user_gender(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return UserGender.values[raw as int];
+  }
+
+  @protected
   UserProfile dco_decode_user_profile(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
     return UserProfile(
       id: dco_decode_Uuid(arr[0]),
       phone: dco_decode_String(arr[1]),
@@ -2023,9 +2289,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       bio: dco_decode_opt_String(arr[6]),
       birthday: dco_decode_opt_String(arr[7]),
       avatarUrl: dco_decode_opt_String(arr[8]),
-      isProfileComplete: dco_decode_bool(arr[9]),
-      isOnline: dco_decode_bool(arr[10]),
-      lastSeenAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[11]),
+      gender: dco_decode_user_gender(arr[9]),
+      isProfileComplete: dco_decode_bool(arr[10]),
+      isOnline: dco_decode_bool(arr[11]),
+      lastSeenAt: dco_decode_opt_box_autoadd_Chrono_Utc(arr[12]),
     );
   }
 
@@ -2210,6 +2477,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_twinEnabled = sse_decode_bool(deserializer);
     var var_isMuted = sse_decode_bool(deserializer);
     var var_isArchived = sse_decode_bool(deserializer);
+    var var_isOnline = sse_decode_bool(deserializer);
+    var var_lastSeenAt = sse_decode_opt_box_autoadd_Chrono_Utc(deserializer);
     return ChatSummary(
       id: var_id,
       kind: var_kind,
@@ -2221,6 +2490,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       twinEnabled: var_twinEnabled,
       isMuted: var_isMuted,
       isArchived: var_isArchived,
+      isOnline: var_isOnline,
+      lastSeenAt: var_lastSeenAt,
     );
   }
 
@@ -2434,6 +2705,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_sourceMessageId = sse_decode_opt_Uuid(deserializer);
     var var_kind = sse_decode_memory_kind(deserializer);
     var var_content = sse_decode_String(deserializer);
+    var var_visibility = sse_decode_memory_visibility(deserializer);
     var var_isDone = sse_decode_bool(deserializer);
     var var_dueAt = sse_decode_opt_box_autoadd_Chrono_Utc(deserializer);
     var var_createdAt = sse_decode_Chrono_Utc(deserializer);
@@ -2443,6 +2715,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       sourceMessageId: var_sourceMessageId,
       kind: var_kind,
       content: var_content,
+      visibility: var_visibility,
       isDone: var_isDone,
       dueAt: var_dueAt,
       createdAt: var_createdAt,
@@ -2454,6 +2727,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return MemoryKind.values[inner];
+  }
+
+  @protected
+  MemoryVisibility sse_decode_memory_visibility(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return MemoryVisibility.values[inner];
   }
 
   @protected
@@ -2661,7 +2941,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_chatId = sse_decode_Uuid(deserializer);
         var var_userId = sse_decode_Uuid(deserializer);
         var var_isTyping = sse_decode_bool(deserializer);
-        return ServerEvent_TypingIndicator(
+        return ServerEvent_TypingChanged(
           chatId: var_chatId,
           userId: var_userId,
           isTyping: var_isTyping,
@@ -2672,7 +2952,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_lastSeenAt = sse_decode_opt_box_autoadd_Chrono_Utc(
           deserializer,
         );
-        return ServerEvent_PresenceUpdated(
+        return ServerEvent_PresenceChanged(
           userId: var_userId,
           isOnline: var_isOnline,
           lastSeenAt: var_lastSeenAt,
@@ -2695,6 +2975,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return ServerEvent_TwinDraftSuggested(
           chatId: var_chatId,
           suggestedText: var_suggestedText,
+        );
+      case 13:
+        var var_chatId = sse_decode_Uuid(deserializer);
+        var var_messageId = sse_decode_Uuid(deserializer);
+        var var_reason = sse_decode_String(deserializer);
+        return ServerEvent_TwinNeedsOwner(
+          chatId: var_chatId,
+          messageId: var_messageId,
+          reason: var_reason,
         );
       default:
         throw UnimplementedError('');
@@ -2738,6 +3027,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TwinFeedbackOutcome sse_decode_twin_feedback_outcome(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TwinFeedbackOutcome.values[inner];
+  }
+
+  @protected
   TwinMode sse_decode_twin_mode(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -2749,6 +3047,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_enabled = sse_decode_bool(deserializer);
     var var_mode = sse_decode_twin_mode(deserializer);
+    var var_ghostTextEnabled = sse_decode_bool(deserializer);
+    var var_autoReplyWhenOffline = sse_decode_bool(deserializer);
     var var_personaPrompt = sse_decode_String(deserializer);
     var var_activeFrom = sse_decode_opt_String(deserializer);
     var var_activeUntil = sse_decode_opt_String(deserializer);
@@ -2757,6 +3057,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return TwinSettingsDto(
       enabled: var_enabled,
       mode: var_mode,
+      ghostTextEnabled: var_ghostTextEnabled,
+      autoReplyWhenOffline: var_autoReplyWhenOffline,
       personaPrompt: var_personaPrompt,
       activeFrom: var_activeFrom,
       activeUntil: var_activeUntil,
@@ -2789,6 +3091,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  UserGender sse_decode_user_gender(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return UserGender.values[inner];
+  }
+
+  @protected
   UserProfile sse_decode_user_profile(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_Uuid(deserializer);
@@ -2800,6 +3109,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_bio = sse_decode_opt_String(deserializer);
     var var_birthday = sse_decode_opt_String(deserializer);
     var var_avatarUrl = sse_decode_opt_String(deserializer);
+    var var_gender = sse_decode_user_gender(deserializer);
     var var_isProfileComplete = sse_decode_bool(deserializer);
     var var_isOnline = sse_decode_bool(deserializer);
     var var_lastSeenAt = sse_decode_opt_box_autoadd_Chrono_Utc(deserializer);
@@ -2813,6 +3123,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       bio: var_bio,
       birthday: var_birthday,
       avatarUrl: var_avatarUrl,
+      gender: var_gender,
       isProfileComplete: var_isProfileComplete,
       isOnline: var_isOnline,
       lastSeenAt: var_lastSeenAt,
@@ -3004,6 +3315,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.twinEnabled, serializer);
     sse_encode_bool(self.isMuted, serializer);
     sse_encode_bool(self.isArchived, serializer);
+    sse_encode_bool(self.isOnline, serializer);
+    sse_encode_opt_box_autoadd_Chrono_Utc(self.lastSeenAt, serializer);
   }
 
   @protected
@@ -3207,6 +3520,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_Uuid(self.sourceMessageId, serializer);
     sse_encode_memory_kind(self.kind, serializer);
     sse_encode_String(self.content, serializer);
+    sse_encode_memory_visibility(self.visibility, serializer);
     sse_encode_bool(self.isDone, serializer);
     sse_encode_opt_box_autoadd_Chrono_Utc(self.dueAt, serializer);
     sse_encode_Chrono_Utc(self.createdAt, serializer);
@@ -3214,6 +3528,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void sse_encode_memory_kind(MemoryKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_memory_visibility(
+    MemoryVisibility self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
   }
@@ -3388,7 +3711,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Uuid(chatId, serializer);
         sse_encode_Uuid(messageId, serializer);
         sse_encode_delivery_status(status, serializer);
-      case ServerEvent_TypingIndicator(
+      case ServerEvent_TypingChanged(
         chatId: final chatId,
         userId: final userId,
         isTyping: final isTyping,
@@ -3397,7 +3720,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Uuid(chatId, serializer);
         sse_encode_Uuid(userId, serializer);
         sse_encode_bool(isTyping, serializer);
-      case ServerEvent_PresenceUpdated(
+      case ServerEvent_PresenceChanged(
         userId: final userId,
         isOnline: final isOnline,
         lastSeenAt: final lastSeenAt,
@@ -3425,6 +3748,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(12, serializer);
         sse_encode_Uuid(chatId, serializer);
         sse_encode_String(suggestedText, serializer);
+      case ServerEvent_TwinNeedsOwner(
+        chatId: final chatId,
+        messageId: final messageId,
+        reason: final reason,
+      ):
+        sse_encode_i_32(13, serializer);
+        sse_encode_Uuid(chatId, serializer);
+        sse_encode_Uuid(messageId, serializer);
+        sse_encode_String(reason, serializer);
     }
   }
 
@@ -3453,6 +3785,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_twin_feedback_outcome(
+    TwinFeedbackOutcome self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_twin_mode(TwinMode self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
@@ -3466,6 +3807,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.enabled, serializer);
     sse_encode_twin_mode(self.mode, serializer);
+    sse_encode_bool(self.ghostTextEnabled, serializer);
+    sse_encode_bool(self.autoReplyWhenOffline, serializer);
     sse_encode_String(self.personaPrompt, serializer);
     sse_encode_opt_String(self.activeFrom, serializer);
     sse_encode_opt_String(self.activeUntil, serializer);
@@ -3497,6 +3840,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_user_gender(UserGender self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_user_profile(UserProfile self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_Uuid(self.id, serializer);
@@ -3508,6 +3857,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.bio, serializer);
     sse_encode_opt_String(self.birthday, serializer);
     sse_encode_opt_String(self.avatarUrl, serializer);
+    sse_encode_user_gender(self.gender, serializer);
     sse_encode_bool(self.isProfileComplete, serializer);
     sse_encode_bool(self.isOnline, serializer);
     sse_encode_opt_box_autoadd_Chrono_Utc(self.lastSeenAt, serializer);

@@ -4,7 +4,7 @@ use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use contexta_common::UserProfile;
+use contexta_common::{UserGender, UserProfile};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -29,6 +29,8 @@ pub struct CompleteProfileRequest {
     pub avatar_url: Option<String>,
     pub bio: Option<String>,
     pub birthday: Option<String>,
+    #[serde(default)]
+    pub gender: Option<UserGender>,
 }
 
 /// Request payload for `PATCH /api/v1/users/me`.
@@ -40,6 +42,8 @@ pub struct UpdateProfileRequest {
     pub avatar_url: Option<String>,
     pub bio: Option<String>,
     pub birthday: Option<String>,
+    #[serde(default)]
+    pub gender: Option<UserGender>,
 }
 
 /// Query string for `GET /api/v1/users/lookup?q=...`.
@@ -112,6 +116,7 @@ pub async fn fetch_user_profile(
             bio,
             birthday,
             avatar_url,
+            gender,
             is_profile_complete,
             last_seen_at
         FROM users
@@ -135,6 +140,7 @@ pub async fn fetch_user_profile(
         bio: row.bio,
         birthday: row.birthday.map(|d| d.format("%Y-%m-%d").to_string()),
         avatar_url: row.avatar_url,
+        gender: UserGender::from_str_lossy(&row.gender),
         is_profile_complete: row.is_profile_complete,
         is_online,
         last_seen_at: row.last_seen_at,
@@ -188,6 +194,7 @@ pub async fn apply_complete_profile(
         ensure_username_available(&state.db, uname, user_id).await?;
     }
 
+    let gender = payload.gender.map(|g| g.as_str().to_owned());
     let display_name = format_display_name(&first_name, last_name.as_deref());
 
     sqlx::query!(
@@ -201,6 +208,7 @@ pub async fn apply_complete_profile(
             bio = COALESCE($6, bio),
             birthday = COALESCE($7, birthday),
             avatar_url = COALESCE($8, avatar_url),
+            gender = COALESCE($9, gender),
             is_profile_complete = TRUE,
             updated_at = NOW()
         WHERE id = $1
@@ -212,7 +220,8 @@ pub async fn apply_complete_profile(
         username,
         bio,
         birthday,
-        avatar_url
+        avatar_url,
+        gender
     )
     .execute(&state.db)
     .await?;
@@ -265,7 +274,7 @@ async fn patch_me(
 ) -> Result<Json<UserProfile>, ApiError> {
     let current = sqlx::query!(
         r#"
-        SELECT first_name, last_name, username, bio, birthday, avatar_url
+        SELECT first_name, last_name, username, bio, birthday, avatar_url, gender
         FROM users
         WHERE id = $1
         "#,
@@ -343,6 +352,11 @@ async fn patch_me(
         None => current.avatar_url,
     };
 
+    let gender = payload
+        .gender
+        .map(|g| g.as_str().to_owned())
+        .unwrap_or(current.gender);
+
     let display_name = first_name
         .as_deref()
         .map(|first| format_display_name(first, last_name.as_deref()));
@@ -358,6 +372,7 @@ async fn patch_me(
             bio = $6,
             birthday = $7,
             avatar_url = $8,
+            gender = $9,
             updated_at = NOW()
         WHERE id = $1
         "#,
@@ -368,7 +383,8 @@ async fn patch_me(
         username,
         bio,
         birthday,
-        avatar_url
+        avatar_url,
+        gender
     )
     .execute(&state.db)
     .await?;

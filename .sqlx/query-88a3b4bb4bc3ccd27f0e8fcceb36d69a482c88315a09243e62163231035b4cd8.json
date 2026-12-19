@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        UPDATE chat_memories m\n        SET is_done = $2, updated_at = NOW()\n        FROM chat_members cm\n        WHERE m.id = $1\n          AND cm.chat_id = m.chat_id\n          AND cm.user_id = $3\n        RETURNING\n            m.id,\n            m.chat_id,\n            m.source_message_id,\n            m.kind,\n            m.content,\n            m.is_done,\n            m.due_at,\n            m.created_at\n        ",
+  "query": "\n        UPDATE chat_memories m\n        SET is_done = $2, updated_at = NOW()\n        FROM chat_members cm\n        WHERE m.id = $1\n          AND cm.chat_id = m.chat_id\n          AND cm.user_id = $3\n        RETURNING\n            m.id,\n            m.chat_id,\n            m.source_message_id,\n            m.kind,\n            m.content,\n            m.visibility,\n            m.is_done,\n            m.due_at,\n            m.created_at\n        ",
   "describe": {
     "columns": [
       {
@@ -60,6 +60,17 @@
       },
       {
         "ordinal": 5,
+        "name": "visibility",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "chat_memories",
+            "name": "visibility"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "is_done",
         "type_info": "Bool",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "due_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -106,9 +117,10 @@
       false,
       false,
       false,
+      false,
       true,
       false
     ]
   },
-  "hash": "5bb88287aa1f92c084794c9d488aa8f5a893610bc17ee5592a374f802c75a9d2"
+  "hash": "88a3b4bb4bc3ccd27f0e8fcceb36d69a482c88315a09243e62163231035b4cd8"
 }

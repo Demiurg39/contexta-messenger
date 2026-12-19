@@ -36,12 +36,12 @@ pub enum _ServerEvent {
         message_id: Uuid,
         status: DeliveryStatus,
     },
-    TypingIndicator {
+    TypingChanged {
         chat_id: Uuid,
         user_id: Uuid,
         is_typing: bool,
     },
-    PresenceUpdated {
+    PresenceChanged {
         user_id: Uuid,
         is_online: bool,
         last_seen_at: Option<DateTime<Utc>>,
@@ -61,6 +61,11 @@ pub enum _ServerEvent {
     TwinDraftSuggested {
         chat_id: Uuid,
         suggested_text: String,
+    },
+    TwinNeedsOwner {
+        chat_id: Uuid,
+        message_id: Uuid,
+        reason: String,
     },
 }
 

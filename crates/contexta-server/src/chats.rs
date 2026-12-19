@@ -8,8 +8,8 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use contexta_common::{
-    AttachmentDto, ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MemoryKind, ServerEvent,
-    SharedLinkDto,
+    AttachmentDto, ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MemoryKind, MemoryVisibility,
+    ServerEvent, SharedLinkDto,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -173,9 +173,10 @@ fn message_preview(
     }
 }
 
-/// Builds a [`ChatSummary`] from the perspective of `user_id`.
+/// Builds a [`ChatSummary`] from the perspective of `user_id`, enriching direct-chat peer presence.
 pub async fn build_chat_summary(
     db: &PgPool,
+    ws: &WsHub,
     user_id: Uuid,
     chat_id: Uuid,
 ) -> Result<ChatSummary, ApiError> {
@@ -204,10 +205,10 @@ pub async fn build_chat_summary(
     .ok_or_else(|| ApiError::not_found("chat not found"))?;
 
     let kind = parse_chat_kind(&row.kind)?;
-    let (title, avatar_url) = if kind == ChatKind::Direct {
+    let (title, avatar_url, is_online, last_seen_at) = if kind == ChatKind::Direct {
         let peer = sqlx::query!(
             r#"
-            SELECT u.display_name, u.first_name, u.username, u.phone, u.avatar_url
+            SELECT u.id, u.display_name, u.first_name, u.username, u.phone, u.avatar_url, u.last_seen_at
             FROM chat_members cm
             INNER JOIN users u ON u.id = cm.user_id
             WHERE cm.chat_id = $1 AND cm.user_id <> $2
@@ -226,17 +227,22 @@ pub async fn build_chat_summary(
                     .or(p.first_name)
                     .or(p.username)
                     .unwrap_or(p.phone);
-                (resolved_title, p.avatar_url)
+                let peer_online = ws.is_user_online(p.id).await;
+                (resolved_title, p.avatar_url, peer_online, p.last_seen_at)
             }
             None => (
                 row.title.unwrap_or_else(|| "Direct Chat".to_owned()),
                 row.avatar_url,
+                false,
+                None,
             ),
         }
     } else {
         (
             row.title.unwrap_or_else(|| "Untitled Group".to_owned()),
             row.avatar_url,
+            false,
+            None,
         )
     };
 
@@ -312,6 +318,8 @@ pub async fn build_chat_summary(
         twin_enabled: row.twin_enabled,
         is_muted,
         is_archived: row.is_archived,
+        is_online,
+        last_seen_at,
     })
 }
 
@@ -334,7 +342,7 @@ async fn list_chats(
 
     let mut summaries_with_sort: Vec<(DateTime<Utc>, ChatSummary)> = Vec::with_capacity(rows.len());
     for row in rows {
-        let summary = build_chat_summary(&state.db, auth.user_id, row.id).await?;
+        let summary = build_chat_summary(&state.db, &state.ws, auth.user_id, row.id).await?;
         let sort_ts = summary.last_message_at.unwrap_or(row.updated_at);
         summaries_with_sort.push((sort_ts, summary));
     }
@@ -387,7 +395,8 @@ async fn create_chat(
             .await?;
 
             if let Some(row) = existing {
-                let summary = build_chat_summary(&state.db, auth.user_id, row.id).await?;
+                let summary =
+                    build_chat_summary(&state.db, &state.ws, auth.user_id, row.id).await?;
                 return Ok(Json(summary));
             }
 
@@ -417,7 +426,7 @@ async fn create_chat(
             }
             tx.commit().await?;
 
-            let summary = build_chat_summary(&state.db, auth.user_id, chat.id).await?;
+            let summary = build_chat_summary(&state.db, &state.ws, auth.user_id, chat.id).await?;
             notify_chat_created(
                 &state,
                 chat.id,
@@ -482,7 +491,7 @@ async fn create_chat(
             }
             tx.commit().await?;
 
-            let summary = build_chat_summary(&state.db, auth.user_id, chat.id).await?;
+            let summary = build_chat_summary(&state.db, &state.ws, auth.user_id, chat.id).await?;
             let mut all_members = Vec::with_capacity(unique_peers.len() + 1);
             all_members.push(auth.user_id);
             all_members.extend(unique_peers);
@@ -505,7 +514,7 @@ async fn notify_chat_created(
         let summary = if member_id == creator_id {
             creator_summary.clone()
         } else {
-            match build_chat_summary(&state.db, member_id, chat_id).await {
+            match build_chat_summary(&state.db, &state.ws, member_id, chat_id).await {
                 Ok(s) => s,
                 Err(err) => {
                     tracing::warn!(%chat_id, %member_id, error = %err, "failed building ChatCreated summary for member");
@@ -544,7 +553,7 @@ async fn get_chat_info(
     Path(chat_id): Path<Uuid>,
 ) -> Result<Json<ChatInfoDto>, ApiError> {
     let cleared_at = ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
-    let chat = build_chat_summary(&state.db, auth.user_id, chat_id).await?;
+    let chat = build_chat_summary(&state.db, &state.ws, auth.user_id, chat_id).await?;
 
     let meta = sqlx::query!(
         r#"
@@ -577,7 +586,7 @@ async fn get_chat_info(
 
     let memory_rows = sqlx::query!(
         r#"
-        SELECT id, chat_id, source_message_id, kind, content, is_done, due_at, created_at
+        SELECT id, chat_id, source_message_id, kind, content, visibility, is_done, due_at, created_at
         FROM chat_memories
         WHERE chat_id = $1
         ORDER BY created_at DESC
@@ -595,6 +604,7 @@ async fn get_chat_info(
             source_message_id: m.source_message_id,
             kind: parse_memory_kind(&m.kind)?,
             content: m.content,
+            visibility: MemoryVisibility::from_str_lossy(&m.visibility),
             is_done: m.is_done,
             due_at: m.due_at,
             created_at: m.created_at,
@@ -733,7 +743,7 @@ async fn fetch_peer_and_shared_groups(
 
     let mut shared_groups = Vec::with_capacity(shared_group_rows.len());
     for g in shared_group_rows {
-        shared_groups.push(build_chat_summary(db, user_id, g.id).await?);
+        shared_groups.push(build_chat_summary(db, ws, user_id, g.id).await?);
     }
 
     Ok((Some(peer_profile), shared_groups))

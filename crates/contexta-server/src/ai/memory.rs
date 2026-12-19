@@ -1,7 +1,7 @@
 //! Live chat memory extraction triggered by commitment/deadline cues or message batch cadence.
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
-use contexta_common::{MemoryItemDto, MemoryKind, ServerEvent};
+use contexta_common::{MemoryItemDto, MemoryKind, MemoryVisibility, ServerEvent};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -357,7 +357,7 @@ pub async fn maybe_extract_memories(
             r#"
             INSERT INTO chat_memories (chat_id, source_message_id, kind, content, due_at, created_by)
             VALUES ($1, $2, $3, $4, $5, $6)
-            RETURNING id, chat_id, source_message_id, kind, content, is_done, due_at, created_at
+            RETURNING id, chat_id, source_message_id, kind, content, visibility, is_done, due_at, created_at
             "#,
             chat_id,
             candidate.source_message_id,
@@ -384,6 +384,7 @@ pub async fn maybe_extract_memories(
             source_message_id: inserted.source_message_id,
             kind: candidate.kind,
             content: inserted.content,
+            visibility: MemoryVisibility::from_str_lossy(&inserted.visibility),
             is_done: inserted.is_done,
             due_at: inserted.due_at,
             created_at: inserted.created_at,

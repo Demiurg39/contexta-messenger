@@ -18,6 +18,13 @@ pub enum ConnectionState {
     Disconnected,
 }
 
+/// Real-time client-to-server events sent over an active WebSocket connection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "payload", rename_all = "snake_case")]
+pub enum ClientEvent {
+    Typing { chat_id: Uuid, is_typing: bool },
+}
+
 /// Real-time server push events delivered over WebSocket and bridged to Flutter via `StreamSink`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
@@ -43,12 +50,12 @@ pub enum ServerEvent {
         message_id: Uuid,
         status: DeliveryStatus,
     },
-    TypingIndicator {
+    TypingChanged {
         chat_id: Uuid,
         user_id: Uuid,
         is_typing: bool,
     },
-    PresenceUpdated {
+    PresenceChanged {
         user_id: Uuid,
         is_online: bool,
         last_seen_at: Option<DateTime<Utc>>,
@@ -69,6 +76,11 @@ pub enum ServerEvent {
         chat_id: Uuid,
         suggested_text: String,
     },
+    TwinNeedsOwner {
+        chat_id: Uuid,
+        message_id: Uuid,
+        reason: String,
+    },
 }
 
 #[cfg(test)]
@@ -76,7 +88,7 @@ mod tests {
     use chrono::TimeZone;
 
     use super::*;
-    use crate::models::{ChatKind, FraudSeverity, MemoryKind, MessageKind};
+    use crate::models::{ChatKind, FraudSeverity, MemoryKind, MemoryVisibility, MessageKind};
 
     fn sample_time() -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 12, 13, 12, 30, 0).unwrap()
@@ -134,6 +146,7 @@ mod tests {
             source_message_id: Some(message.id),
             kind: MemoryKind::Decision,
             content: "Use pgvector HNSW with cosine distance".to_owned(),
+            visibility: MemoryVisibility::Shareable,
             is_done: false,
             due_at: None,
             created_at: sample_time(),
@@ -161,7 +174,18 @@ mod tests {
             twin_enabled: false,
             is_muted: false,
             is_archived: false,
+            is_online: true,
+            last_seen_at: Some(sample_time()),
         };
+
+        let client_event = ClientEvent::Typing {
+            chat_id,
+            is_typing: true,
+        };
+        let client_json = serde_json::to_string(&client_event).expect("serialize ClientEvent");
+        let decoded_client: ClientEvent =
+            serde_json::from_str(&client_json).expect("deserialize ClientEvent");
+        assert_eq!(decoded_client, client_event);
 
         let events = vec![
             ServerEvent::ConnectionStateChanged {
@@ -183,12 +207,12 @@ mod tests {
                 message_id: message.id,
                 status: DeliveryStatus::Read,
             },
-            ServerEvent::TypingIndicator {
+            ServerEvent::TypingChanged {
                 chat_id,
                 user_id: Uuid::new_v4(),
                 is_typing: true,
             },
-            ServerEvent::PresenceUpdated {
+            ServerEvent::PresenceChanged {
                 user_id: Uuid::new_v4(),
                 is_online: false,
                 last_seen_at: Some(sample_time()),
@@ -202,6 +226,11 @@ mod tests {
             ServerEvent::TwinDraftSuggested {
                 chat_id,
                 suggested_text: "I'll send the slides after lunch.".to_owned(),
+            },
+            ServerEvent::TwinNeedsOwner {
+                chat_id,
+                message_id: message.id,
+                reason: "Requested cafe name not found in chat context".to_owned(),
             },
         ];
 

@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Metadata describing a media, voice, or file attachment.
 class AttachmentDto {
@@ -137,6 +137,8 @@ class ChatSummary {
   final bool twinEnabled;
   final bool isMuted;
   final bool isArchived;
+  final bool isOnline;
+  final DateTime? lastSeenAt;
 
   const ChatSummary({
     required this.id,
@@ -149,6 +151,8 @@ class ChatSummary {
     required this.twinEnabled,
     required this.isMuted,
     required this.isArchived,
+    required this.isOnline,
+    this.lastSeenAt,
   });
 
   @override
@@ -162,7 +166,9 @@ class ChatSummary {
       unreadCount.hashCode ^
       twinEnabled.hashCode ^
       isMuted.hashCode ^
-      isArchived.hashCode;
+      isArchived.hashCode ^
+      isOnline.hashCode ^
+      lastSeenAt.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -178,7 +184,9 @@ class ChatSummary {
           unreadCount == other.unreadCount &&
           twinEnabled == other.twinEnabled &&
           isMuted == other.isMuted &&
-          isArchived == other.isArchived;
+          isArchived == other.isArchived &&
+          isOnline == other.isOnline &&
+          lastSeenAt == other.lastSeenAt;
 }
 
 /// Message delivery lifecycle state.
@@ -246,6 +254,7 @@ class MemoryItemDto {
   final UuidValue? sourceMessageId;
   final MemoryKind kind;
   final String content;
+  final MemoryVisibility visibility;
   final bool isDone;
   final DateTime? dueAt;
   final DateTime createdAt;
@@ -256,6 +265,7 @@ class MemoryItemDto {
     this.sourceMessageId,
     required this.kind,
     required this.content,
+    required this.visibility,
     required this.isDone,
     this.dueAt,
     required this.createdAt,
@@ -268,6 +278,7 @@ class MemoryItemDto {
       sourceMessageId.hashCode ^
       kind.hashCode ^
       content.hashCode ^
+      visibility.hashCode ^
       isDone.hashCode ^
       dueAt.hashCode ^
       createdAt.hashCode;
@@ -282,6 +293,7 @@ class MemoryItemDto {
           sourceMessageId == other.sourceMessageId &&
           kind == other.kind &&
           content == other.content &&
+          visibility == other.visibility &&
           isDone == other.isDone &&
           dueAt == other.dueAt &&
           createdAt == other.createdAt;
@@ -289,6 +301,26 @@ class MemoryItemDto {
 
 /// Category of an AI-extracted chat memory item.
 enum MemoryKind { decision, task, agreement, fact, deadline }
+
+/// Privacy scope governing whether an extracted memory may be referenced outside its source chat.
+enum MemoryVisibility {
+  shareable,
+  chatOnly,
+  secret;
+
+  /// Returns the canonical snake_case database/wire representation.
+  Future<void> asStr() => RustLib.instance.api
+      .contextaCommonModelsMemoryVisibilityAsStr(that: this);
+
+  static Future<MemoryVisibility> default_() =>
+      RustLib.instance.api.contextaCommonModelsMemoryVisibilityDefault();
+
+  /// Parses a visibility string, defaulting to [`Self::ChatOnly`] for safety.
+  static Future<MemoryVisibility> fromStrLossy({required String raw}) => RustLib
+      .instance
+      .api
+      .contextaCommonModelsMemoryVisibilityFromStrLossy(raw: raw);
+}
 
 /// Full message representation shared between backend and mobile client.
 class MessageDto {
@@ -540,6 +572,17 @@ class ThreadDto {
           lastMessageAt == other.lastMessageAt;
 }
 
+/// Outcome recorded when a user interacts with a Digital Twin ghost-text suggestion.
+enum TwinFeedbackOutcome {
+  accepted,
+  edited,
+  dismissed;
+
+  /// Returns the canonical snake_case database/wire representation.
+  Future<void> asStr() => RustLib.instance.api
+      .contextaCommonModelsTwinFeedbackOutcomeAsStr(that: this);
+}
+
 /// Operating mode of a user's digital twin.
 enum TwinMode { off, suggest, autoReply }
 
@@ -547,6 +590,8 @@ enum TwinMode { off, suggest, autoReply }
 class TwinSettingsDto {
   final bool enabled;
   final TwinMode mode;
+  final bool ghostTextEnabled;
+  final bool autoReplyWhenOffline;
   final String personaPrompt;
   final String? activeFrom;
   final String? activeUntil;
@@ -556,6 +601,8 @@ class TwinSettingsDto {
   const TwinSettingsDto({
     required this.enabled,
     required this.mode,
+    required this.ghostTextEnabled,
+    required this.autoReplyWhenOffline,
     required this.personaPrompt,
     this.activeFrom,
     this.activeUntil,
@@ -567,6 +614,8 @@ class TwinSettingsDto {
   int get hashCode =>
       enabled.hashCode ^
       mode.hashCode ^
+      ghostTextEnabled.hashCode ^
+      autoReplyWhenOffline.hashCode ^
       personaPrompt.hashCode ^
       activeFrom.hashCode ^
       activeUntil.hashCode ^
@@ -580,11 +629,32 @@ class TwinSettingsDto {
           runtimeType == other.runtimeType &&
           enabled == other.enabled &&
           mode == other.mode &&
+          ghostTextEnabled == other.ghostTextEnabled &&
+          autoReplyWhenOffline == other.autoReplyWhenOffline &&
           personaPrompt == other.personaPrompt &&
           activeFrom == other.activeFrom &&
           activeUntil == other.activeUntil &&
           autoReplyDelaySecs == other.autoReplyDelaySecs &&
           updatedAt == other.updatedAt;
+}
+
+/// Grammatical/profile gender used for accurate language generation in Digital Twin responses.
+enum UserGender {
+  unspecified,
+  male,
+  female,
+  other;
+
+  /// Returns the canonical snake_case database/wire representation.
+  Future<void> asStr() =>
+      RustLib.instance.api.contextaCommonModelsUserGenderAsStr(that: this);
+
+  static Future<UserGender> default_() =>
+      RustLib.instance.api.contextaCommonModelsUserGenderDefault();
+
+  /// Parses a gender string, falling back to [`Self::Unspecified`] for unknown values.
+  static Future<UserGender> fromStrLossy({required String raw}) =>
+      RustLib.instance.api.contextaCommonModelsUserGenderFromStrLossy(raw: raw);
 }
 
 /// Public profile information for a Contexta user.
@@ -598,6 +668,7 @@ class UserProfile {
   final String? bio;
   final String? birthday;
   final String? avatarUrl;
+  final UserGender gender;
   final bool isProfileComplete;
   final bool isOnline;
   final DateTime? lastSeenAt;
@@ -612,6 +683,7 @@ class UserProfile {
     this.bio,
     this.birthday,
     this.avatarUrl,
+    required this.gender,
     required this.isProfileComplete,
     required this.isOnline,
     this.lastSeenAt,
@@ -628,6 +700,7 @@ class UserProfile {
       bio.hashCode ^
       birthday.hashCode ^
       avatarUrl.hashCode ^
+      gender.hashCode ^
       isProfileComplete.hashCode ^
       isOnline.hashCode ^
       lastSeenAt.hashCode;
@@ -646,6 +719,7 @@ class UserProfile {
           bio == other.bio &&
           birthday == other.birthday &&
           avatarUrl == other.avatarUrl &&
+          gender == other.gender &&
           isProfileComplete == other.isProfileComplete &&
           isOnline == other.isOnline &&
           lastSeenAt == other.lastSeenAt;

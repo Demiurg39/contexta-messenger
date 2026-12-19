@@ -20,6 +20,10 @@ pub const MAX_AUTO_REPLY_DELAY_SECS: u32 = 3600;
 pub struct UpdateTwinSettingsRequest {
     pub enabled: bool,
     pub mode: TwinMode,
+    #[serde(default)]
+    pub ghost_text_enabled: Option<bool>,
+    #[serde(default)]
+    pub auto_reply_when_offline: Option<bool>,
     pub persona_prompt: String,
     pub active_from: Option<String>,
     pub active_until: Option<String>,
@@ -106,6 +110,8 @@ async fn get_twin_settings(
         SELECT
             enabled,
             mode,
+            ghost_text_enabled,
+            auto_reply_when_offline,
             persona_prompt,
             active_from,
             active_until,
@@ -123,6 +129,8 @@ async fn get_twin_settings(
         Some(r) => TwinSettingsDto {
             enabled: r.enabled,
             mode: parse_twin_mode(&r.mode)?,
+            ghost_text_enabled: r.ghost_text_enabled,
+            auto_reply_when_offline: r.auto_reply_when_offline,
             persona_prompt: r.persona_prompt,
             active_from: r.active_from.map(format_time),
             active_until: r.active_until.map(format_time),
@@ -132,6 +140,8 @@ async fn get_twin_settings(
         None => TwinSettingsDto {
             enabled: false,
             mode: TwinMode::Suggest,
+            ghost_text_enabled: true,
+            auto_reply_when_offline: false,
             persona_prompt: String::new(),
             active_from: None,
             active_until: None,
@@ -157,6 +167,12 @@ async fn put_twin_settings(
     let active_from = parse_optional_time(payload.active_from.as_deref())?;
     let active_until = parse_optional_time(payload.active_until.as_deref())?;
     let mode_str = twin_mode_to_str(payload.mode);
+    let ghost_text_enabled = payload
+        .ghost_text_enabled
+        .unwrap_or(matches!(payload.mode, TwinMode::Suggest | TwinMode::AutoReply));
+    let auto_reply_when_offline = payload
+        .auto_reply_when_offline
+        .unwrap_or(matches!(payload.mode, TwinMode::AutoReply));
     let persona_prompt = payload.persona_prompt.trim().to_owned();
     let delay_i32 = i32::try_from(payload.auto_reply_delay_secs).unwrap_or(30);
 
@@ -166,17 +182,21 @@ async fn put_twin_settings(
             user_id,
             enabled,
             mode,
+            ghost_text_enabled,
+            auto_reply_when_offline,
             persona_prompt,
             active_from,
             active_until,
             auto_reply_delay_secs,
             updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
         ON CONFLICT (user_id)
         DO UPDATE SET
             enabled = EXCLUDED.enabled,
             mode = EXCLUDED.mode,
+            ghost_text_enabled = EXCLUDED.ghost_text_enabled,
+            auto_reply_when_offline = EXCLUDED.auto_reply_when_offline,
             persona_prompt = EXCLUDED.persona_prompt,
             active_from = EXCLUDED.active_from,
             active_until = EXCLUDED.active_until,
@@ -185,6 +205,8 @@ async fn put_twin_settings(
         RETURNING
             enabled,
             mode,
+            ghost_text_enabled,
+            auto_reply_when_offline,
             persona_prompt,
             active_from,
             active_until,
@@ -194,6 +216,8 @@ async fn put_twin_settings(
         auth.user_id,
         payload.enabled,
         mode_str,
+        ghost_text_enabled,
+        auto_reply_when_offline,
         persona_prompt,
         active_from,
         active_until,
@@ -205,6 +229,8 @@ async fn put_twin_settings(
     Ok(Json(TwinSettingsDto {
         enabled: row.enabled,
         mode: parse_twin_mode(&row.mode)?,
+        ghost_text_enabled: row.ghost_text_enabled,
+        auto_reply_when_offline: row.auto_reply_when_offline,
         persona_prompt: row.persona_prompt,
         active_from: row.active_from.map(format_time),
         active_until: row.active_until.map(format_time),

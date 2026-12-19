@@ -151,6 +151,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MemoryKind dco_decode_memory_kind(dynamic raw);
 
   @protected
+  MemoryVisibility dco_decode_memory_visibility(dynamic raw);
+
+  @protected
   MessageDto dco_decode_message_dto(dynamic raw);
 
   @protected
@@ -196,6 +199,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ThreadDto dco_decode_thread_dto(dynamic raw);
 
   @protected
+  TwinFeedbackOutcome dco_decode_twin_feedback_outcome(dynamic raw);
+
+  @protected
   TwinMode dco_decode_twin_mode(dynamic raw);
 
   @protected
@@ -212,6 +218,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void dco_decode_unit(dynamic raw);
+
+  @protected
+  UserGender dco_decode_user_gender(dynamic raw);
 
   @protected
   UserProfile dco_decode_user_profile(dynamic raw);
@@ -350,6 +359,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MemoryKind sse_decode_memory_kind(SseDeserializer deserializer);
 
   @protected
+  MemoryVisibility sse_decode_memory_visibility(SseDeserializer deserializer);
+
+  @protected
   MessageDto sse_decode_message_dto(SseDeserializer deserializer);
 
   @protected
@@ -403,6 +415,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ThreadDto sse_decode_thread_dto(SseDeserializer deserializer);
 
   @protected
+  TwinFeedbackOutcome sse_decode_twin_feedback_outcome(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   TwinMode sse_decode_twin_mode(SseDeserializer deserializer);
 
   @protected
@@ -419,6 +436,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
+
+  @protected
+  UserGender sse_decode_user_gender(SseDeserializer deserializer);
 
   @protected
   UserProfile sse_decode_user_profile(SseDeserializer deserializer);
@@ -598,6 +618,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_memory_kind(MemoryKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_memory_visibility(
+    MemoryVisibility self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_message_dto(MessageDto self, SseSerializer serializer);
 
   @protected
@@ -664,6 +690,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_thread_dto(ThreadDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_twin_feedback_outcome(
+    TwinFeedbackOutcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_twin_mode(TwinMode self, SseSerializer serializer);
 
   @protected
@@ -683,6 +715,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_user_gender(UserGender self, SseSerializer serializer);
 
   @protected
   void sse_encode_user_profile(UserProfile self, SseSerializer serializer);

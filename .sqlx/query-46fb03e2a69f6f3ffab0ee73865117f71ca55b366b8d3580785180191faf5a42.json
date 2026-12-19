@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE users\n        SET\n            first_name = $2,\n            last_name = $3,\n            display_name = $4,\n            username = COALESCE($5, username),\n            bio = COALESCE($6, bio),\n            birthday = COALESCE($7, birthday),\n            avatar_url = COALESCE($8, avatar_url),\n            gender = COALESCE($9, gender),\n            is_profile_complete = TRUE,\n            updated_at = NOW()\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Date",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "46fb03e2a69f6f3ffab0ee73865117f71ca55b366b8d3580785180191faf5a42"
+}

@@ -903,6 +903,8 @@ mod tests {
             twin_enabled: false,
             is_muted: false,
             is_archived: false,
+            is_online: false,
+            last_seen_at: None,
         }
     }
 
@@ -1052,6 +1054,7 @@ mod tests {
             source_message_id: None,
             kind: MemoryKind::Task,
             content: "Ship Stage 2".to_owned(),
+            visibility: contexta_common::MemoryVisibility::ChatOnly,
             is_done: false,
             due_at: None,
             created_at: base_time(),
@@ -1076,6 +1079,7 @@ mod tests {
             bio: None,
             birthday: None,
             avatar_url: None,
+            gender: contexta_common::UserGender::Female,
             is_profile_complete: true,
             is_online: true,
             last_seen_at: Some(base_time()),

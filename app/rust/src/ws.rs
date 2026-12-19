@@ -103,10 +103,11 @@ pub async fn apply_event_to_cache(db: &LocalDb, event: &ServerEvent) {
             db.upsert_memory(memory.clone()).await
         }
         ServerEvent::ConnectionStateChanged { .. }
-        | ServerEvent::TypingIndicator { .. }
-        | ServerEvent::PresenceUpdated { .. }
+        | ServerEvent::TypingChanged { .. }
+        | ServerEvent::PresenceChanged { .. }
         | ServerEvent::FraudAlertRaised { .. }
-        | ServerEvent::TwinDraftSuggested { .. } => Ok(()),
+        | ServerEvent::TwinDraftSuggested { .. }
+        | ServerEvent::TwinNeedsOwner { .. } => Ok(()),
     };
 
     if let Err(err) = result {
@@ -403,6 +404,7 @@ mod tests {
             source_message_id: Some(msg_id),
             kind: MemoryKind::Task,
             content: "Auto-sync memory".to_owned(),
+            visibility: contexta_common::MemoryVisibility::ChatOnly,
             is_done: false,
             due_at: None,
             created_at: Utc::now(),
@@ -564,6 +566,8 @@ mod tests {
             twin_enabled: false,
             is_muted: false,
             is_archived: false,
+            is_online: false,
+            last_seen_at: None,
         };
         let discovered_chat = ChatSummary {
             id: unknown_chat_id,
@@ -576,6 +580,8 @@ mod tests {
             twin_enabled: false,
             is_muted: false,
             is_archived: false,
+            is_online: false,
+            last_seen_at: None,
         };
         let msg_for_unknown = MessageDto {
             id: Uuid::new_v4(),

@@ -1,0 +1,132 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO twin_settings (\n            user_id,\n            enabled,\n            mode,\n            ghost_text_enabled,\n            auto_reply_when_offline,\n            persona_prompt,\n            active_from,\n            active_until,\n            auto_reply_delay_secs,\n            updated_at\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())\n        ON CONFLICT (user_id)\n        DO UPDATE SET\n            enabled = EXCLUDED.enabled,\n            mode = EXCLUDED.mode,\n            ghost_text_enabled = EXCLUDED.ghost_text_enabled,\n            auto_reply_when_offline = EXCLUDED.auto_reply_when_offline,\n            persona_prompt = EXCLUDED.persona_prompt,\n            active_from = EXCLUDED.active_from,\n            active_until = EXCLUDED.active_until,\n            auto_reply_delay_secs = EXCLUDED.auto_reply_delay_secs,\n            updated_at = NOW()\n        RETURNING\n            enabled,\n            mode,\n            ghost_text_enabled,\n            auto_reply_when_offline,\n            persona_prompt,\n            active_from,\n            active_until,\n            auto_reply_delay_secs,\n            updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "mode"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ghost_text_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "ghost_text_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "auto_reply_when_offline",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "auto_reply_when_offline"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "persona_prompt",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "persona_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "active_from",
+        "type_info": "Time",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "active_from"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "active_until",
+        "type_info": "Time",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "active_until"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "auto_reply_delay_secs",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "auto_reply_delay_secs"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Text",
+        "Bool",
+        "Bool",
+        "Text",
+        "Time",
+        "Time",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "bf86b76bbcf9a97beb77b3585de03154645fbffa5f29f84fb50873d98b03d5c9"
+}

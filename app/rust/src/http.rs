@@ -732,6 +732,7 @@ mod tests {
                         bio: None,
                         birthday: None,
                         avatar_url: None,
+                        gender: contexta_common::UserGender::Female,
                         is_profile_complete: true,
                         is_online: true,
                         last_seen_at: Some(Utc::now()),

@@ -4,6 +4,43 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+fn default_true() -> bool {
+    true
+}
+
+/// Grammatical/profile gender used for accurate language generation in Digital Twin responses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UserGender {
+    #[default]
+    Unspecified,
+    Male,
+    Female,
+    Other,
+}
+
+impl UserGender {
+    /// Returns the canonical snake_case database/wire representation.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unspecified => "unspecified",
+            Self::Male => "male",
+            Self::Female => "female",
+            Self::Other => "other",
+        }
+    }
+
+    /// Parses a gender string, falling back to [`Self::Unspecified`] for unknown values.
+    pub fn from_str_lossy(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "male" => Self::Male,
+            "female" => Self::Female,
+            "other" => Self::Other,
+            _ => Self::Unspecified,
+        }
+    }
+}
+
 /// Public profile information for a Contexta user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserProfile {
@@ -16,6 +53,8 @@ pub struct UserProfile {
     pub bio: Option<String>,
     pub birthday: Option<String>,
     pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub gender: UserGender,
     pub is_profile_complete: bool,
     pub is_online: bool,
     pub last_seen_at: Option<DateTime<Utc>>,
@@ -50,6 +89,10 @@ pub struct ChatSummary {
     pub twin_enabled: bool,
     pub is_muted: bool,
     pub is_archived: bool,
+    #[serde(default)]
+    pub is_online: bool,
+    #[serde(default)]
+    pub last_seen_at: Option<DateTime<Utc>>,
 }
 
 /// Semantic topic thread grouped within a chat.
@@ -127,6 +170,36 @@ pub enum MemoryKind {
     Deadline,
 }
 
+/// Privacy scope governing whether an extracted memory may be referenced outside its source chat.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryVisibility {
+    Shareable,
+    #[default]
+    ChatOnly,
+    Secret,
+}
+
+impl MemoryVisibility {
+    /// Returns the canonical snake_case database/wire representation.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Shareable => "shareable",
+            Self::ChatOnly => "chat_only",
+            Self::Secret => "secret",
+        }
+    }
+
+    /// Parses a visibility string, defaulting to [`Self::ChatOnly`] for safety.
+    pub fn from_str_lossy(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "shareable" => Self::Shareable,
+            "secret" => Self::Secret,
+            _ => Self::ChatOnly,
+        }
+    }
+}
+
 /// Structured memory item extracted from a conversation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryItemDto {
@@ -135,6 +208,8 @@ pub struct MemoryItemDto {
     pub source_message_id: Option<Uuid>,
     pub kind: MemoryKind,
     pub content: String,
+    #[serde(default)]
+    pub visibility: MemoryVisibility,
     pub is_done: bool,
     pub due_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
@@ -225,11 +300,35 @@ pub enum TwinMode {
     AutoReply,
 }
 
+/// Outcome recorded when a user interacts with a Digital Twin ghost-text suggestion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TwinFeedbackOutcome {
+    Accepted,
+    Edited,
+    Dismissed,
+}
+
+impl TwinFeedbackOutcome {
+    /// Returns the canonical snake_case database/wire representation.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::Edited => "edited",
+            Self::Dismissed => "dismissed",
+        }
+    }
+}
+
 /// Per-user digital twin configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TwinSettingsDto {
     pub enabled: bool,
     pub mode: TwinMode,
+    #[serde(default = "default_true")]
+    pub ghost_text_enabled: bool,
+    #[serde(default)]
+    pub auto_reply_when_offline: bool,
     pub persona_prompt: String,
     pub active_from: Option<String>,
     pub active_until: Option<String>,
@@ -305,6 +404,7 @@ mod tests {
             bio: Some("Building Contexta".to_owned()),
             birthday: Some("1995-04-12".to_owned()),
             avatar_url: Some("https://cdn.contexta.app/avatars/alice.png".to_owned()),
+            gender: UserGender::Female,
             is_profile_complete: true,
             is_online: true,
             last_seen_at: Some(sample_time()),
@@ -323,6 +423,8 @@ mod tests {
             twin_enabled: true,
             is_muted: false,
             is_archived: false,
+            is_online: true,
+            last_seen_at: Some(sample_time()),
         }
     }
 
@@ -367,6 +469,7 @@ mod tests {
             source_message_id: Some(Uuid::new_v4()),
             kind: MemoryKind::Task,
             content: "Review Stage 0 PR".to_owned(),
+            visibility: MemoryVisibility::Shareable,
             is_done: false,
             due_at: Some(sample_time()),
             created_at: sample_time(),
@@ -481,6 +584,8 @@ mod tests {
         let twin = TwinSettingsDto {
             enabled: true,
             mode: TwinMode::AutoReply,
+            ghost_text_enabled: true,
+            auto_reply_when_offline: true,
             persona_prompt: "Reply concisely and politely".to_owned(),
             active_from: Some("09:00".to_owned()),
             active_until: Some("18:00".to_owned()),
@@ -488,6 +593,36 @@ mod tests {
             updated_at: sample_time(),
         };
         assert_json_roundtrip(&twin);
+
+        for gender in [
+            UserGender::Unspecified,
+            UserGender::Male,
+            UserGender::Female,
+            UserGender::Other,
+        ] {
+            assert_json_roundtrip(&gender);
+            assert_eq!(UserGender::from_str_lossy(gender.as_str()), gender);
+        }
+
+        for visibility in [
+            MemoryVisibility::Shareable,
+            MemoryVisibility::ChatOnly,
+            MemoryVisibility::Secret,
+        ] {
+            assert_json_roundtrip(&visibility);
+            assert_eq!(
+                MemoryVisibility::from_str_lossy(visibility.as_str()),
+                visibility
+            );
+        }
+
+        for outcome in [
+            TwinFeedbackOutcome::Accepted,
+            TwinFeedbackOutcome::Edited,
+            TwinFeedbackOutcome::Dismissed,
+        ] {
+            assert_json_roundtrip(&outcome);
+        }
 
         for severity in [
             FraudSeverity::Low,

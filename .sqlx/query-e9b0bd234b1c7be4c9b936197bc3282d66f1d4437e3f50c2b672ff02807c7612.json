@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            id,\n            phone,\n            first_name,\n            last_name,\n            display_name,\n            username,\n            bio,\n            birthday,\n            avatar_url,\n            is_profile_complete,\n            last_seen_at\n        FROM users\n        WHERE id = $1\n        ",
+  "query": "\n        SELECT\n            id,\n            phone,\n            first_name,\n            last_name,\n            display_name,\n            username,\n            bio,\n            birthday,\n            avatar_url,\n            gender,\n            is_profile_complete,\n            last_seen_at\n        FROM users\n        WHERE id = $1\n        ",
   "describe": {
     "columns": [
       {
@@ -104,6 +104,17 @@
       },
       {
         "ordinal": 9,
+        "name": "gender",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "gender"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "is_profile_complete",
         "type_info": "Bool",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "last_seen_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -141,8 +152,9 @@
       true,
       true,
       false,
+      false,
       true
     ]
   },
-  "hash": "dc9b02e5b0b5809ddc371144d7a56d64ec8dae42bd4be3f3a03a10fdd7cc56e9"
+  "hash": "e9b0bd234b1c7be4c9b936197bc3282d66f1d4437e3f50c2b672ff02807c7612"
 }

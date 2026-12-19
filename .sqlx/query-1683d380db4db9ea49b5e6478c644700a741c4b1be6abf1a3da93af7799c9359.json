@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE users\n        SET\n            first_name = $2,\n            last_name = $3,\n            display_name = $4,\n            username = $5,\n            bio = $6,\n            birthday = $7,\n            avatar_url = $8,\n            gender = $9,\n            updated_at = NOW()\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Date",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1683d380db4db9ea49b5e6478c644700a741c4b1be6abf1a3da93af7799c9359"
+}

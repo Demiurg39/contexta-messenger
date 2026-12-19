@@ -125,6 +125,8 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
           twinEnabled: chat.twinEnabled,
           isMuted: chat.isMuted,
           isArchived: chat.isArchived,
+          isOnline: chat.isOnline,
+          lastSeenAt: chat.lastSeenAt,
         );
       }
       if (updatedChat != null) {
@@ -148,6 +150,8 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
           twinEnabled: chat.twinEnabled,
           isMuted: chat.isMuted,
           isArchived: chat.isArchived,
+          isOnline: chat.isOnline,
+          lastSeenAt: chat.lastSeenAt,
         );
       }).toList();
       state = AsyncData(updated);
@@ -223,6 +227,8 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
                     twinEnabled: chat.twinEnabled,
                     isMuted: chat.isMuted,
                     isArchived: chat.isArchived,
+                    isOnline: chat.isOnline,
+                    lastSeenAt: chat.lastSeenAt,
                   )
                 : chat,
           )
@@ -256,6 +262,8 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
                     twinEnabled: enabled,
                     isMuted: chat.isMuted,
                     isArchived: chat.isArchived,
+                    isOnline: chat.isOnline,
+                    lastSeenAt: chat.lastSeenAt,
                   )
                 : chat,
           )

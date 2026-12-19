@@ -5,5 +5,5 @@ pub mod events;
 pub mod models;
 
 pub use error::ContextaError;
-pub use events::{ConnectionState, ServerEvent};
+pub use events::{ClientEvent, ConnectionState, ServerEvent};
 pub use models::*;

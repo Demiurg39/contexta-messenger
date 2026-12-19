@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO twin_settings (\n            user_id,\n            enabled,\n            mode,\n            persona_prompt,\n            active_from,\n            active_until,\n            auto_reply_delay_secs,\n            updated_at\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())\n        ON CONFLICT (user_id)\n        DO UPDATE SET\n            enabled = EXCLUDED.enabled,\n            mode = EXCLUDED.mode,\n            persona_prompt = EXCLUDED.persona_prompt,\n            active_from = EXCLUDED.active_from,\n            active_until = EXCLUDED.active_until,\n            auto_reply_delay_secs = EXCLUDED.auto_reply_delay_secs,\n            updated_at = NOW()\n        RETURNING\n            enabled,\n            mode,\n            persona_prompt,\n            active_from,\n            active_until,\n            auto_reply_delay_secs,\n            updated_at\n        ",
+  "query": "\n        SELECT\n            enabled,\n            mode,\n            ghost_text_enabled,\n            auto_reply_when_offline,\n            persona_prompt,\n            active_from,\n            active_until,\n            auto_reply_delay_secs,\n            updated_at\n        FROM twin_settings\n        WHERE user_id = $1\n        ",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,28 @@
       },
       {
         "ordinal": 2,
+        "name": "ghost_text_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "ghost_text_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "auto_reply_when_offline",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "auto_reply_when_offline"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "persona_prompt",
         "type_info": "Text",
         "origin": {
@@ -37,7 +59,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 5,
         "name": "active_from",
         "type_info": "Time",
         "origin": {
@@ -48,7 +70,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 6,
         "name": "active_until",
         "type_info": "Time",
         "origin": {
@@ -59,7 +81,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "auto_reply_delay_secs",
         "type_info": "Int4",
         "origin": {
@@ -70,7 +92,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -83,16 +105,12 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Bool",
-        "Text",
-        "Text",
-        "Time",
-        "Time",
-        "Int4"
+        "Uuid"
       ]
     },
     "nullable": [
+      false,
+      false,
       false,
       false,
       false,
@@ -102,5 +120,5 @@
       false
     ]
   },
-  "hash": "d2e3af53c58759d23a3ab77409aaa0a57a4ee34d2de4495ec04510a7cbe9386a"
+  "hash": "4d7cae5e797876f56dc4e3d8d11f4bf6b598dfd041bcd56e2265c43f499880ff"
 }

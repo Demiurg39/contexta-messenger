@@ -32,6 +32,7 @@ class MockRustLibApi implements RustLibApi {
     bio: 'Flutter & Backend',
     birthday: '2006-08-08',
     avatarUrl: null,
+    gender: UserGender.male,
     isProfileComplete: true,
     isOnline: true,
     lastSeenAt: DateTime.now(),
@@ -40,6 +41,8 @@ class MockRustLibApi implements RustLibApi {
   late TwinSettingsDto _twinSettings = TwinSettingsDto(
     enabled: true,
     mode: TwinMode.suggest,
+    ghostTextEnabled: true,
+    autoReplyWhenOffline: false,
     personaPrompt: 'Отвечай кратко и по делу.',
     activeFrom: '22:00',
     activeUntil: '08:00',
@@ -59,6 +62,8 @@ class MockRustLibApi implements RustLibApi {
       twinEnabled: true,
       isMuted: false,
       isArchived: false,
+      isOnline: false,
+      lastSeenAt: null,
     ),
     ChatSummary(
       id: supportChatId,
@@ -71,6 +76,8 @@ class MockRustLibApi implements RustLibApi {
       twinEnabled: false,
       isMuted: false,
       isArchived: false,
+      isOnline: false,
+      lastSeenAt: null,
     ),
   ];
 
@@ -81,6 +88,7 @@ class MockRustLibApi implements RustLibApi {
       sourceMessageId: null,
       kind: MemoryKind.task,
       content: 'Завершить мок-слой и подключить USE_MOCK',
+      visibility: MemoryVisibility.chatOnly,
       isDone: false,
       dueAt: DateTime.now().add(const Duration(days: 1)),
       createdAt: DateTime.now().subtract(const Duration(hours: 2)),
@@ -91,6 +99,7 @@ class MockRustLibApi implements RustLibApi {
       sourceMessageId: null,
       kind: MemoryKind.decision,
       content: 'Файлы в lib/src/rust/ вручную не правим',
+      visibility: MemoryVisibility.shareable,
       isDone: true,
       dueAt: null,
       createdAt: DateTime.now().subtract(const Duration(days: 1)),
@@ -225,6 +234,7 @@ class MockRustLibApi implements RustLibApi {
       bio: bio,
       birthday: birthday,
       avatarUrl: avatarUrl,
+      gender: _me.gender,
       isProfileComplete: true,
       isOnline: true,
       lastSeenAt: DateTime.now(),
@@ -253,6 +263,7 @@ class MockRustLibApi implements RustLibApi {
       bio: 'Найденный пользователь (mock)',
       birthday: null,
       avatarUrl: null,
+      gender: UserGender.unspecified,
       isProfileComplete: true,
       isOnline: false,
       lastSeenAt: DateTime.now().subtract(const Duration(minutes: 10)),
@@ -299,6 +310,8 @@ class MockRustLibApi implements RustLibApi {
       twinEnabled: false,
       isMuted: false,
       isArchived: false,
+      isOnline: false,
+      lastSeenAt: null,
     );
     _chats.insert(0, chat);
     _eventsController.add(ServerEvent.chatCreated(chat: chat));
@@ -364,6 +377,8 @@ class MockRustLibApi implements RustLibApi {
           twinEnabled: enabled,
           isMuted: item.isMuted,
           isArchived: item.isArchived,
+          isOnline: item.isOnline,
+          lastSeenAt: item.lastSeenAt,
         );
       }
     }
@@ -583,6 +598,7 @@ class MockRustLibApi implements RustLibApi {
       sourceMessageId: old.sourceMessageId,
       kind: old.kind,
       content: old.content,
+      visibility: old.visibility,
       isDone: isDone,
       dueAt: old.dueAt,
       createdAt: old.createdAt,
@@ -607,6 +623,8 @@ class MockRustLibApi implements RustLibApi {
     _twinSettings = TwinSettingsDto(
       enabled: enabled,
       mode: mode,
+      ghostTextEnabled: mode != TwinMode.off,
+      autoReplyWhenOffline: mode == TwinMode.autoReply,
       personaPrompt: personaPrompt,
       activeFrom: activeFrom,
       activeUntil: activeUntil,
@@ -653,4 +671,57 @@ class MockRustLibApi implements RustLibApi {
 
   @override
   Future<void> crateApiEventsDisconnectEvents() async {}
+
+  @override
+  Future<void> contextaCommonModelsMemoryVisibilityAsStr({
+    required MemoryVisibility that,
+  }) async {}
+
+  @override
+  Future<MemoryVisibility> contextaCommonModelsMemoryVisibilityDefault() async =>
+      MemoryVisibility.chatOnly;
+
+  @override
+  Future<MemoryVisibility> contextaCommonModelsMemoryVisibilityFromStrLossy({
+    required String raw,
+  }) async {
+    switch (raw.trim().toLowerCase()) {
+      case 'shareable':
+        return MemoryVisibility.shareable;
+      case 'secret':
+        return MemoryVisibility.secret;
+      default:
+        return MemoryVisibility.chatOnly;
+    }
+  }
+
+  @override
+  Future<void> contextaCommonModelsTwinFeedbackOutcomeAsStr({
+    required TwinFeedbackOutcome that,
+  }) async {}
+
+  @override
+  Future<void> contextaCommonModelsUserGenderAsStr({
+    required UserGender that,
+  }) async {}
+
+  @override
+  Future<UserGender> contextaCommonModelsUserGenderDefault() async =>
+      UserGender.unspecified;
+
+  @override
+  Future<UserGender> contextaCommonModelsUserGenderFromStrLossy({
+    required String raw,
+  }) async {
+    switch (raw.trim().toLowerCase()) {
+      case 'male':
+        return UserGender.male;
+      case 'female':
+        return UserGender.female;
+      case 'other':
+        return UserGender.other;
+      default:
+        return UserGender.unspecified;
+    }
+  }
 }
