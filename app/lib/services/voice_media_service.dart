@@ -138,7 +138,9 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
         return 'Нет доступа к микрофону. Проверьте разрешения.';
       }
 
-      final useWav = !kIsWeb && Platform.isLinux;
+      // Always record 16 kHz mono PCM WAV on native platforms (Linux/Windows/macOS/Android/iOS)
+      // so transcription backends (Fish Audio / Whisper) and audioplayers handle the container reliably.
+      final useWav = !kIsWeb;
       final ext = useWav ? '.wav' : '.m4a';
       _activeRecordMime = useWav ? 'audio/wav' : 'audio/mp4';
       final filePath = p.join(
@@ -243,13 +245,14 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
       }
     }
 
-    if (bytes.isEmpty) {
+    final minValidBytes = mime == 'audio/wav' ? 45 : 1;
+    if (bytes.length < minValidBytes) {
       return VoiceRecordingResult(
         bytes: Uint8List(0),
         mimeType: mime,
         durationMs: elapsed,
         errorMessage:
-            'Аудиозапись пустая (0 байт). Проверьте микрофон и аудиосервер системы.',
+            'Аудиозапись пустая. Проверьте микрофон и аудиосервер системы.',
       );
     }
 

@@ -14,6 +14,7 @@ class VoiceMessagePlayer extends StatefulWidget {
     this.onSeekFraction,
     this.onTranscribe,
     this.isTranscribing = false,
+    this.transcriptionError,
     this.playbackSpeed = 1.0,
     this.onCyclePlaybackSpeed,
   });
@@ -26,6 +27,7 @@ class VoiceMessagePlayer extends StatefulWidget {
   final ValueChanged<double>? onSeekFraction;
   final VoidCallback? onTranscribe;
   final bool isTranscribing;
+  final String? transcriptionError;
   final double playbackSpeed;
   final VoidCallback? onCyclePlaybackSpeed;
 
@@ -214,6 +216,60 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                         style: textTheme.labelSmall?.copyWith(
                           color: widget.accentColor,
                           fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ] else if (widget.transcriptionError != null &&
+              !widget.isTranscribing) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Container(
+              key: const Key('voice_transcription_error'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: Theme.of(context)
+                    .colorScheme
+                    .errorContainer
+                    .withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(AppRadii.chip),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.error_outline_rounded,
+                    size: 14,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      widget.transcriptionError!,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                  if (widget.onTranscribe != null) ...[
+                    const SizedBox(width: 6),
+                    InkWell(
+                      key: const Key('voice_transcribe_retry_button'),
+                      onTap: widget.onTranscribe,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          'Повторить',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: widget.accentColor,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),

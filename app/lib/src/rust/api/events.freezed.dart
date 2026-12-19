@@ -56,7 +56,7 @@ extension ServerEventPatterns on ServerEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( ServerEvent_ConnectionStateChanged value)?  connectionStateChanged,TResult Function( ServerEvent_ChatCreated value)?  chatCreated,TResult Function( ServerEvent_MessageReceived value)?  messageReceived,TResult Function( ServerEvent_MessageUpdated value)?  messageUpdated,TResult Function( ServerEvent_MessageDeleted value)?  messageDeleted,TResult Function( ServerEvent_DeliveryStatusUpdated value)?  deliveryStatusUpdated,TResult Function( ServerEvent_TypingChanged value)?  typingChanged,TResult Function( ServerEvent_PresenceChanged value)?  presenceChanged,TResult Function( ServerEvent_ThreadUpdated value)?  threadUpdated,TResult Function( ServerEvent_MemoryExtracted value)?  memoryExtracted,TResult Function( ServerEvent_MemoryUpdated value)?  memoryUpdated,TResult Function( ServerEvent_FraudAlertRaised value)?  fraudAlertRaised,TResult Function( ServerEvent_TwinDraftSuggested value)?  twinDraftSuggested,TResult Function( ServerEvent_TwinNeedsOwner value)?  twinNeedsOwner,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( ServerEvent_ConnectionStateChanged value)?  connectionStateChanged,TResult Function( ServerEvent_ChatCreated value)?  chatCreated,TResult Function( ServerEvent_MessageReceived value)?  messageReceived,TResult Function( ServerEvent_MessageUpdated value)?  messageUpdated,TResult Function( ServerEvent_MessageDeleted value)?  messageDeleted,TResult Function( ServerEvent_DeliveryStatusUpdated value)?  deliveryStatusUpdated,TResult Function( ServerEvent_TypingChanged value)?  typingChanged,TResult Function( ServerEvent_PresenceChanged value)?  presenceChanged,TResult Function( ServerEvent_ThreadUpdated value)?  threadUpdated,TResult Function( ServerEvent_MemoryExtracted value)?  memoryExtracted,TResult Function( ServerEvent_MemoryUpdated value)?  memoryUpdated,TResult Function( ServerEvent_FraudAlertRaised value)?  fraudAlertRaised,TResult Function( ServerEvent_TwinDraftSuggested value)?  twinDraftSuggested,TResult Function( ServerEvent_TwinNeedsOwner value)?  twinNeedsOwner,TResult Function( ServerEvent_TranscriptionFailed value)?  transcriptionFailed,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case ServerEvent_ConnectionStateChanged() when connectionStateChanged != null:
@@ -73,7 +73,8 @@ return memoryExtracted(_that);case ServerEvent_MemoryUpdated() when memoryUpdate
 return memoryUpdated(_that);case ServerEvent_FraudAlertRaised() when fraudAlertRaised != null:
 return fraudAlertRaised(_that);case ServerEvent_TwinDraftSuggested() when twinDraftSuggested != null:
 return twinDraftSuggested(_that);case ServerEvent_TwinNeedsOwner() when twinNeedsOwner != null:
-return twinNeedsOwner(_that);case _:
+return twinNeedsOwner(_that);case ServerEvent_TranscriptionFailed() when transcriptionFailed != null:
+return transcriptionFailed(_that);case _:
   return orElse();
 
 }
@@ -91,7 +92,7 @@ return twinNeedsOwner(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( ServerEvent_ConnectionStateChanged value)  connectionStateChanged,required TResult Function( ServerEvent_ChatCreated value)  chatCreated,required TResult Function( ServerEvent_MessageReceived value)  messageReceived,required TResult Function( ServerEvent_MessageUpdated value)  messageUpdated,required TResult Function( ServerEvent_MessageDeleted value)  messageDeleted,required TResult Function( ServerEvent_DeliveryStatusUpdated value)  deliveryStatusUpdated,required TResult Function( ServerEvent_TypingChanged value)  typingChanged,required TResult Function( ServerEvent_PresenceChanged value)  presenceChanged,required TResult Function( ServerEvent_ThreadUpdated value)  threadUpdated,required TResult Function( ServerEvent_MemoryExtracted value)  memoryExtracted,required TResult Function( ServerEvent_MemoryUpdated value)  memoryUpdated,required TResult Function( ServerEvent_FraudAlertRaised value)  fraudAlertRaised,required TResult Function( ServerEvent_TwinDraftSuggested value)  twinDraftSuggested,required TResult Function( ServerEvent_TwinNeedsOwner value)  twinNeedsOwner,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( ServerEvent_ConnectionStateChanged value)  connectionStateChanged,required TResult Function( ServerEvent_ChatCreated value)  chatCreated,required TResult Function( ServerEvent_MessageReceived value)  messageReceived,required TResult Function( ServerEvent_MessageUpdated value)  messageUpdated,required TResult Function( ServerEvent_MessageDeleted value)  messageDeleted,required TResult Function( ServerEvent_DeliveryStatusUpdated value)  deliveryStatusUpdated,required TResult Function( ServerEvent_TypingChanged value)  typingChanged,required TResult Function( ServerEvent_PresenceChanged value)  presenceChanged,required TResult Function( ServerEvent_ThreadUpdated value)  threadUpdated,required TResult Function( ServerEvent_MemoryExtracted value)  memoryExtracted,required TResult Function( ServerEvent_MemoryUpdated value)  memoryUpdated,required TResult Function( ServerEvent_FraudAlertRaised value)  fraudAlertRaised,required TResult Function( ServerEvent_TwinDraftSuggested value)  twinDraftSuggested,required TResult Function( ServerEvent_TwinNeedsOwner value)  twinNeedsOwner,required TResult Function( ServerEvent_TranscriptionFailed value)  transcriptionFailed,}){
 final _that = this;
 switch (_that) {
 case ServerEvent_ConnectionStateChanged():
@@ -108,7 +109,8 @@ return memoryExtracted(_that);case ServerEvent_MemoryUpdated():
 return memoryUpdated(_that);case ServerEvent_FraudAlertRaised():
 return fraudAlertRaised(_that);case ServerEvent_TwinDraftSuggested():
 return twinDraftSuggested(_that);case ServerEvent_TwinNeedsOwner():
-return twinNeedsOwner(_that);}
+return twinNeedsOwner(_that);case ServerEvent_TranscriptionFailed():
+return transcriptionFailed(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -122,7 +124,7 @@ return twinNeedsOwner(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( ServerEvent_ConnectionStateChanged value)?  connectionStateChanged,TResult? Function( ServerEvent_ChatCreated value)?  chatCreated,TResult? Function( ServerEvent_MessageReceived value)?  messageReceived,TResult? Function( ServerEvent_MessageUpdated value)?  messageUpdated,TResult? Function( ServerEvent_MessageDeleted value)?  messageDeleted,TResult? Function( ServerEvent_DeliveryStatusUpdated value)?  deliveryStatusUpdated,TResult? Function( ServerEvent_TypingChanged value)?  typingChanged,TResult? Function( ServerEvent_PresenceChanged value)?  presenceChanged,TResult? Function( ServerEvent_ThreadUpdated value)?  threadUpdated,TResult? Function( ServerEvent_MemoryExtracted value)?  memoryExtracted,TResult? Function( ServerEvent_MemoryUpdated value)?  memoryUpdated,TResult? Function( ServerEvent_FraudAlertRaised value)?  fraudAlertRaised,TResult? Function( ServerEvent_TwinDraftSuggested value)?  twinDraftSuggested,TResult? Function( ServerEvent_TwinNeedsOwner value)?  twinNeedsOwner,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( ServerEvent_ConnectionStateChanged value)?  connectionStateChanged,TResult? Function( ServerEvent_ChatCreated value)?  chatCreated,TResult? Function( ServerEvent_MessageReceived value)?  messageReceived,TResult? Function( ServerEvent_MessageUpdated value)?  messageUpdated,TResult? Function( ServerEvent_MessageDeleted value)?  messageDeleted,TResult? Function( ServerEvent_DeliveryStatusUpdated value)?  deliveryStatusUpdated,TResult? Function( ServerEvent_TypingChanged value)?  typingChanged,TResult? Function( ServerEvent_PresenceChanged value)?  presenceChanged,TResult? Function( ServerEvent_ThreadUpdated value)?  threadUpdated,TResult? Function( ServerEvent_MemoryExtracted value)?  memoryExtracted,TResult? Function( ServerEvent_MemoryUpdated value)?  memoryUpdated,TResult? Function( ServerEvent_FraudAlertRaised value)?  fraudAlertRaised,TResult? Function( ServerEvent_TwinDraftSuggested value)?  twinDraftSuggested,TResult? Function( ServerEvent_TwinNeedsOwner value)?  twinNeedsOwner,TResult? Function( ServerEvent_TranscriptionFailed value)?  transcriptionFailed,}){
 final _that = this;
 switch (_that) {
 case ServerEvent_ConnectionStateChanged() when connectionStateChanged != null:
@@ -139,7 +141,8 @@ return memoryExtracted(_that);case ServerEvent_MemoryUpdated() when memoryUpdate
 return memoryUpdated(_that);case ServerEvent_FraudAlertRaised() when fraudAlertRaised != null:
 return fraudAlertRaised(_that);case ServerEvent_TwinDraftSuggested() when twinDraftSuggested != null:
 return twinDraftSuggested(_that);case ServerEvent_TwinNeedsOwner() when twinNeedsOwner != null:
-return twinNeedsOwner(_that);case _:
+return twinNeedsOwner(_that);case ServerEvent_TranscriptionFailed() when transcriptionFailed != null:
+return transcriptionFailed(_that);case _:
   return null;
 
 }
@@ -156,7 +159,7 @@ return twinNeedsOwner(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( ConnectionState state)?  connectionStateChanged,TResult Function( ChatSummary chat)?  chatCreated,TResult Function( MessageDto message)?  messageReceived,TResult Function( MessageDto message)?  messageUpdated,TResult Function( UuidValue chatId,  UuidValue messageId)?  messageDeleted,TResult Function( UuidValue chatId,  UuidValue messageId,  DeliveryStatus status)?  deliveryStatusUpdated,TResult Function( UuidValue chatId,  UuidValue userId,  bool isTyping)?  typingChanged,TResult Function( UuidValue userId,  bool isOnline,  DateTime? lastSeenAt)?  presenceChanged,TResult Function( ThreadDto thread)?  threadUpdated,TResult Function( MemoryItemDto memory)?  memoryExtracted,TResult Function( MemoryItemDto memory)?  memoryUpdated,TResult Function( FraudAlertDto alert)?  fraudAlertRaised,TResult Function( UuidValue chatId,  String suggestedText)?  twinDraftSuggested,TResult Function( UuidValue chatId,  UuidValue messageId,  String reason)?  twinNeedsOwner,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( ConnectionState state)?  connectionStateChanged,TResult Function( ChatSummary chat)?  chatCreated,TResult Function( MessageDto message)?  messageReceived,TResult Function( MessageDto message)?  messageUpdated,TResult Function( UuidValue chatId,  UuidValue messageId)?  messageDeleted,TResult Function( UuidValue chatId,  UuidValue messageId,  DeliveryStatus status)?  deliveryStatusUpdated,TResult Function( UuidValue chatId,  UuidValue userId,  bool isTyping)?  typingChanged,TResult Function( UuidValue userId,  bool isOnline,  DateTime? lastSeenAt)?  presenceChanged,TResult Function( ThreadDto thread)?  threadUpdated,TResult Function( MemoryItemDto memory)?  memoryExtracted,TResult Function( MemoryItemDto memory)?  memoryUpdated,TResult Function( FraudAlertDto alert)?  fraudAlertRaised,TResult Function( UuidValue chatId,  String suggestedText)?  twinDraftSuggested,TResult Function( UuidValue chatId,  UuidValue messageId,  String reason)?  twinNeedsOwner,TResult Function( UuidValue chatId,  UuidValue messageId,  String reason)?  transcriptionFailed,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case ServerEvent_ConnectionStateChanged() when connectionStateChanged != null:
 return connectionStateChanged(_that.state);case ServerEvent_ChatCreated() when chatCreated != null:
@@ -172,7 +175,8 @@ return memoryExtracted(_that.memory);case ServerEvent_MemoryUpdated() when memor
 return memoryUpdated(_that.memory);case ServerEvent_FraudAlertRaised() when fraudAlertRaised != null:
 return fraudAlertRaised(_that.alert);case ServerEvent_TwinDraftSuggested() when twinDraftSuggested != null:
 return twinDraftSuggested(_that.chatId,_that.suggestedText);case ServerEvent_TwinNeedsOwner() when twinNeedsOwner != null:
-return twinNeedsOwner(_that.chatId,_that.messageId,_that.reason);case _:
+return twinNeedsOwner(_that.chatId,_that.messageId,_that.reason);case ServerEvent_TranscriptionFailed() when transcriptionFailed != null:
+return transcriptionFailed(_that.chatId,_that.messageId,_that.reason);case _:
   return orElse();
 
 }
@@ -190,7 +194,7 @@ return twinNeedsOwner(_that.chatId,_that.messageId,_that.reason);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( ConnectionState state)  connectionStateChanged,required TResult Function( ChatSummary chat)  chatCreated,required TResult Function( MessageDto message)  messageReceived,required TResult Function( MessageDto message)  messageUpdated,required TResult Function( UuidValue chatId,  UuidValue messageId)  messageDeleted,required TResult Function( UuidValue chatId,  UuidValue messageId,  DeliveryStatus status)  deliveryStatusUpdated,required TResult Function( UuidValue chatId,  UuidValue userId,  bool isTyping)  typingChanged,required TResult Function( UuidValue userId,  bool isOnline,  DateTime? lastSeenAt)  presenceChanged,required TResult Function( ThreadDto thread)  threadUpdated,required TResult Function( MemoryItemDto memory)  memoryExtracted,required TResult Function( MemoryItemDto memory)  memoryUpdated,required TResult Function( FraudAlertDto alert)  fraudAlertRaised,required TResult Function( UuidValue chatId,  String suggestedText)  twinDraftSuggested,required TResult Function( UuidValue chatId,  UuidValue messageId,  String reason)  twinNeedsOwner,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( ConnectionState state)  connectionStateChanged,required TResult Function( ChatSummary chat)  chatCreated,required TResult Function( MessageDto message)  messageReceived,required TResult Function( MessageDto message)  messageUpdated,required TResult Function( UuidValue chatId,  UuidValue messageId)  messageDeleted,required TResult Function( UuidValue chatId,  UuidValue messageId,  DeliveryStatus status)  deliveryStatusUpdated,required TResult Function( UuidValue chatId,  UuidValue userId,  bool isTyping)  typingChanged,required TResult Function( UuidValue userId,  bool isOnline,  DateTime? lastSeenAt)  presenceChanged,required TResult Function( ThreadDto thread)  threadUpdated,required TResult Function( MemoryItemDto memory)  memoryExtracted,required TResult Function( MemoryItemDto memory)  memoryUpdated,required TResult Function( FraudAlertDto alert)  fraudAlertRaised,required TResult Function( UuidValue chatId,  String suggestedText)  twinDraftSuggested,required TResult Function( UuidValue chatId,  UuidValue messageId,  String reason)  twinNeedsOwner,required TResult Function( UuidValue chatId,  UuidValue messageId,  String reason)  transcriptionFailed,}) {final _that = this;
 switch (_that) {
 case ServerEvent_ConnectionStateChanged():
 return connectionStateChanged(_that.state);case ServerEvent_ChatCreated():
@@ -206,7 +210,8 @@ return memoryExtracted(_that.memory);case ServerEvent_MemoryUpdated():
 return memoryUpdated(_that.memory);case ServerEvent_FraudAlertRaised():
 return fraudAlertRaised(_that.alert);case ServerEvent_TwinDraftSuggested():
 return twinDraftSuggested(_that.chatId,_that.suggestedText);case ServerEvent_TwinNeedsOwner():
-return twinNeedsOwner(_that.chatId,_that.messageId,_that.reason);}
+return twinNeedsOwner(_that.chatId,_that.messageId,_that.reason);case ServerEvent_TranscriptionFailed():
+return transcriptionFailed(_that.chatId,_that.messageId,_that.reason);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -220,7 +225,7 @@ return twinNeedsOwner(_that.chatId,_that.messageId,_that.reason);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( ConnectionState state)?  connectionStateChanged,TResult? Function( ChatSummary chat)?  chatCreated,TResult? Function( MessageDto message)?  messageReceived,TResult? Function( MessageDto message)?  messageUpdated,TResult? Function( UuidValue chatId,  UuidValue messageId)?  messageDeleted,TResult? Function( UuidValue chatId,  UuidValue messageId,  DeliveryStatus status)?  deliveryStatusUpdated,TResult? Function( UuidValue chatId,  UuidValue userId,  bool isTyping)?  typingChanged,TResult? Function( UuidValue userId,  bool isOnline,  DateTime? lastSeenAt)?  presenceChanged,TResult? Function( ThreadDto thread)?  threadUpdated,TResult? Function( MemoryItemDto memory)?  memoryExtracted,TResult? Function( MemoryItemDto memory)?  memoryUpdated,TResult? Function( FraudAlertDto alert)?  fraudAlertRaised,TResult? Function( UuidValue chatId,  String suggestedText)?  twinDraftSuggested,TResult? Function( UuidValue chatId,  UuidValue messageId,  String reason)?  twinNeedsOwner,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( ConnectionState state)?  connectionStateChanged,TResult? Function( ChatSummary chat)?  chatCreated,TResult? Function( MessageDto message)?  messageReceived,TResult? Function( MessageDto message)?  messageUpdated,TResult? Function( UuidValue chatId,  UuidValue messageId)?  messageDeleted,TResult? Function( UuidValue chatId,  UuidValue messageId,  DeliveryStatus status)?  deliveryStatusUpdated,TResult? Function( UuidValue chatId,  UuidValue userId,  bool isTyping)?  typingChanged,TResult? Function( UuidValue userId,  bool isOnline,  DateTime? lastSeenAt)?  presenceChanged,TResult? Function( ThreadDto thread)?  threadUpdated,TResult? Function( MemoryItemDto memory)?  memoryExtracted,TResult? Function( MemoryItemDto memory)?  memoryUpdated,TResult? Function( FraudAlertDto alert)?  fraudAlertRaised,TResult? Function( UuidValue chatId,  String suggestedText)?  twinDraftSuggested,TResult? Function( UuidValue chatId,  UuidValue messageId,  String reason)?  twinNeedsOwner,TResult? Function( UuidValue chatId,  UuidValue messageId,  String reason)?  transcriptionFailed,}) {final _that = this;
 switch (_that) {
 case ServerEvent_ConnectionStateChanged() when connectionStateChanged != null:
 return connectionStateChanged(_that.state);case ServerEvent_ChatCreated() when chatCreated != null:
@@ -236,7 +241,8 @@ return memoryExtracted(_that.memory);case ServerEvent_MemoryUpdated() when memor
 return memoryUpdated(_that.memory);case ServerEvent_FraudAlertRaised() when fraudAlertRaised != null:
 return fraudAlertRaised(_that.alert);case ServerEvent_TwinDraftSuggested() when twinDraftSuggested != null:
 return twinDraftSuggested(_that.chatId,_that.suggestedText);case ServerEvent_TwinNeedsOwner() when twinNeedsOwner != null:
-return twinNeedsOwner(_that.chatId,_that.messageId,_that.reason);case _:
+return twinNeedsOwner(_that.chatId,_that.messageId,_that.reason);case ServerEvent_TranscriptionFailed() when transcriptionFailed != null:
+return transcriptionFailed(_that.chatId,_that.messageId,_that.reason);case _:
   return null;
 
 }
@@ -1206,6 +1212,78 @@ class _$ServerEvent_TwinNeedsOwnerCopyWithImpl<$Res>
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') $Res call({Object? chatId = null,Object? messageId = null,Object? reason = null,}) {
   return _then(ServerEvent_TwinNeedsOwner(
+chatId: null == chatId ? _self.chatId : chatId // ignore: cast_nullable_to_non_nullable
+as UuidValue,messageId: null == messageId ? _self.messageId : messageId // ignore: cast_nullable_to_non_nullable
+as UuidValue,reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class ServerEvent_TranscriptionFailed extends ServerEvent {
+  const ServerEvent_TranscriptionFailed({required this.chatId, required this.messageId, required this.reason}): super._();
+  
+
+ final  UuidValue chatId;
+ final  UuidValue messageId;
+ final  String reason;
+
+/// Create a copy of ServerEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$ServerEvent_TranscriptionFailedCopyWith<ServerEvent_TranscriptionFailed> get copyWith => _$ServerEvent_TranscriptionFailedCopyWithImpl<ServerEvent_TranscriptionFailed>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ServerEvent_TranscriptionFailed&&(identical(other.chatId, chatId) || other.chatId == chatId)&&(identical(other.messageId, messageId) || other.messageId == messageId)&&(identical(other.reason, reason) || other.reason == reason));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,chatId,messageId,reason);
+}
+
+@override
+String toString() {
+    return 'ServerEvent.transcriptionFailed(chatId: $chatId, messageId: $messageId, reason: $reason)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $ServerEvent_TranscriptionFailedCopyWith<$Res> implements $ServerEventCopyWith<$Res> {
+  factory $ServerEvent_TranscriptionFailedCopyWith(ServerEvent_TranscriptionFailed value, $Res Function(ServerEvent_TranscriptionFailed) _then) = _$ServerEvent_TranscriptionFailedCopyWithImpl;
+@useResult
+$Res call({
+ UuidValue chatId, UuidValue messageId, String reason
+});
+
+
+
+
+}
+/// @nodoc
+class _$ServerEvent_TranscriptionFailedCopyWithImpl<$Res>
+    implements $ServerEvent_TranscriptionFailedCopyWith<$Res> {
+  _$ServerEvent_TranscriptionFailedCopyWithImpl(this._self, this._then);
+
+  final ServerEvent_TranscriptionFailed _self;
+  final $Res Function(ServerEvent_TranscriptionFailed) _then;
+
+/// Create a copy of ServerEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? chatId = null,Object? messageId = null,Object? reason = null,}) {
+  return _then(ServerEvent_TranscriptionFailed(
 chatId: null == chatId ? _self.chatId : chatId // ignore: cast_nullable_to_non_nullable
 as UuidValue,messageId: null == messageId ? _self.messageId : messageId // ignore: cast_nullable_to_non_nullable
 as UuidValue,reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable

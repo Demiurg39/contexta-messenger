@@ -2243,6 +2243,15 @@ const _: fn() = || {
             let _: uuid::Uuid = message_id;
             let _: String = reason;
         }
+        crate::api::events::ServerEvent::TranscriptionFailed {
+            chat_id,
+            message_id,
+            reason,
+        } => {
+            let _: uuid::Uuid = chat_id;
+            let _: uuid::Uuid = message_id;
+            let _: String = reason;
+        }
     }
     {
         let SharedLinkDto = None::<contexta_common::models::SharedLinkDto>.unwrap();
@@ -3138,6 +3147,16 @@ impl SseDecode for crate::api::events::ServerEvent {
                 let mut var_messageId = <uuid::Uuid>::sse_decode(deserializer);
                 let mut var_reason = <String>::sse_decode(deserializer);
                 return crate::api::events::ServerEvent::TwinNeedsOwner {
+                    chat_id: var_chatId,
+                    message_id: var_messageId,
+                    reason: var_reason,
+                };
+            }
+            14 => {
+                let mut var_chatId = <uuid::Uuid>::sse_decode(deserializer);
+                let mut var_messageId = <uuid::Uuid>::sse_decode(deserializer);
+                let mut var_reason = <String>::sse_decode(deserializer);
+                return crate::api::events::ServerEvent::TranscriptionFailed {
                     chat_id: var_chatId,
                     message_id: var_messageId,
                     reason: var_reason,
@@ -4065,6 +4084,17 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::events::ServerEven
                 reason.into_into_dart().into_dart(),
             ]
             .into_dart(),
+            crate::api::events::ServerEvent::TranscriptionFailed {
+                chat_id,
+                message_id,
+                reason,
+            } => [
+                14.into_dart(),
+                chat_id.into_into_dart().into_dart(),
+                message_id.into_into_dart().into_dart(),
+                reason.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             _ => {
                 unimplemented!("");
             }
@@ -4945,6 +4975,16 @@ impl SseEncode for crate::api::events::ServerEvent {
                 reason,
             } => {
                 <i32>::sse_encode(13, serializer);
+                <uuid::Uuid>::sse_encode(chat_id, serializer);
+                <uuid::Uuid>::sse_encode(message_id, serializer);
+                <String>::sse_encode(reason, serializer);
+            }
+            crate::api::events::ServerEvent::TranscriptionFailed {
+                chat_id,
+                message_id,
+                reason,
+            } => {
+                <i32>::sse_encode(14, serializer);
                 <uuid::Uuid>::sse_encode(chat_id, serializer);
                 <uuid::Uuid>::sse_encode(message_id, serializer);
                 <String>::sse_encode(reason, serializer);

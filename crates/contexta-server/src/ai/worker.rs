@@ -150,6 +150,37 @@ pub fn spawn_ai_worker(
     })
 }
 
+fn buffer_message_for_session(
+    state: &AppState,
+    chat_id: Uuid,
+    message_id: Uuid,
+    sessions: &mut HashMap<Uuid, ChatSessionBuffer>,
+    policy: SessionPolicy,
+) {
+    let entry = sessions
+        .entry(chat_id)
+        .or_insert_with(ChatSessionBuffer::new);
+    if !entry.message_ids.contains(&message_id) {
+        entry.message_ids.push(message_id);
+    }
+
+    match evaluate_message_arrival(entry.message_ids.len(), policy) {
+        SessionScheduleDecision::FlushNow => {
+            let message_ids = std::mem::take(&mut entry.message_ids);
+            entry.cancel_timer();
+            entry.mode = None;
+            let state_clone = state.clone();
+            tokio::spawn(async move {
+                digest_chat_session(&state_clone, chat_id, message_ids).await;
+            });
+        }
+        SessionScheduleDecision::ArmTimer { delay_secs, mode } => {
+            arm_session_timer(state, chat_id, entry, delay_secs, mode);
+        }
+        SessionScheduleDecision::NoChange => {}
+    }
+}
+
 async fn handle_worker_job(
     state: &AppState,
     job: AiJob,
@@ -169,28 +200,7 @@ async fn handle_worker_job(
                 return;
             }
 
-            let entry = sessions
-                .entry(chat_id)
-                .or_insert_with(ChatSessionBuffer::new);
-            if !entry.message_ids.contains(&message_id) {
-                entry.message_ids.push(message_id);
-            }
-
-            match evaluate_message_arrival(entry.message_ids.len(), policy) {
-                SessionScheduleDecision::FlushNow => {
-                    let message_ids = std::mem::take(&mut entry.message_ids);
-                    entry.cancel_timer();
-                    entry.mode = None;
-                    let state_clone = state.clone();
-                    tokio::spawn(async move {
-                        digest_chat_session(&state_clone, chat_id, message_ids).await;
-                    });
-                }
-                SessionScheduleDecision::ArmTimer { delay_secs, mode } => {
-                    arm_session_timer(state, chat_id, entry, delay_secs, mode);
-                }
-                SessionScheduleDecision::NoChange => {}
-            }
+            buffer_message_for_session(state, chat_id, message_id, sessions, policy);
         }
         AiJob::TypingActivity { chat_id, .. } => {
             if let Some(entry) = sessions.get_mut(&chat_id) {
@@ -254,6 +264,23 @@ async fn handle_worker_job(
                 transcription::transcribe_voice_message(state, message_id, chat_id).await
             {
                 let _ = threading::persist_message_embedding(state, message_id, &transcript).await;
+                if let Ok(Some(updated_msg)) =
+                    messages::fetch_message_dto(&state.db, message_id).await
+                {
+                    let antifraud_fut =
+                        antifraud::evaluate_antifraud(state, &updated_msg, Some(&transcript));
+                    let state_clone = state.clone();
+                    let msg_clone = updated_msg.clone();
+                    let content_clone = transcript.clone();
+                    let twin_fut = async move {
+                        tokio::spawn(async move {
+                            twin::process_digital_twin(&state_clone, &msg_clone, &content_clone)
+                                .await;
+                        });
+                    };
+                    tokio::join!(antifraud_fut, twin_fut);
+                }
+                buffer_message_for_session(state, chat_id, message_id, sessions, policy);
             }
         }
         AiJob::ReflectTwinStyle { user_id } => {
@@ -370,6 +397,13 @@ pub async fn process_job(state: &AppState, job: AiJob) {
                 transcription::transcribe_voice_message(state, message_id, chat_id).await
             {
                 let _ = threading::persist_message_embedding(state, message_id, &transcript).await;
+                if let Ok(Some(updated_msg)) =
+                    messages::fetch_message_dto(&state.db, message_id).await
+                {
+                    antifraud::evaluate_antifraud(state, &updated_msg, Some(&transcript)).await;
+                    twin::process_digital_twin(state, &updated_msg, &transcript).await;
+                }
+                digest_chat_session(state, chat_id, vec![message_id]).await;
             }
         }
         AiJob::ReflectTwinStyle { user_id } => {

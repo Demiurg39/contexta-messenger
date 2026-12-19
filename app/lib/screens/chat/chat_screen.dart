@@ -70,6 +70,7 @@ class ChatScreen extends StatefulWidget {
     this.onSeekVoice,
     this.onTranscribeVoice,
     this.transcribingMessageIds = const <String>{},
+    this.transcriptionErrorsByMessageId = const <String, String>{},
     this.voicePlaybackSpeed = 1.0,
     this.onCycleVoiceSpeed,
     this.onStartVoiceRecording,
@@ -127,6 +128,7 @@ class ChatScreen extends StatefulWidget {
   final void Function(String messageId, double fraction)? onSeekVoice;
   final ValueChanged<String>? onTranscribeVoice;
   final Set<String> transcribingMessageIds;
+  final Map<String, String> transcriptionErrorsByMessageId;
   final double voicePlaybackSpeed;
   final VoidCallback? onCycleVoiceSpeed;
   final Future<bool> Function()? onStartVoiceRecording;
@@ -954,6 +956,8 @@ class _ChatScreenState extends State<ChatScreen> {
                           : () => widget.onTranscribeVoice!(msg.id),
                       isTranscribingVoice:
                           widget.transcribingMessageIds.contains(msg.id),
+                      voiceTranscriptionError:
+                          widget.transcriptionErrorsByMessageId[msg.id],
                       voicePlaybackSpeed: widget.voicePlaybackSpeed,
                       onCycleVoiceSpeed: widget.onCycleVoiceSpeed,
                     ),

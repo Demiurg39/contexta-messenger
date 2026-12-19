@@ -2683,6 +2683,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           messageId: dco_decode_Uuid(raw[2]),
           reason: dco_decode_String(raw[3]),
         );
+      case 14:
+        return ServerEvent_TranscriptionFailed(
+          chatId: dco_decode_Uuid(raw[1]),
+          messageId: dco_decode_Uuid(raw[2]),
+          reason: dco_decode_String(raw[3]),
+        );
       default:
         throw Exception("unreachable");
     }
@@ -3620,6 +3626,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           messageId: var_messageId,
           reason: var_reason,
         );
+      case 14:
+        var var_chatId = sse_decode_Uuid(deserializer);
+        var var_messageId = sse_decode_Uuid(deserializer);
+        var var_reason = sse_decode_String(deserializer);
+        return ServerEvent_TranscriptionFailed(
+          chatId: var_chatId,
+          messageId: var_messageId,
+          reason: var_reason,
+        );
       default:
         throw UnimplementedError('');
     }
@@ -4512,6 +4527,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         reason: final reason,
       ):
         sse_encode_i_32(13, serializer);
+        sse_encode_Uuid(chatId, serializer);
+        sse_encode_Uuid(messageId, serializer);
+        sse_encode_String(reason, serializer);
+      case ServerEvent_TranscriptionFailed(
+        chatId: final chatId,
+        messageId: final messageId,
+        reason: final reason,
+      ):
+        sse_encode_i_32(14, serializer);
         sse_encode_Uuid(chatId, serializer);
         sse_encode_Uuid(messageId, serializer);
         sse_encode_String(reason, serializer);

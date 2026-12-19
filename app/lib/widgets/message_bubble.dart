@@ -15,6 +15,7 @@ class MessageBubble extends StatelessWidget {
     this.onSeekVoice,
     this.onTranscribeVoice,
     this.isTranscribingVoice = false,
+    this.voiceTranscriptionError,
     this.voicePlaybackSpeed = 1.0,
     this.onCycleVoiceSpeed,
     this.onTap,
@@ -32,6 +33,7 @@ class MessageBubble extends StatelessWidget {
   final ValueChanged<double>? onSeekVoice;
   final VoidCallback? onTranscribeVoice;
   final bool isTranscribingVoice;
+  final String? voiceTranscriptionError;
   final double voicePlaybackSpeed;
   final VoidCallback? onCycleVoiceSpeed;
   final VoidCallback? onTap;
@@ -262,6 +264,7 @@ class MessageBubble extends StatelessWidget {
                       onSeekFraction: onSeekVoice,
                       onTranscribe: onTranscribeVoice,
                       isTranscribing: isTranscribingVoice,
+                      transcriptionError: voiceTranscriptionError,
                       playbackSpeed: voicePlaybackSpeed,
                       onCyclePlaybackSpeed: onCycleVoiceSpeed,
                     ),

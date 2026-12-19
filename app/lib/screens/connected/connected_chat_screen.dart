@@ -36,7 +36,6 @@ class ConnectedChatScreen extends ConsumerStatefulWidget {
 
 class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
   String? _selectedThreadId;
-  final Set<String> _transcribingIds = <String>{};
   final Set<String> _dismissedWhisperMemoryIds = <String>{};
   List<String>? _catchupBullets;
   bool _isLoadingCatchup = false;
@@ -264,18 +263,20 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
     ChatMessagesQuery query,
     String messageId,
   ) async {
-    if (_transcribingIds.contains(messageId)) return;
-    setState(() => _transcribingIds.add(messageId));
+    final notifier = ref.read(voiceTranscriptionProvider.notifier);
+    if (ref.read(voiceTranscriptionProvider).inProgressIds.contains(messageId)) {
+      return;
+    }
+    notifier.startTracking(messageId);
     try {
-      await ref
+      final updated = await ref
           .read(chatMessagesProvider(query).notifier)
           .transcribeMessage(UuidValue.fromString(messageId));
-    } catch (e) {
-      _showErrorSnackBar('Не удалось запустить транскрибацию: $e');
-    } finally {
-      if (mounted) {
-        setState(() => _transcribingIds.remove(messageId));
+      if (updated.transcript?.trim().isNotEmpty == true) {
+        notifier.clearStatus(messageId);
       }
+    } catch (_) {
+      notifier.markFailed(messageId);
     }
   }
 
@@ -323,6 +324,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       _acceptedServerDraft = null;
     }
     final voiceState = ref.watch(voiceMediaProvider);
+    final voiceTranscriptionState = ref.watch(voiceTranscriptionProvider);
     final currentUserId = ref.watch(
       authControllerProvider.select((s) => s.profile?.id),
     );
@@ -541,7 +543,8 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
                 fraction,
               ),
       onTranscribeVoice: (messageId) => _handleTranscribeVoice(query, messageId),
-      transcribingMessageIds: _transcribingIds,
+      transcribingMessageIds: voiceTranscriptionState.inProgressIds,
+      transcriptionErrorsByMessageId: voiceTranscriptionState.errorByMessageId,
       voicePlaybackSpeed: voiceState.playbackSpeed,
       onCycleVoiceSpeed: () =>
           ref.read(voiceMediaProvider.notifier).cyclePlaybackSpeed(),

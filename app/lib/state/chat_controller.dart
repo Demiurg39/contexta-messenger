@@ -1004,3 +1004,105 @@ final presenceAndTypingProvider =
     NotifierProvider<PresenceAndTypingNotifier, PresenceAndTypingState>(
   PresenceAndTypingNotifier.new,
 );
+
+class VoiceTranscriptionState {
+  const VoiceTranscriptionState({
+    this.inProgressIds = const <String>{},
+    this.errorByMessageId = const <String, String>{},
+  });
+
+  final Set<String> inProgressIds;
+  final Map<String, String> errorByMessageId;
+
+  VoiceTranscriptionState copyWith({
+    Set<String>? inProgressIds,
+    Map<String, String>? errorByMessageId,
+  }) {
+    return VoiceTranscriptionState(
+      inProgressIds: inProgressIds ?? this.inProgressIds,
+      errorByMessageId: errorByMessageId ?? this.errorByMessageId,
+    );
+  }
+}
+
+class VoiceTranscriptionNotifier extends Notifier<VoiceTranscriptionState> {
+  final Map<String, Timer> _timeouts = <String, Timer>{};
+
+  @override
+  VoiceTranscriptionState build() {
+    ref.onDispose(() {
+      for (final timer in _timeouts.values) {
+        timer.cancel();
+      }
+      _timeouts.clear();
+    });
+    ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
+      next.whenData(_onEvent);
+    });
+    return const VoiceTranscriptionState();
+  }
+
+  void _onEvent(ServerEvent event) {
+    if (event case ServerEvent_MessageUpdated(:final message)) {
+      if (message.transcript?.trim().isNotEmpty == true) {
+        clearStatus(message.id.uuid);
+      }
+    } else if (event case ServerEvent_TranscriptionFailed(:final messageId)) {
+      markFailed(messageId.uuid);
+    }
+  }
+
+  void startTracking(
+    String messageId, {
+    Duration timeout = const Duration(seconds: 25),
+  }) {
+    _timeouts.remove(messageId)?.cancel();
+    final nextInProgress = Set<String>.from(state.inProgressIds)
+      ..add(messageId);
+    final nextErrors = Map<String, String>.from(state.errorByMessageId)
+      ..remove(messageId);
+    state = state.copyWith(
+      inProgressIds: nextInProgress,
+      errorByMessageId: nextErrors,
+    );
+    _timeouts[messageId] = Timer(timeout, () {
+      markFailed(messageId);
+    });
+  }
+
+  void markFailed(
+    String messageId, {
+    String message = 'Не удалось распознать аудио',
+  }) {
+    _timeouts.remove(messageId)?.cancel();
+    final nextInProgress = Set<String>.from(state.inProgressIds)
+      ..remove(messageId);
+    final nextErrors = Map<String, String>.from(state.errorByMessageId);
+    nextErrors[messageId] = message;
+    state = state.copyWith(
+      inProgressIds: nextInProgress,
+      errorByMessageId: nextErrors,
+    );
+  }
+
+  void clearStatus(String messageId) {
+    _timeouts.remove(messageId)?.cancel();
+    if (!state.inProgressIds.contains(messageId) &&
+        !state.errorByMessageId.containsKey(messageId)) {
+      return;
+    }
+    final nextInProgress = Set<String>.from(state.inProgressIds)
+      ..remove(messageId);
+    final nextErrors = Map<String, String>.from(state.errorByMessageId)
+      ..remove(messageId);
+    state = state.copyWith(
+      inProgressIds: nextInProgress,
+      errorByMessageId: nextErrors,
+    );
+  }
+}
+
+final voiceTranscriptionProvider =
+    NotifierProvider<VoiceTranscriptionNotifier, VoiceTranscriptionState>(
+  VoiceTranscriptionNotifier.new,
+);

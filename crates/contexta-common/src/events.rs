@@ -81,6 +81,11 @@ pub enum ServerEvent {
         message_id: Uuid,
         reason: String,
     },
+    TranscriptionFailed {
+        chat_id: Uuid,
+        message_id: Uuid,
+        reason: String,
+    },
 }
 
 #[cfg(test)]
@@ -231,6 +236,11 @@ mod tests {
                 chat_id,
                 message_id: message.id,
                 reason: "Requested cafe name not found in chat context".to_owned(),
+            },
+            ServerEvent::TranscriptionFailed {
+                chat_id,
+                message_id: message.id,
+                reason: "Invalid audio format".to_owned(),
             },
         ];
 

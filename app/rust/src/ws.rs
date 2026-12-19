@@ -107,7 +107,8 @@ pub async fn apply_event_to_cache(db: &LocalDb, event: &ServerEvent) {
         | ServerEvent::PresenceChanged { .. }
         | ServerEvent::FraudAlertRaised { .. }
         | ServerEvent::TwinDraftSuggested { .. }
-        | ServerEvent::TwinNeedsOwner { .. } => Ok(()),
+        | ServerEvent::TwinNeedsOwner { .. }
+        | ServerEvent::TranscriptionFailed { .. } => Ok(()),
     };
 
     if let Err(err) = result {

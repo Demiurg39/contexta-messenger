@@ -67,6 +67,11 @@ pub enum _ServerEvent {
         message_id: Uuid,
         reason: String,
     },
+    TranscriptionFailed {
+        chat_id: Uuid,
+        message_id: Uuid,
+        reason: String,
+    },
 }
 
 /// Subscribes the Flutter client to real-time [`ServerEvent`] updates over an auto-reconnecting

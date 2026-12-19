@@ -78,4 +78,9 @@ sealed class ServerEvent with _$ServerEvent {
     required UuidValue messageId,
     required String reason,
   }) = ServerEvent_TwinNeedsOwner;
+  const factory ServerEvent.transcriptionFailed({
+    required UuidValue chatId,
+    required UuidValue messageId,
+    required String reason,
+  }) = ServerEvent_TranscriptionFailed;
 }
