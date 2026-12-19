@@ -11,7 +11,6 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
-use chrono::Utc;
 use contexta_common::{ClientEvent, ConnectionState, ServerEvent};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -288,6 +287,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, user_id: Uuid) {
     let (mut ws_tx, mut ws_rx) = socket.split();
 
     if became_online {
+        let now = crate::users::touch_last_seen(&state.db, user_id).await;
         let peers = fetch_shared_chat_peers(&state, user_id).await;
         if !peers.is_empty() {
             state
@@ -297,7 +297,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, user_id: Uuid) {
                     ServerEvent::PresenceChanged {
                         user_id,
                         is_online: true,
-                        last_seen_at: None,
+                        last_seen_at: Some(now),
                     },
                 )
                 .await;
@@ -352,7 +352,9 @@ async fn handle_socket(socket: WebSocket, state: AppState, user_id: Uuid) {
                                 break;
                             }
                         }
-                        Some(Ok(Message::Pong(_))) => {}
+                        Some(Ok(Message::Pong(_))) => {
+                            let _ = crate::users::touch_last_seen(&state.db, user_id).await;
+                        }
                         Some(Ok(Message::Close(_))) | None => break,
                         Some(Ok(Message::Text(text))) => {
                             handle_client_text_frame(&state, user_id, text.as_str()).await;
@@ -372,18 +374,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, user_id: Uuid) {
     let became_offline = state.ws.disconnect(user_id).await;
 
     if became_offline {
-        let now = Utc::now();
-        let _ = sqlx::query!(
-            r#"
-            UPDATE users
-            SET last_seen_at = $2
-            WHERE id = $1
-            "#,
-            user_id,
-            now
-        )
-        .execute(&state.db)
-        .await;
+        let now = crate::users::touch_last_seen(&state.db, user_id).await;
 
         let peers = fetch_shared_chat_peers(&state, user_id).await;
         if !peers.is_empty() {

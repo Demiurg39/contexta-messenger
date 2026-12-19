@@ -75,6 +75,9 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
     ref.onDispose(() {
       _presenceRefreshDebounce?.cancel();
     });
+    if (!AppConfig.useMock && !ref.read(authControllerProvider).isAuthenticated) {
+      return const <ChatSummary>[];
+    }
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData(_handleServerEvent);
     });
@@ -304,7 +307,9 @@ final chatsProvider = AsyncNotifierProvider<ChatsNotifier, List<ChatSummary>>(
 class ContactsNotifier extends AsyncNotifier<List<ContactDto>> {
   @override
   Future<List<ContactDto>> build() async {
-    ref.watch(authControllerProvider.select((s) => s.profile?.id));
+    if (!AppConfig.useMock && !ref.read(authControllerProvider).isAuthenticated) {
+      return const <ContactDto>[];
+    }
     final contacts = await ref.read(chatRepositoryProvider).getContacts();
     return _sortAlphabetically(contacts);
   }
@@ -393,6 +398,9 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
 
   @override
   Future<List<MessageDto>> build() async {
+    if (!AppConfig.useMock && !ref.read(authControllerProvider).isAuthenticated) {
+      return const <MessageDto>[];
+    }
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData((event) {
         final current = state.asData?.value;
@@ -953,6 +961,12 @@ class PresenceAndTypingNotifier extends Notifier<PresenceAndTypingState> {
     return const PresenceAndTypingState();
   }
 
+  static DateTime? _newerTimestamp(DateTime? a, DateTime? b) {
+    if (a == null) return b;
+    if (b == null) return a;
+    return a.toUtc().isAfter(b.toUtc()) ? a : b;
+  }
+
   void _onEvent(ServerEvent event) {
     if (event case ServerEvent_PresenceChanged(
       :final userId,
@@ -960,11 +974,12 @@ class PresenceAndTypingNotifier extends Notifier<PresenceAndTypingState> {
       :final lastSeenAt,
     )) {
       final key = userId.uuid.toLowerCase();
+      final existing = state.presenceByUserId[key];
       final nextPresence =
           Map<String, UserPresenceInfo>.from(state.presenceByUserId);
       nextPresence[key] = UserPresenceInfo(
         isOnline: isOnline,
-        lastSeenAt: lastSeenAt,
+        lastSeenAt: _newerTimestamp(lastSeenAt, existing?.lastSeenAt),
       );
       state = state.copyWith(presenceByUserId: nextPresence);
     } else if (event case ServerEvent_TypingChanged(
@@ -978,11 +993,26 @@ class PresenceAndTypingNotifier extends Notifier<PresenceAndTypingState> {
         isTyping: isTyping,
       );
     } else if (event case ServerEvent_MessageReceived(:final message)) {
+      final senderKey = message.senderId.uuid.toLowerCase();
       _setTyping(
         chatKey: message.chatId.uuid.toLowerCase(),
-        userKey: message.senderId.uuid.toLowerCase(),
+        userKey: senderKey,
         isTyping: false,
       );
+      if (!message.sentByTwin) {
+        final existing = state.presenceByUserId[senderKey];
+        final updatedLastSeen =
+            _newerTimestamp(message.createdAt, existing?.lastSeenAt);
+        if (updatedLastSeen != existing?.lastSeenAt) {
+          final nextPresence =
+              Map<String, UserPresenceInfo>.from(state.presenceByUserId);
+          nextPresence[senderKey] = UserPresenceInfo(
+            isOnline: existing?.isOnline ?? false,
+            lastSeenAt: updatedLastSeen,
+          );
+          state = state.copyWith(presenceByUserId: nextPresence);
+        }
+      }
     }
   }
 

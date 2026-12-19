@@ -3,7 +3,7 @@
 use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use contexta_common::{UserGender, UserProfile};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -398,6 +398,27 @@ async fn patch_me(
 
     let profile = fetch_user_profile(&state.db, &state.ws, auth.user_id).await?;
     Ok(Json(profile))
+}
+
+/// Updates `users.last_seen_at` to the current UTC timestamp and returns it.
+/// Errors are logged and ignored so presence bookkeeping never breaks request handling.
+pub async fn touch_last_seen(db: &PgPool, user_id: Uuid) -> DateTime<Utc> {
+    let now = Utc::now();
+    if let Err(err) = sqlx::query!(
+        r#"
+        UPDATE users
+        SET last_seen_at = $2
+        WHERE id = $1
+        "#,
+        user_id,
+        now
+    )
+    .execute(db)
+    .await
+    {
+        tracing::warn!(%user_id, error = %err, "failed updating user last_seen_at");
+    }
+    now
 }
 
 async fn lookup_user(

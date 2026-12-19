@@ -51,8 +51,20 @@ class ConnectedChatProfileScreen extends ConsumerWidget {
             ? (rawUsername.startsWith('@') ? rawUsername : '@$rawUsername')
             : null;
 
+        final presenceState = ref.watch(presenceAndTypingProvider);
+        final livePresence = presenceState.presenceForUser(peer?.id);
+        final isOnline = livePresence?.isOnline ?? peer?.isOnline ?? false;
+        final lastSeenAt = latestTimestamp([
+          livePresence?.lastSeenAt,
+          info.chat.lastSeenAt,
+          peer?.lastSeenAt,
+        ]);
         final subtitle = peer != null
-            ? (peer.isOnline ? 'в сети' : 'не в сети')
+            ? (isOnline
+                ? 'в сети'
+                : (lastSeenAt != null
+                    ? 'был(а) в ${formatShortTime(lastSeenAt)}'
+                    : 'не в сети'))
             : '${info.memberCount} участн.';
 
         return ChatProfileScreen(

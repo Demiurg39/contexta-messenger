@@ -438,6 +438,7 @@ async fn send_message(
     .await?;
 
     tx.commit().await?;
+    let _ = crate::users::touch_last_seen(&state.db, auth.user_id).await;
 
     let dto = MessageDto {
         id: row.id,
@@ -693,6 +694,7 @@ async fn upload_attachment(
     .await?;
 
     tx.commit().await?;
+    let _ = crate::users::touch_last_seen(&state.db, auth.user_id).await;
 
     let dto = MessageDto {
         id: row.id,

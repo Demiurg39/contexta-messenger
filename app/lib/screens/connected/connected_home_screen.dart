@@ -37,6 +37,7 @@ class ConnectedHomeScreen extends ConsumerStatefulWidget {
 class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
   late ui.MainNavTab _currentTab = widget.initialTab;
   UuidValue? _activeChatId;
+  UuidValue? _lastUserId;
 
   Future<void> _showCreateChatDialog(BuildContext context) async {
     final lookupCtrl = TextEditingController();
@@ -203,6 +204,10 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
 
     final chats = chatsAsync.asData?.value ?? const <rust.ChatSummary>[];
     final currentUserId = authState.profile?.id;
+    if (currentUserId != _lastUserId) {
+      _lastUserId = currentUserId;
+      _activeChatId = null;
+    }
     final uiChats = chats
         .map(
           (c) => mapChatSummary(
@@ -219,7 +224,12 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
     final selectedStrIds = selectedUuids.map((u) => u.uuid).toSet();
     final unreadChatsCount = chats.where((c) => c.unreadCount > 0).length;
 
-    final activeChatId = _activeChatId ?? (chats.isNotEmpty ? chats.first.id : null);
+    final validActiveChatId = _activeChatId != null &&
+            chats.any((c) => c.id == _activeChatId)
+        ? _activeChatId
+        : null;
+    final activeChatId =
+        validActiveChatId ?? (chats.isNotEmpty ? chats.first.id : null);
 
     final profile = authState.profile;
     final headerTitle = themeState.showUsernameInHeader &&
@@ -238,7 +248,10 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
     final uiContacts = rawContacts.map((c) {
       final live = presenceState.presenceForUser(c.contactUserId);
       final isOnline = live?.isOnline ?? c.profile.isOnline;
-      final lastSeenAt = live?.lastSeenAt ?? c.profile.lastSeenAt;
+      final lastSeenAt = latestTimestamp([
+        live?.lastSeenAt,
+        c.profile.lastSeenAt,
+      ]);
       final rawHandle = c.profile.username?.trim() ?? '';
       final formattedHandle = rawHandle.isEmpty
           ? ''
@@ -330,7 +343,11 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
               ScaffoldMessenger.of(context)
                 ..hideCurrentSnackBar()
                 ..showSnackBar(
-                  SnackBar(content: Text('Не удалось открыть чат: $e')),
+                  SnackBar(
+                    content: Text(
+                      'Не удалось открыть чат: ${formatUserError(e)}',
+                    ),
+                  ),
                 );
             }
           },

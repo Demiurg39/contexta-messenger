@@ -15,6 +15,18 @@ String formatShortTime(DateTime? dt) {
   return '$hh:$mm';
 }
 
+/// Returns the most recent non-null [DateTime] among [candidates], comparing in UTC.
+DateTime? latestTimestamp(Iterable<DateTime?> candidates) {
+  DateTime? best;
+  for (final candidate in candidates) {
+    if (candidate == null) continue;
+    if (best == null || candidate.toUtc().isAfter(best.toUtc())) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
 String formatBytesLabel(BigInt sizeBytes) {
   final bytes = sizeBytes.toInt();
   if (bytes < 1024) return '$bytes Б';

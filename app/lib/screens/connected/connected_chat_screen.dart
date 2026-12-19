@@ -227,7 +227,9 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
                 : elapsed.inMilliseconds.clamp(500, 600000),
           );
     } catch (e) {
-      _showErrorSnackBar('Не удалось отправить голосовое сообщение: $e');
+      _showErrorSnackBar(
+        'Не удалось отправить голосовое сообщение: ${formatUserError(e)}',
+      );
     }
   }
 
@@ -261,7 +263,9 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
               attUuid,
             );
       } catch (e) {
-        _showErrorSnackBar('Не удалось загрузить голосовое сообщение: $e');
+        _showErrorSnackBar(
+          'Не удалось загрузить голосовое сообщение: ${formatUserError(e)}',
+        );
         return;
       }
     }
@@ -362,11 +366,14 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
     final isDirect = (chat?.kind ?? chatInfo?.chat.kind) != rust.ChatKind.group;
     final isPeerOnline = isDirect &&
         (livePeerPresence?.isOnline ??
-            peerProfile?.isOnline ??
             chat?.isOnline ??
+            peerProfile?.isOnline ??
             false);
-    final lastSeenAt =
-        livePeerPresence?.lastSeenAt ?? peerProfile?.lastSeenAt ?? chat?.lastSeenAt;
+    final lastSeenAt = latestTimestamp([
+      livePeerPresence?.lastSeenAt,
+      chat?.lastSeenAt,
+      peerProfile?.lastSeenAt,
+    ]);
 
     String? headerSubtitle;
     if (isPeerTyping) {

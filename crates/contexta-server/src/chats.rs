@@ -329,6 +329,7 @@ async fn list_chats(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<Vec<ChatSummary>>, ApiError> {
+    let _ = users::touch_last_seen(&state.db, auth.user_id).await;
     let rows = sqlx::query!(
         r#"
         SELECT c.id, c.updated_at
