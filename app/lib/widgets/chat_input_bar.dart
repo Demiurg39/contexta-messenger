@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../models/ui_models.dart';
 import '../theme/app_tokens.dart';
 import '../theme/messenger_theme_ext.dart';
 import 'ghost_text_helper.dart';
@@ -21,6 +22,11 @@ class ChatInputBar extends StatefulWidget {
     this.onTextChanged,
     this.onRequestLocalCompletion,
     this.onRequestServerSuggestion,
+    this.replyingTo,
+    this.onCancelReply,
+    this.editingMessage,
+    this.onCancelEdit,
+    this.onSubmitEdit,
     this.enabled = true,
   });
 
@@ -35,6 +41,11 @@ class ChatInputBar extends StatefulWidget {
   final ValueChanged<String>? onTextChanged;
   final Future<String?> Function(String prefix)? onRequestLocalCompletion;
   final Future<String?> Function(String draftPrefix)? onRequestServerSuggestion;
+  final ReplyPreviewModel? replyingTo;
+  final VoidCallback? onCancelReply;
+  final EditingMessageModel? editingMessage;
+  final VoidCallback? onCancelEdit;
+  final ValueChanged<String>? onSubmitEdit;
   final bool enabled;
 
   @override
@@ -83,6 +94,23 @@ class _ChatInputBarState extends State<ChatInputBar> {
     if (oldWidget.ghostText != widget.ghostText &&
         (widget.ghostText?.trim().isNotEmpty ?? false)) {
       _serverDraftDismissed = false;
+    }
+    if (oldWidget.editingMessage?.messageId !=
+        widget.editingMessage?.messageId) {
+      if (widget.editingMessage != null) {
+        final orig = widget.editingMessage!.originalText;
+        _controller.value = TextEditingValue(
+          text: orig,
+          selection: TextSelection.collapsed(offset: orig.length),
+        );
+        _focusNode.requestFocus();
+      } else if (oldWidget.editingMessage != null) {
+        _controller.clear();
+      }
+    }
+    if (oldWidget.replyingTo?.messageId != widget.replyingTo?.messageId &&
+        widget.replyingTo != null) {
+      _focusNode.requestFocus();
     }
   }
 
@@ -194,6 +222,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
     _localDebounce?.cancel();
     _localRequestSeq++;
     _localCompletion = null;
+    final isEditing = widget.editingMessage != null && widget.onSubmitEdit != null;
     _controller.clear();
     setState(() {
       _hasManualInput = false;
@@ -201,7 +230,11 @@ class _ChatInputBarState extends State<ChatInputBar> {
       _localCompletionDismissed = false;
     });
     _focusNode.requestFocus();
-    widget.onSendText(text);
+    if (isEditing) {
+      widget.onSubmitEdit!(text);
+    } else {
+      widget.onSendText(text);
+    }
   }
 
   Future<void> _startRecording() async {
@@ -306,7 +339,123 @@ class _ChatInputBarState extends State<ChatInputBar> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (suggestion != null && !_isRecordingVoice)
+          if (widget.editingMessage != null && !_isRecordingVoice)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+              child: Container(
+                key: const Key('editing_banner'),
+                padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+                decoration: BoxDecoration(
+                  color: scheme.secondaryContainer.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(AppRadii.chip),
+                  border: Border(
+                    left: BorderSide(color: scheme.primary, width: 3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.edit_outlined, size: 16, color: scheme.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Редактирование',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: scheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            widget.editingMessage!.originalText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: scheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('cancel_edit_button'),
+                      onPressed: widget.onCancelEdit,
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      tooltip: 'Отменить редактирование',
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (widget.replyingTo != null && !_isRecordingVoice)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+              child: Container(
+                key: const Key('reply_preview_banner'),
+                padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(AppRadii.chip),
+                  border: Border(
+                    left: BorderSide(color: scheme.primary, width: 3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.reply_rounded, size: 16, color: scheme.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Ответ для ${widget.replyingTo!.senderLabel}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: scheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            widget.replyingTo!.snippet,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('cancel_reply_button'),
+                      onPressed: widget.onCancelReply,
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      tooltip: 'Отменить ответ',
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (suggestion != null &&
+              widget.editingMessage == null &&
+              !_isRecordingVoice)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.xs),
               child: Material(
@@ -435,14 +584,28 @@ class _ChatInputBarState extends State<ChatInputBar> {
                       )
                     : Focus(
                         onKeyEvent: (node, event) {
-                          if (event is KeyDownEvent && suggestion != null) {
-                            if (event.logicalKey == LogicalKeyboardKey.tab) {
-                              _acceptGhost();
-                              return KeyEventResult.handled;
-                            }
-                            if (event.logicalKey == LogicalKeyboardKey.escape) {
-                              _dismissGhost();
-                              return KeyEventResult.handled;
+                          if (event is KeyDownEvent) {
+                            if (suggestion != null &&
+                                widget.editingMessage == null) {
+                              if (event.logicalKey == LogicalKeyboardKey.tab) {
+                                _acceptGhost();
+                                return KeyEventResult.handled;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.escape) {
+                                _dismissGhost();
+                                return KeyEventResult.handled;
+                              }
+                            } else if (event.logicalKey ==
+                                LogicalKeyboardKey.escape) {
+                              if (widget.editingMessage != null) {
+                                widget.onCancelEdit?.call();
+                                return KeyEventResult.handled;
+                              }
+                              if (widget.replyingTo != null) {
+                                widget.onCancelReply?.call();
+                                return KeyEventResult.handled;
+                              }
                             }
                           }
                           return KeyEventResult.ignored;
@@ -571,7 +734,12 @@ class _ChatInputBarState extends State<ChatInputBar> {
                       padding: EdgeInsets.zero,
                       shape: const CircleBorder(),
                     ),
-                    child: const Icon(Icons.arrow_upward_rounded, size: 20),
+                    child: Icon(
+                  widget.editingMessage != null
+                      ? Icons.check_rounded
+                      : Icons.arrow_upward_rounded,
+                  size: 20,
+                ),
                   ),
                 )
               else

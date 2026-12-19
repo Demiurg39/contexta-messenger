@@ -17,7 +17,13 @@ class MessageBubble extends StatelessWidget {
     this.isTranscribingVoice = false,
     this.voicePlaybackSpeed = 1.0,
     this.onCycleVoiceSpeed,
+    this.onTap,
     this.onLongPress,
+    this.onSecondaryTapDown,
+    this.onTapReplyQuote,
+    this.isSelectionMode = false,
+    this.isSelected = false,
+    this.isHighlighted = false,
   });
 
   final ChatMessageItemModel message;
@@ -28,7 +34,13 @@ class MessageBubble extends StatelessWidget {
   final bool isTranscribingVoice;
   final double voicePlaybackSpeed;
   final VoidCallback? onCycleVoiceSpeed;
+  final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final GestureTapDownCallback? onSecondaryTapDown;
+  final VoidCallback? onTapReplyQuote;
+  final bool isSelectionMode;
+  final bool isSelected;
+  final bool isHighlighted;
 
   BorderRadius _bubbleRadius() {
     const big = Radius.circular(AppRadii.bubble);
@@ -70,28 +82,23 @@ class MessageBubble extends StatelessWidget {
     final topPadding = message.groupWithPrevious ? 2.0 : AppSpacing.xs + 2;
     final bottomPadding = message.groupWithNext ? 2.0 : AppSpacing.xs + 2;
 
-    return Align(
-      alignment: isOut ? Alignment.centerRight : Alignment.centerLeft,
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: isOut ? AppSpacing.xxl : AppSpacing.md,
-          right: isOut ? AppSpacing.md : AppSpacing.xxl,
-          top: topPadding,
-          bottom: bottomPadding,
+    final bubble = ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: message.voice != null ? 340 : 520,
+      ),
+      child: Material(
+        color: bgColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: _bubbleRadius(),
+          side: isOut
+              ? BorderSide.none
+              : BorderSide(color: ext.hairlineBorder),
         ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: message.voice != null ? 340 : 520,
-          ),
-          child: Material(
-            color: bgColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: _bubbleRadius(),
-            side: isOut
-                ? BorderSide.none
-                : BorderSide(color: ext.hairlineBorder),
-          ),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onSecondaryTapDown: onSecondaryTapDown,
           child: InkWell(
+            onTap: onTap,
             onLongPress: onLongPress,
             borderRadius: _bubbleRadius(),
             child: Padding(
@@ -117,6 +124,55 @@ class MessageBubble extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
+                  ],
+                  if (message.replyToId != null &&
+                      message.replyToSnippet != null) ...[
+                    GestureDetector(
+                      key: Key('reply_quote_${message.id}'),
+                      onTap: onTapReplyQuote,
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: fgColor.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border(
+                            left: BorderSide(
+                              color: isOut ? scheme.primary : (threadSpec?.color ?? scheme.primary),
+                              width: 3,
+                            ),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (message.replyToSenderName != null &&
+                                message.replyToSenderName!.isNotEmpty)
+                              Text(
+                                message.replyToSenderName!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: scheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            Text(
+                              message.replyToSnippet!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: fgColor.withValues(alpha: 0.8),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                   if (threadSpec != null && message.threadTitle != null) ...[
                     GestureDetector(
@@ -252,6 +308,16 @@ class MessageBubble extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                       ],
+                      if (message.isEdited) ...[
+                        Text(
+                          'изм.',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: metaColor,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       Text(
                         message.timeLabel,
                         style: textTheme.labelSmall?.copyWith(color: metaColor),
@@ -271,6 +337,52 @@ class MessageBubble extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+
+    final rowBg = isSelected
+        ? scheme.primaryContainer.withValues(alpha: 0.28)
+        : isHighlighted
+            ? scheme.tertiaryContainer.withValues(alpha: 0.35)
+            : Colors.transparent;
+
+    return AnimatedContainer(
+      duration: AppDurations.fast,
+      color: rowBg,
+      child: InkWell(
+        onTap: isSelectionMode ? onTap : null,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: isSelectionMode
+                ? AppSpacing.sm
+                : (isOut ? AppSpacing.xxl : AppSpacing.md),
+            right: isOut ? AppSpacing.md : AppSpacing.xxl,
+            top: topPadding,
+            bottom: bottomPadding,
+          ),
+          child: Row(
+            mainAxisAlignment:
+                isOut ? MainAxisAlignment.end : MainAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (isSelectionMode) ...[
+                Padding(
+                  padding: const EdgeInsets.only(right: AppSpacing.xs),
+                  child: Icon(
+                    isSelected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 22,
+                    color: isSelected
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              if (isSelectionMode && isOut) const Spacer(),
+              Flexible(child: bubble),
+            ],
+          ),
         ),
       ),
     );

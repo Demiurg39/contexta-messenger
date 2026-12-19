@@ -596,6 +596,55 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
     return updated;
   }
 
+  Future<MessageDto> editMessage({
+    required UuidValue messageId,
+    required String text,
+  }) async {
+    final trimmed = text.trim();
+    final updated = await ref.read(messageRepositoryProvider).editMessage(
+          messageId: messageId,
+          text: trimmed,
+        );
+    final current = state.asData?.value;
+    if (current != null && current.any((m) => m.id == updated.id)) {
+      state = AsyncData(
+        current.map((m) => m.id == updated.id ? updated : m).toList(),
+      );
+    }
+    return updated;
+  }
+
+  Future<void> deleteMessage(UuidValue messageId) async {
+    final previous = state.asData?.value;
+    if (previous != null) {
+      state = AsyncData(previous.where((m) => m.id != messageId).toList());
+    }
+    try {
+      await ref
+          .read(messageRepositoryProvider)
+          .deleteMessage(messageId: messageId);
+    } catch (_) {
+      if (previous != null) {
+        state = AsyncData(previous);
+      }
+      rethrow;
+    }
+  }
+
+  Future<MessageDto> clearMessageThread(UuidValue messageId) async {
+    final updated = await ref.read(messageRepositoryProvider).setMessageThread(
+          messageId: messageId,
+          threadId: null,
+        );
+    final current = state.asData?.value;
+    if (current != null && current.any((m) => m.id == updated.id)) {
+      state = AsyncData(
+        current.map((m) => m.id == updated.id ? updated : m).toList(),
+      );
+    }
+    return updated;
+  }
+
   UuidValue? _targetMessageId;
   UuidValue? get targetMessageId => _targetMessageId;
 

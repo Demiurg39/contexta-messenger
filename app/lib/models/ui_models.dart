@@ -87,6 +87,30 @@ class VoiceAttachmentModel {
 }
 
 @immutable
+class ReplyPreviewModel {
+  const ReplyPreviewModel({
+    required this.messageId,
+    required this.senderLabel,
+    required this.snippet,
+  });
+
+  final String messageId;
+  final String senderLabel;
+  final String snippet;
+}
+
+@immutable
+class EditingMessageModel {
+  const EditingMessageModel({
+    required this.messageId,
+    required this.originalText,
+  });
+
+  final String messageId;
+  final String originalText;
+}
+
+@immutable
 class ChatMessageItemModel {
   const ChatMessageItemModel({
     required this.id,
@@ -98,6 +122,10 @@ class ChatMessageItemModel {
     this.threadTitle,
     this.threadColorIdx,
     this.isAutoTwinReply = false,
+    this.isEdited = false,
+    this.replyToId,
+    this.replyToSenderName,
+    this.replyToSnippet,
     this.deliveryStatus = DeliveryStatus.sent,
     this.groupWithPrevious = false,
     this.groupWithNext = false,
@@ -114,6 +142,10 @@ class ChatMessageItemModel {
   final String? threadTitle;
   final int? threadColorIdx;
   final bool isAutoTwinReply;
+  final bool isEdited;
+  final String? replyToId;
+  final String? replyToSenderName;
+  final String? replyToSnippet;
   final DeliveryStatus deliveryStatus;
   final bool groupWithPrevious;
   final bool groupWithNext;

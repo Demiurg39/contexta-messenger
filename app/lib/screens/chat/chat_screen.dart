@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/ui_models.dart';
@@ -11,9 +14,20 @@ import '../../widgets/thread_filter_bar.dart';
 enum ChatHeaderMenuAction {
   notifications,
   search,
+  catchup,
   toggleTwin,
   clearHistory,
   deleteChat,
+}
+
+enum _MessageContextAction {
+  reply,
+  copy,
+  edit,
+  delete,
+  select,
+  pinMemory,
+  clearThread,
 }
 
 class ChatScreen extends StatefulWidget {
@@ -57,6 +71,11 @@ class ChatScreen extends StatefulWidget {
     this.onOpenProfile,
     this.onBack,
     this.onMenuAction,
+    this.onSendTextWithReply,
+    this.onEditMessage,
+    this.onDeleteMessages,
+    this.onPinMessageToMemory,
+    this.onClearMessageThread,
     this.showBackButton = true,
   });
 
@@ -103,6 +122,12 @@ class ChatScreen extends StatefulWidget {
   final VoidCallback? onOpenProfile;
   final VoidCallback? onBack;
   final ValueChanged<ChatHeaderMenuAction>? onMenuAction;
+  final void Function(String text, String? replyToMessageId)?
+      onSendTextWithReply;
+  final void Function(String messageId, String newText)? onEditMessage;
+  final void Function(List<String> messageIds)? onDeleteMessages;
+  final void Function(String messageId, String content)? onPinMessageToMemory;
+  final ValueChanged<String>? onClearMessageThread;
   final bool showBackButton;
 
   @override
@@ -111,6 +136,287 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   String? _localSelectedThreadId;
+  ReplyPreviewModel? _replyingTo;
+  EditingMessageModel? _editingMessage;
+  final Set<String> _selectedMessageIds = <String>{};
+  final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
+  String? _highlightedMessageId;
+  Timer? _highlightTimer;
+
+  bool get _isSelectionMode => _selectedMessageIds.isNotEmpty;
+
+  @override
+  void dispose() {
+    _highlightTimer?.cancel();
+    super.dispose();
+  }
+
+  GlobalKey _keyForMessage(String id) =>
+      _messageKeys.putIfAbsent(id, GlobalKey.new);
+
+  String? _copyableContent(ChatMessageItemModel msg) {
+    final t = msg.text?.trim();
+    if (t != null && t.isNotEmpty) return t;
+    final tr = msg.voice?.transcript?.trim();
+    if (tr != null && tr.isNotEmpty) return tr;
+    return null;
+  }
+
+  String _snippetForReply(ChatMessageItemModel msg) {
+    final t = msg.text?.trim();
+    if (t != null && t.isNotEmpty) return t;
+    if (msg.voice != null) {
+      final tr = msg.voice!.transcript?.trim();
+      return (tr != null && tr.isNotEmpty) ? '🎤 $tr' : '🎤 Голосовое сообщение';
+    }
+    return msg.attachmentName ?? 'Сообщение';
+  }
+
+  void _toggleSelectMessage(String messageId) {
+    setState(() {
+      if (!_selectedMessageIds.add(messageId)) {
+        _selectedMessageIds.remove(messageId);
+      }
+    });
+  }
+
+  void _clearSelection() {
+    if (_selectedMessageIds.isEmpty) return;
+    setState(() => _selectedMessageIds.clear());
+  }
+
+  Future<void> _copySelectedMessages() async {
+    final selected = widget.messages
+        .where((m) => _selectedMessageIds.contains(m.id))
+        .toList()
+        .reversed;
+    final lines = <String>[];
+    for (final msg in selected) {
+      final content = _copyableContent(msg);
+      if (content != null) lines.add(content);
+    }
+    if (lines.isNotEmpty) {
+      await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                lines.length == 1
+                    ? 'Скопировано в буфер обмена'
+                    : 'Скопировано сообщений: ${lines.length}',
+              ),
+            ),
+          );
+      }
+    }
+    _clearSelection();
+  }
+
+  void _deleteSelectedOwnMessages() {
+    final ownIds = widget.messages
+        .where((m) => _selectedMessageIds.contains(m.id) && m.isOutgoing)
+        .map((m) => m.id)
+        .toList();
+    if (ownIds.isNotEmpty) {
+      widget.onDeleteMessages?.call(ownIds);
+    }
+    _clearSelection();
+  }
+
+  void _scrollToMessage(String targetId) {
+    final key = _messageKeys[targetId];
+    final targetCtx = key?.currentContext;
+    if (targetCtx != null) {
+      Scrollable.ensureVisible(
+        targetCtx,
+        duration: const Duration(milliseconds: 280),
+        alignment: 0.4,
+      );
+    }
+    _highlightTimer?.cancel();
+    setState(() => _highlightedMessageId = targetId);
+    _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) {
+        setState(() => _highlightedMessageId = null);
+      }
+    });
+  }
+
+  Future<void> _showMessageContextMenu(
+    BuildContext itemContext,
+    ChatMessageItemModel msg, {
+    Offset? globalPosition,
+  }) async {
+    if (_isSelectionMode) {
+      _toggleSelectMessage(msg.id);
+      return;
+    }
+
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+
+    final Offset anchor;
+    if (globalPosition != null) {
+      anchor = globalPosition;
+    } else {
+      final box = itemContext.findRenderObject() as RenderBox?;
+      if (box != null) {
+        anchor = box.localToGlobal(box.size.center(Offset.zero));
+      } else {
+        anchor = overlay.size.center(Offset.zero);
+      }
+    }
+
+    final copyText = _copyableContent(msg);
+    final canEdit = msg.isOutgoing &&
+        msg.voice == null &&
+        (msg.text?.trim().isNotEmpty ?? false);
+    final scheme = Theme.of(context).colorScheme;
+
+    final items = <PopupMenuEntry<_MessageContextAction>>[
+      const PopupMenuItem(
+        value: _MessageContextAction.reply,
+        child: Row(
+          children: [
+            Icon(Icons.reply_rounded, size: 18),
+            SizedBox(width: AppSpacing.sm),
+            Text('Ответить'),
+          ],
+        ),
+      ),
+      if (copyText != null)
+        const PopupMenuItem(
+          value: _MessageContextAction.copy,
+          child: Row(
+            children: [
+              Icon(Icons.copy_rounded, size: 18),
+              SizedBox(width: AppSpacing.sm),
+              Text('Копировать'),
+            ],
+          ),
+        ),
+      if (canEdit)
+        const PopupMenuItem(
+          value: _MessageContextAction.edit,
+          child: Row(
+            children: [
+              Icon(Icons.edit_outlined, size: 18),
+              SizedBox(width: AppSpacing.sm),
+              Text('Редактировать'),
+            ],
+          ),
+        ),
+      const PopupMenuItem(
+        value: _MessageContextAction.select,
+        child: Row(
+          children: [
+            Icon(Icons.checklist_rounded, size: 18),
+            SizedBox(width: AppSpacing.sm),
+            Text('Выделить'),
+          ],
+        ),
+      ),
+      if (copyText != null)
+        const PopupMenuItem(
+          value: _MessageContextAction.pinMemory,
+          child: Row(
+            children: [
+              Icon(Icons.bookmark_add_outlined, size: 18),
+              SizedBox(width: AppSpacing.sm),
+              Text('Сохранить в Память чата'),
+            ],
+          ),
+        ),
+      if (msg.threadId != null)
+        const PopupMenuItem(
+          value: _MessageContextAction.clearThread,
+          child: Row(
+            children: [
+              Icon(Icons.label_off_outlined, size: 18),
+              SizedBox(width: AppSpacing.sm),
+              Text('Убрать тег темы'),
+            ],
+          ),
+        ),
+      if (msg.isOutgoing) ...[
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: _MessageContextAction.delete,
+          child: Row(
+            children: [
+              Icon(Icons.delete_outline_rounded, size: 18, color: scheme.error),
+              const SizedBox(width: AppSpacing.sm),
+              Text('Удалить', style: TextStyle(color: scheme.error)),
+            ],
+          ),
+        ),
+      ],
+    ];
+
+    final chosen = await showMenu<_MessageContextAction>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(anchor.dx, anchor.dy, 1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: items,
+    );
+    if (!mounted || chosen == null) return;
+
+    switch (chosen) {
+      case _MessageContextAction.reply:
+        setState(() {
+          _editingMessage = null;
+          _replyingTo = ReplyPreviewModel(
+            messageId: msg.id,
+            senderLabel: msg.isOutgoing
+                ? 'Вы'
+                : (msg.senderName?.trim().isNotEmpty == true
+                    ? msg.senderName!.trim()
+                    : widget.chatTitle),
+            snippet: _snippetForReply(msg),
+          );
+        });
+      case _MessageContextAction.copy:
+        if (copyText != null) {
+          await Clipboard.setData(ClipboardData(text: copyText));
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(content: Text('Скопировано в буфер обмена')),
+              );
+          }
+        }
+      case _MessageContextAction.edit:
+        if (canEdit) {
+          setState(() {
+            _replyingTo = null;
+            _editingMessage = EditingMessageModel(
+              messageId: msg.id,
+              originalText: msg.text!,
+            );
+          });
+        }
+      case _MessageContextAction.delete:
+        if (msg.isOutgoing) {
+          widget.onDeleteMessages?.call([msg.id]);
+        }
+      case _MessageContextAction.select:
+        _toggleSelectMessage(msg.id);
+      case _MessageContextAction.pinMemory:
+        if (copyText != null) {
+          widget.onPinMessageToMemory?.call(msg.id, copyText);
+        }
+      case _MessageContextAction.clearThread:
+        if (msg.threadId != null) {
+          widget.onClearMessageThread?.call(msg.id);
+        }
+    }
+  }
 
   String? get _activeThreadId => widget.onSelectThread != null
       ? widget.selectedThreadId
@@ -201,9 +507,44 @@ class _ChatScreenState extends State<ChatScreen> {
     final ext = context.messengerExt;
 
     final visibleMessages = _filteredMessages();
+    final hasOwnSelected = widget.messages.any(
+      (m) => _selectedMessageIds.contains(m.id) && m.isOutgoing,
+    );
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: _isSelectionMode
+          ? AppBar(
+              leading: IconButton(
+                key: const Key('message_selection_cancel'),
+                onPressed: _clearSelection,
+                icon: const Icon(Icons.close_rounded),
+                tooltip: 'Отменить выбор',
+              ),
+              title: Text('Выбрано: ${_selectedMessageIds.length}'),
+              actions: [
+                IconButton(
+                  key: const Key('message_selection_copy'),
+                  onPressed: _copySelectedMessages,
+                  icon: const Icon(Icons.copy_rounded),
+                  tooltip: 'Копировать выбранные',
+                ),
+                if (hasOwnSelected && widget.onDeleteMessages != null)
+                  IconButton(
+                    key: const Key('message_selection_delete'),
+                    onPressed: _deleteSelectedOwnMessages,
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      color: scheme.error,
+                    ),
+                    tooltip: 'Удалить свои выбранные',
+                  ),
+              ],
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Divider(height: 1, color: ext.hairlineBorder),
+              ),
+            )
+          : AppBar(
         automaticallyImplyLeading: false,
         titleSpacing: widget.showBackButton ? 0 : AppSpacing.md,
         leading: widget.showBackButton
@@ -434,26 +775,46 @@ class _ChatScreenState extends State<ChatScreen> {
               itemCount: visibleMessages.length,
               itemBuilder: (context, index) {
                 final msg = visibleMessages[index];
-                return MessageBubble(
-                  message: msg,
-                  onTapThreadTag: (threadId) {
-                    _handleSelectThread(threadId);
-                    widget.onTapThreadMessage?.call(msg.id);
-                  },
-                  onToggleVoicePlay: widget.onToggleVoicePlay == null
-                      ? null
-                      : () => widget.onToggleVoicePlay!(msg.id),
-                  onSeekVoice: widget.onSeekVoice == null
-                      ? null
-                      : (fraction) =>
-                      widget.onSeekVoice!(msg.id, fraction),
-                  onTranscribeVoice: widget.onTranscribeVoice == null
-                      ? null
-                      : () => widget.onTranscribeVoice!(msg.id),
-                  isTranscribingVoice:
-                      widget.transcribingMessageIds.contains(msg.id),
-                  voicePlaybackSpeed: widget.voicePlaybackSpeed,
-                  onCycleVoiceSpeed: widget.onCycleVoiceSpeed,
+                return KeyedSubtree(
+                  key: _keyForMessage(msg.id),
+                  child: Builder(
+                    builder: (itemContext) => MessageBubble(
+                      message: msg,
+                      isSelectionMode: _isSelectionMode,
+                      isSelected: _selectedMessageIds.contains(msg.id),
+                      isHighlighted: _highlightedMessageId == msg.id,
+                      onTap: _isSelectionMode
+                          ? () => _toggleSelectMessage(msg.id)
+                          : null,
+                      onLongPress: () =>
+                          _showMessageContextMenu(itemContext, msg),
+                      onSecondaryTapDown: (details) => _showMessageContextMenu(
+                        itemContext,
+                        msg,
+                        globalPosition: details.globalPosition,
+                      ),
+                      onTapReplyQuote: msg.replyToId == null
+                          ? null
+                          : () => _scrollToMessage(msg.replyToId!),
+                      onTapThreadTag: (threadId) {
+                        _handleSelectThread(threadId);
+                        widget.onTapThreadMessage?.call(msg.id);
+                      },
+                      onToggleVoicePlay: widget.onToggleVoicePlay == null
+                          ? null
+                          : () => widget.onToggleVoicePlay!(msg.id),
+                      onSeekVoice: widget.onSeekVoice == null
+                          ? null
+                          : (fraction) => widget.onSeekVoice!(msg.id, fraction),
+                      onTranscribeVoice: widget.onTranscribeVoice == null
+                          ? null
+                          : () => widget.onTranscribeVoice!(msg.id),
+                      isTranscribingVoice:
+                          widget.transcribingMessageIds.contains(msg.id),
+                      voicePlaybackSpeed: widget.voicePlaybackSpeed,
+                      onCycleVoiceSpeed: widget.onCycleVoiceSpeed,
+                    ),
+                  ),
                 );
               },
             ),
@@ -513,7 +874,17 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
             child: ChatInputBar(
-              onSendText: widget.onSendText,
+              onSendText: (text) {
+                final replyId = _replyingTo?.messageId;
+                if (_replyingTo != null) {
+                  setState(() => _replyingTo = null);
+                }
+                if (widget.onSendTextWithReply != null) {
+                  widget.onSendTextWithReply!(text, replyId);
+                } else {
+                  widget.onSendText(text);
+                }
+              },
               onVoiceRecorded: widget.onVoiceRecorded,
               onStartVoiceRecording: widget.onStartVoiceRecording,
               onStopVoiceRecording: widget.onStopVoiceRecording,
@@ -524,6 +895,17 @@ class _ChatScreenState extends State<ChatScreen> {
               onTextChanged: widget.onTextChanged,
               onRequestLocalCompletion: widget.onRequestLocalCompletion,
               onRequestServerSuggestion: widget.onRequestServerSuggestion,
+              replyingTo: _replyingTo,
+              onCancelReply: () => setState(() => _replyingTo = null),
+              editingMessage: _editingMessage,
+              onCancelEdit: () => setState(() => _editingMessage = null),
+              onSubmitEdit: (newText) {
+                final editing = _editingMessage;
+                setState(() => _editingMessage = null);
+                if (editing != null) {
+                  widget.onEditMessage?.call(editing.messageId, newText);
+                }
+              },
             ),
           ),
         ],

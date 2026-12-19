@@ -331,17 +331,18 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       knownThreads: knownThreads,
       messages: rawMessages,
     );
+    final chatTitle = chat?.title ?? 'Чат';
     final uiMessages = mapMessagesForChatScreen(
       chronologicalMessages: rawMessages,
       currentUserId: currentUserId,
       threads: threadChips,
+      peerDisplayName: peerProfile?.displayName ?? peerProfile?.firstName ?? chatTitle,
       playingMessageId: voiceState.playingMessageId,
       isAudioPlaying: voiceState.isPlaying,
       playbackPosition: voiceState.playbackPosition,
       playbackDuration: voiceState.playbackDuration,
     );
 
-    final chatTitle = chat?.title ?? 'Чат';
     final isTwinActive = chat?.twinEnabled ?? false;
 
     return ChatScreen(
@@ -402,33 +403,71 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       onDismissNeedsOwner: () => ref
           .read(twinAndFraudProvider.notifier)
           .clearNeedsOwner(widget.chatId),
-      onSendText: (text) {
-        _stopTypingImmediately();
-        final draft = _observedServerDraft ?? ghostText;
-        final wasAccepted = _acceptedServerDraft != null;
-        _observedServerDraft = null;
-        _acceptedServerDraft = null;
-        final twinNotifier = ref.read(twinAndFraudProvider.notifier);
-        twinNotifier.consumeDraft(widget.chatId);
-        twinNotifier.clearNeedsOwner(widget.chatId);
-        if (draft != null && draft.trim().isNotEmpty) {
-          final outcome = classifyTwinFeedback(
-            serverDraft: draft,
-            sentText: text,
-            wasAccepted: wasAccepted,
-          );
-          twinNotifier.submitFeedback(
-            chatId: widget.chatId,
-            suggestedText: draft,
-            actualText: text.trim(),
-            outcome: outcome,
-          );
-        }
+      onSendText: (text) => _sendWithOptionalReply(
+        query: query,
+        text: text,
+        ghostText: ghostText,
+        replyToMessageId: null,
+      ),
+      onSendTextWithReply: (text, replyToMessageId) => _sendWithOptionalReply(
+        query: query,
+        text: text,
+        ghostText: ghostText,
+        replyToMessageId: replyToMessageId,
+      ),
+      onEditMessage: (messageId, newText) {
         unawaited(
           ref
               .read(chatMessagesProvider(query).notifier)
-              .sendText(text: text)
-              .catchError((_) {}),
+              .editMessage(
+                messageId: UuidValue.fromString(messageId),
+                text: newText,
+              )
+              .catchError((e) {
+            _showErrorSnackBar('Не удалось отредактировать сообщение: $e');
+            return rawMessages.first;
+          }),
+        );
+      },
+      onDeleteMessages: (messageIds) {
+        for (final id in messageIds) {
+          unawaited(
+            ref
+                .read(chatMessagesProvider(query).notifier)
+                .deleteMessage(UuidValue.fromString(id))
+                .catchError((e) {
+              _showErrorSnackBar('Не удалось удалить сообщение: $e');
+            }),
+          );
+        }
+      },
+      onPinMessageToMemory: (messageId, content) {
+        unawaited(
+          ref
+              .read(searchAndMemoryRepositoryProvider)
+              .pinMemory(
+                chatId: widget.chatId,
+                content: content,
+                sourceMessageId: UuidValue.fromString(messageId),
+                visibility: rust.MemoryVisibility.chatOnly,
+              )
+              .then((_) {
+            _showErrorSnackBar('Сохранено в Память чата');
+          }).catchError((e) {
+            _showErrorSnackBar('Не удалось сохранить в Память: $e');
+          }),
+        );
+      },
+      onClearMessageThread: (messageId) {
+        unawaited(
+          ref
+              .read(chatMessagesProvider(query).notifier)
+              .clearMessageThread(UuidValue.fromString(messageId))
+              .then((_) {
+            _showErrorSnackBar('Тег темы убран');
+          }).catchError((e) {
+            _showErrorSnackBar('Не удалось убрать тег темы: $e');
+          }),
         );
       },
       onVoiceRecorded: (_) {},
@@ -481,9 +520,50 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
               context.pop();
             }
           case ChatHeaderMenuAction.notifications:
+          case ChatHeaderMenuAction.catchup:
             break;
         }
       },
+    );
+  }
+
+  void _sendWithOptionalReply({
+    required ChatMessagesQuery query,
+    required String text,
+    required String? ghostText,
+    required String? replyToMessageId,
+  }) {
+    _stopTypingImmediately();
+    final draft = _observedServerDraft ?? ghostText;
+    final wasAccepted = _acceptedServerDraft != null;
+    _observedServerDraft = null;
+    _acceptedServerDraft = null;
+    final twinNotifier = ref.read(twinAndFraudProvider.notifier);
+    twinNotifier.consumeDraft(widget.chatId);
+    twinNotifier.clearNeedsOwner(widget.chatId);
+    if (draft != null && draft.trim().isNotEmpty) {
+      final outcome = classifyTwinFeedback(
+        serverDraft: draft,
+        sentText: text,
+        wasAccepted: wasAccepted,
+      );
+      twinNotifier.submitFeedback(
+        chatId: widget.chatId,
+        suggestedText: draft,
+        actualText: text.trim(),
+        outcome: outcome,
+      );
+    }
+    unawaited(
+      ref
+          .read(chatMessagesProvider(query).notifier)
+          .sendText(
+            text: text,
+            replyToId: replyToMessageId != null
+                ? UuidValue.fromString(replyToMessageId)
+                : null,
+          )
+          .catchError((_) {}),
     );
   }
 }

@@ -144,6 +144,7 @@ List<ui.ChatMessageItemModel> mapMessagesForChatScreen({
   required List<rust.MessageDto> chronologicalMessages,
   required UuidValue? currentUserId,
   required List<ui.ChatThreadChip> threads,
+  String? peerDisplayName,
   String? playingMessageId,
   bool isAudioPlaying = false,
   Duration playbackPosition = Duration.zero,
@@ -151,6 +152,9 @@ List<ui.ChatMessageItemModel> mapMessagesForChatScreen({
 }) {
   final threadById = <String, ui.ChatThreadChip>{
     for (final t in threads) t.id: t,
+  };
+  final messageById = <String, rust.MessageDto>{
+    for (final m in chronologicalMessages) m.id.uuid: m,
   };
 
   final newestFirst = chronologicalMessages.reversed.toList();
@@ -164,6 +168,29 @@ List<ui.ChatMessageItemModel> mapMessagesForChatScreen({
     final isOutgoing = currentUserId != null && msg.senderId == currentUserId;
     final tid = msg.threadId?.uuid;
     final threadChip = tid != null ? threadById[tid] : null;
+    final replyId = msg.replyToId?.uuid;
+    final replyTarget = replyId != null ? messageById[replyId] : null;
+    String? replySender;
+    String? replySnippet;
+    if (replyTarget != null) {
+      replySender = (currentUserId != null && replyTarget.senderId == currentUserId)
+          ? 'Вы'
+          : (peerDisplayName?.trim().isNotEmpty == true
+              ? peerDisplayName!.trim()
+              : 'Собеседник');
+      if (replyTarget.kind == rust.MessageKind.voice) {
+        final tr = replyTarget.transcript?.trim();
+        replySnippet =
+            (tr != null && tr.isNotEmpty) ? '🎤 $tr' : '🎤 Голосовое сообщение';
+      } else {
+        replySnippet = replyTarget.text?.trim().isNotEmpty == true
+            ? replyTarget.text!.trim()
+            : (replyTarget.attachment?.fileName ?? 'Сообщение');
+      }
+    } else if (replyId != null) {
+      replySender = 'Сообщение';
+      replySnippet = 'Исходное сообщение';
+    }
 
     ui.VoiceAttachmentModel? voice;
     if (msg.kind == rust.MessageKind.voice) {
@@ -210,6 +237,10 @@ List<ui.ChatMessageItemModel> mapMessagesForChatScreen({
         threadTitle: threadChip?.title,
         threadColorIdx: threadChip?.colorIdx,
         isAutoTwinReply: msg.sentByTwin,
+        isEdited: msg.editedAt != null,
+        replyToId: replyId,
+        replyToSenderName: replySender,
+        replyToSnippet: replySnippet,
         deliveryStatus: mapDeliveryStatus(msg.deliveryStatus),
         groupWithPrevious: nextOlder != null &&
             nextOlder.senderId == msg.senderId &&
