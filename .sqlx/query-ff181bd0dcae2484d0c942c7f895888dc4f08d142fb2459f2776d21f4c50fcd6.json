@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT DISTINCT cm2.user_id\n        FROM chat_members cm1\n        INNER JOIN chat_members cm2 ON cm2.chat_id = cm1.chat_id\n        WHERE cm1.user_id = $1\n          AND cm2.user_id <> $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "chat_members",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ff181bd0dcae2484d0c942c7f895888dc4f08d142fb2459f2776d21f4c50fcd6"
+}

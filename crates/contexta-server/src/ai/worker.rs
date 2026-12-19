@@ -30,6 +30,14 @@ pub enum AiJob {
     ClusterChatThreads { chat_id: Uuid },
     /// Re-runs voice transcription on demand for an existing voice message.
     TranscribeVoice { message_id: Uuid, chat_id: Uuid },
+    /// Signals that a user's last WebSocket connection closed (used to accelerate offline session flush).
+    UserWentOffline { user_id: Uuid },
+    /// Signals typing activity in a chat (resets the chat's session inactivity timer).
+    TypingActivity {
+        chat_id: Uuid,
+        user_id: Uuid,
+        is_typing: bool,
+    },
 }
 
 /// Creates a bounded [`mpsc`] channel pair for dispatching [`AiJob`]s.
@@ -154,6 +162,7 @@ async fn handle_worker_job(
                 let _ = threading::persist_message_embedding(state, message_id, &transcript).await;
             }
         }
+        AiJob::UserWentOffline { .. } | AiJob::TypingActivity { .. } => {}
     }
 }
 
@@ -181,6 +190,7 @@ pub async fn process_job(state: &AppState, job: AiJob) {
                 let _ = threading::persist_message_embedding(state, message_id, &transcript).await;
             }
         }
+        AiJob::UserWentOffline { .. } | AiJob::TypingActivity { .. } => {}
     }
 }
 

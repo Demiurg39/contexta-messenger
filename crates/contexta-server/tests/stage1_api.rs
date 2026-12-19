@@ -896,16 +896,30 @@ async fn websocket_e2e_rest_message_broadcasts_to_peer() {
         }
     );
 
-    // Heartbeat ping/pong check
+    // Heartbeat ping/pong check (ignore any interleaved PresenceChanged notifications).
     ws_b.send(WsMessage::Ping(b"hb".to_vec().into()))
         .await
         .expect("send ping");
-    let pong = tokio::time::timeout(std::time::Duration::from_secs(5), ws_b.next())
-        .await
-        .expect("timeout pong")
-        .expect("pong frame")
-        .expect("ok pong");
-    assert!(matches!(pong, WsMessage::Pong(_)));
+    let mut got_pong = false;
+    for _ in 0..4 {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), ws_b.next())
+            .await
+            .expect("timeout pong")
+            .expect("pong frame")
+            .expect("ok pong");
+        if matches!(frame, WsMessage::Pong(_)) {
+            got_pong = true;
+            break;
+        }
+        if let WsMessage::Text(txt) = frame {
+            let ev: ServerEvent = serde_json::from_str(&txt).expect("parse interleaved event");
+            assert!(
+                matches!(ev, ServerEvent::PresenceChanged { .. }),
+                "unexpected frame before Pong: {ev:?}"
+            );
+        }
+    }
+    assert!(got_pong, "expected Pong frame");
 
     // User A sends a message via REST
     let (status, body) = h
@@ -920,23 +934,29 @@ async fn websocket_e2e_rest_message_broadcasts_to_peer() {
     let sent_msg: MessageDto = serde_json::from_value(body).expect("sent msg");
 
     // User B receives ServerEvent::MessageReceived over WebSocket
-    let msg_frame = tokio::time::timeout(std::time::Duration::from_secs(5), ws_b.next())
-        .await
-        .expect("timeout ws B message")
-        .expect("frame")
-        .expect("ok frame");
-    let received_event: ServerEvent =
-        serde_json::from_str(msg_frame.to_text().expect("json text frame"))
-            .expect("parse ServerEvent");
-
-    match received_event {
-        ServerEvent::MessageReceived { message } => {
-            assert_eq!(message.id, sent_msg.id);
-            assert_eq!(message.chat_id, chat.id);
-            assert_eq!(message.text.as_deref(), Some("Hello Bob over WebSocket!"));
+    let mut got_message = false;
+    for _ in 0..4 {
+        let msg_frame = tokio::time::timeout(std::time::Duration::from_secs(5), ws_b.next())
+            .await
+            .expect("timeout ws B message")
+            .expect("frame")
+            .expect("ok frame");
+        let received_event: ServerEvent =
+            serde_json::from_str(msg_frame.to_text().expect("json text frame"))
+                .expect("parse ServerEvent");
+        match received_event {
+            ServerEvent::MessageReceived { message } => {
+                assert_eq!(message.id, sent_msg.id);
+                assert_eq!(message.chat_id, chat.id);
+                assert_eq!(message.text.as_deref(), Some("Hello Bob over WebSocket!"));
+                got_message = true;
+                break;
+            }
+            ServerEvent::PresenceChanged { .. } => continue,
+            other => panic!("expected MessageReceived, got {other:?}"),
         }
-        other => panic!("expected MessageReceived, got {other:?}"),
     }
+    assert!(got_message, "expected MessageReceived event");
 
     let _ = ws_a.close(None).await;
     let _ = ws_b.close(None).await;
