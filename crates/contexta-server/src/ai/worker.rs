@@ -163,7 +163,8 @@ async fn handle_worker_job(
             chat_id,
             sender_id,
         } => {
-            let has_text = run_immediate_message_stages(state, message_id, chat_id, sender_id).await;
+            let has_text =
+                run_immediate_message_stages(state, message_id, chat_id, sender_id).await;
             if !has_text {
                 return;
             }

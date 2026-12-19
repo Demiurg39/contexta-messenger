@@ -778,7 +778,15 @@ pub async fn digest_chat_session(state: &AppState, chat_id: Uuid, message_ids: V
     let digest = parse_digest_response(&llm_value);
 
     // 5. Persist thread assignments (preserving valid titles, skipping casual small talk).
-    apply_thread_assignments(state, chat_id, &member_ids, &batch, &existing_threads, &digest).await;
+    apply_thread_assignments(
+        state,
+        chat_id,
+        &member_ids,
+        &batch,
+        &existing_threads,
+        &digest,
+    )
+    .await;
 
     // 6. Persist extracted memories with strict visibility guard and deduplication.
     apply_digest_memories(state, chat_id, &member_ids, &batch, &digest).await;
@@ -1024,7 +1032,10 @@ async fn apply_thread_assignments(
         };
         state
             .ws
-            .broadcast_to_users(member_ids, ServerEvent::ThreadUpdated { thread: thread_dto })
+            .broadcast_to_users(
+                member_ids,
+                ServerEvent::ThreadUpdated { thread: thread_dto },
+            )
             .await;
 
         for msg_id in assigned_ids {
@@ -1142,7 +1153,10 @@ async fn apply_thread_assignments(
         };
         state
             .ws
-            .broadcast_to_users(member_ids, ServerEvent::ThreadUpdated { thread: thread_dto })
+            .broadcast_to_users(
+                member_ids,
+                ServerEvent::ThreadUpdated { thread: thread_dto },
+            )
             .await;
 
         for msg_id in assigned_ids {
@@ -1196,8 +1210,7 @@ async fn apply_digest_memories(
             .source_message_id
             .and_then(|id| msg_map.get(&id).copied());
         let source_text = explicit_source_msg.map(|m| m.text.as_str());
-        let visibility =
-            enforce_secret_visibility_guard(&mem.content, source_text, mem.visibility);
+        let visibility = enforce_secret_visibility_guard(&mem.content, source_text, mem.visibility);
         let source_msg = explicit_source_msg.or_else(|| batch.last());
 
         let kind_str = memory_kind_to_str(mem.kind);

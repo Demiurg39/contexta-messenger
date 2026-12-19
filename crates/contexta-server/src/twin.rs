@@ -167,9 +167,10 @@ async fn put_twin_settings(
     let active_from = parse_optional_time(payload.active_from.as_deref())?;
     let active_until = parse_optional_time(payload.active_until.as_deref())?;
     let mode_str = twin_mode_to_str(payload.mode);
-    let ghost_text_enabled = payload
-        .ghost_text_enabled
-        .unwrap_or(matches!(payload.mode, TwinMode::Suggest | TwinMode::AutoReply));
+    let ghost_text_enabled = payload.ghost_text_enabled.unwrap_or(matches!(
+        payload.mode,
+        TwinMode::Suggest | TwinMode::AutoReply
+    ));
     let auto_reply_when_offline = payload
         .auto_reply_when_offline
         .unwrap_or(matches!(payload.mode, TwinMode::AutoReply));

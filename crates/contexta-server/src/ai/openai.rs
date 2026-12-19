@@ -530,9 +530,10 @@ impl EmbeddingProvider for OpenAiCompatibleProvider {
                 return Err(embedded_err);
             }
 
-            let mut parsed: BatchEmbedResponse = serde_json::from_str(&raw_body).map_err(|err| {
-                AiError::InvalidResponse(format!("invalid batch embeddings response: {err}"))
-            })?;
+            let mut parsed: BatchEmbedResponse =
+                serde_json::from_str(&raw_body).map_err(|err| {
+                    AiError::InvalidResponse(format!("invalid batch embeddings response: {err}"))
+                })?;
 
             if parsed.data.len() != texts.len() {
                 return Err(AiError::InvalidResponse(format!(

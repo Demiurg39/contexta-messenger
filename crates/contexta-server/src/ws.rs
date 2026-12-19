@@ -143,35 +143,20 @@ impl WsHub {
     /// Returns `true` if `user_id` currently has at least one active WebSocket connection.
     pub async fn is_user_online(&self, user_id: Uuid) -> bool {
         let guard = self.inner.read().await;
-        guard
-            .active_connections
-            .get(&user_id)
-            .copied()
-            .unwrap_or(0)
-            > 0
+        guard.active_connections.get(&user_id).copied().unwrap_or(0) > 0
     }
 
     /// Returns the number of active WebSocket connections for `user_id`.
     pub async fn active_connection_count(&self, user_id: Uuid) -> usize {
         let guard = self.inner.read().await;
-        guard
-            .active_connections
-            .get(&user_id)
-            .copied()
-            .unwrap_or(0)
+        guard.active_connections.get(&user_id).copied().unwrap_or(0)
     }
 
     /// Returns the monotonic [`Instant`] when `user_id`'s last socket disconnected, or `None` if
     /// the user is currently online or has never connected since server startup.
     pub async fn offline_since(&self, user_id: Uuid) -> Option<Instant> {
         let guard = self.inner.read().await;
-        if guard
-            .active_connections
-            .get(&user_id)
-            .copied()
-            .unwrap_or(0)
-            > 0
-        {
+        if guard.active_connections.get(&user_id).copied().unwrap_or(0) > 0 {
             return None;
         }
         guard.offline_since.get(&user_id).copied()

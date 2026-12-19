@@ -859,9 +859,9 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
 
         if !decision.should_reply || decision.reply.is_none() {
             if decision.needs_owner {
-                let reason = decision
-                    .handoff_reason
-                    .unwrap_or_else(|| "Требуется ответ владельца: факт отсутствует в контексте.".to_owned());
+                let reason = decision.handoff_reason.unwrap_or_else(|| {
+                    "Требуется ответ владельца: факт отсутствует в контексте.".to_owned()
+                });
                 state
                     .ws
                     .send_to_user(
