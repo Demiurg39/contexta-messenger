@@ -9,12 +9,15 @@ import 'package:app/screens/home/chats_tab.dart';
 import 'package:app/screens/home/contacts_tab.dart';
 import 'package:app/screens/profile/digital_twin_settings_screen.dart';
 import 'package:app/screens/search/search_screen.dart';
+import 'package:app/src/rust/api.dart';
 import 'package:app/src/rust/api/events.dart';
 import 'package:app/src/rust/third_party/contexta_common/models.dart';
 import 'package:app/state/app_providers.dart';
+import 'package:app/state/auth_controller.dart';
 import 'package:app/state/chat_controller.dart';
 import 'package:app/state/twin_memory_controller.dart';
 import 'package:app/theme/app_theme.dart';
+import 'package:app/utils/formatters.dart';
 import 'package:app/widgets/chat_input_bar.dart';
 import 'package:app/widgets/context_whisper_helper.dart';
 import 'package:app/widgets/ghost_text_helper.dart';
@@ -1154,6 +1157,148 @@ void main() {
     await tester.tap(find.byKey(const Key('chat_catchup_dismiss')));
     expect(whisperDismissed, 1);
     expect(catchupDismissed, 1);
+  });
+
+  test('normalizeBirthdayToIso and formatUserError handle formats cleanly', () {
+    expect(normalizeBirthdayToIso('05.08.2007'), '2007-08-05');
+    expect(normalizeBirthdayToIso('2007.08.05'), '2007-08-05');
+    expect(normalizeBirthdayToIso('2007-08-05'), '2007-08-05');
+    expect(normalizeBirthdayToIso('31.02.2007'), isNull);
+    expect(formatBirthdayForDisplay('2007-08-05'), '05.08.2007');
+
+    final birthdayErr = formatUserError(
+      const ContextaError.validation('birthday must be formatted as YYYY-MM-DD'),
+    );
+    expect(birthdayErr, contains('ДД.ММ.ГГГГ'));
+    expect(birthdayErr, isNot(contains('field0')));
+
+    final rawStringErr = formatUserError(
+      'ContextaError.validation(field0: username is already taken)',
+    );
+    expect(rawStringErr, contains('занят'));
+    expect(rawStringErr, isNot(contains('ContextaError')));
+  });
+
+  test('formatInlineOverlaySpans preserves boundary spaces without gluing words', () {
+    final res1 = formatInlineOverlaySpans('What will', ' you do?');
+    expect(res1.typedOverlay, 'What\u00A0will');
+    expect(res1.suffixOverlay, '\u00A0you do?');
+
+    final res2 = formatInlineOverlaySpans('I wanna try ', 'BBC?');
+    expect(res2.typedOverlay, 'I\u00A0wanna\u00A0try\u00A0');
+    expect(res2.suffixOverlay, 'BBC?');
+  });
+
+  test('VoiceTranscriptionNotifier handles TranscriptionFailed and MessageUpdated', () async {
+    final mockApi = _TestMockRustLibApi();
+    final container = ProviderContainer(
+      overrides: [rustLibApiProvider.overrideWithValue(mockApi)],
+    );
+    addTearDown(() async {
+      await mockApi.extraEvents.close();
+      container.dispose();
+    });
+
+    final chatId = UuidValue.fromString('00000000-0000-0000-0000-000000000101');
+    final msgId = UuidValue.fromString('00000000-0000-0000-0000-000000000999');
+
+    // Keep provider and event stream alive in Riverpod 3.
+    final sub = container.listen(voiceTranscriptionProvider, (_, _) {});
+    addTearDown(sub.close);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    container.read(voiceTranscriptionProvider.notifier).startTracking(msgId.uuid);
+    expect(
+      container.read(voiceTranscriptionProvider).inProgressIds,
+      contains(msgId.uuid),
+    );
+
+    mockApi.extraEvents.add(
+      ServerEvent.transcriptionFailed(
+        chatId: chatId,
+        messageId: msgId,
+        reason: 'unsupported audio format',
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    final failedState = container.read(voiceTranscriptionProvider);
+    expect(failedState.inProgressIds, isNot(contains(msgId.uuid)));
+    expect(failedState.errorByMessageId[msgId.uuid], isNotNull);
+
+    // Retry and receive transcript via MessageUpdated.
+    container.read(voiceTranscriptionProvider.notifier).startTracking(msgId.uuid);
+    mockApi.extraEvents.add(
+      ServerEvent.messageUpdated(
+        message: MessageDto(
+          id: msgId,
+          chatId: chatId,
+          senderId: UuidValue.fromString('00000000-0000-0000-0000-000000000001'),
+          kind: MessageKind.voice,
+          transcript: 'Привет, это тест',
+          sentByTwin: false,
+          deliveryStatus: DeliveryStatus.sent,
+          createdAt: DateTime.now().toUtc(),
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    final resolvedState = container.read(voiceTranscriptionProvider);
+    expect(resolvedState.inProgressIds, isNot(contains(msgId.uuid)));
+    expect(resolvedState.errorByMessageId[msgId.uuid], isNull);
+  });
+
+  test('latestTimestamp picks newest UTC timestamp and logout resets providers', () async {
+    final older = DateTime.utc(2026, 4, 1, 10, 0);
+    final newer = DateTime.utc(2026, 4, 1, 14, 30);
+    expect(latestTimestamp([null, older, newer]), newer);
+
+    final mockApi = _TestMockRustLibApi();
+    final container = ProviderContainer(
+      overrides: [rustLibApiProvider.overrideWithValue(mockApi)],
+    );
+    addTearDown(() async {
+      await mockApi.extraEvents.close();
+      container.dispose();
+    });
+
+    final chatId = UuidValue.fromString('00000000-0000-0000-0000-000000000101');
+    final peerId = UuidValue.fromString('00000000-0000-0000-0000-000000000002');
+    final presenceSub = container.listen(presenceAndTypingProvider, (_, _) {});
+    final twinSub = container.listen(twinAndFraudProvider, (_, _) {});
+    addTearDown(presenceSub.close);
+    addTearDown(twinSub.close);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    container.read(twinAndFraudProvider.notifier).setDraft(chatId, 'Черновик');
+
+    mockApi.extraEvents.add(
+      ServerEvent.presenceChanged(
+        userId: peerId,
+        isOnline: true,
+        lastSeenAt: newer,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(
+      container.read(presenceAndTypingProvider).presenceForUser(peerId)?.isOnline,
+      isTrue,
+    );
+    expect(
+      container.read(twinAndFraudProvider).draftForChat(chatId),
+      'Черновик',
+    );
+
+    container.read(authControllerProvider.notifier).logout();
+
+    expect(container.read(authControllerProvider).isAuthenticated, isFalse);
+    expect(
+      container.read(presenceAndTypingProvider).presenceByUserId,
+      isEmpty,
+    );
+    expect(container.read(twinAndFraudProvider).draftByChat, isEmpty);
   });
 }
 
