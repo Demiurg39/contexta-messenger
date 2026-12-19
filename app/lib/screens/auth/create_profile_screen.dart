@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../src/rust/third_party/contexta_common/models.dart';
 import '../../theme/app_tokens.dart';
+import '../../utils/formatters.dart';
 
 @immutable
 class NewProfileSubmission {
@@ -9,6 +10,7 @@ class NewProfileSubmission {
     required this.firstName,
     this.lastName = '',
     this.username = '',
+    this.birthDate = '',
     this.avatarPath,
     this.gender = UserGender.unspecified,
   });
@@ -16,6 +18,7 @@ class NewProfileSubmission {
   final String firstName;
   final String lastName;
   final String username;
+  final String birthDate;
   final String? avatarPath;
   final UserGender gender;
 }
@@ -45,6 +48,7 @@ class _CreateProfileScreenState extends State<CreateProfileScreen> {
   final TextEditingController _firstNameCtrl = TextEditingController();
   final TextEditingController _lastNameCtrl = TextEditingController();
   final TextEditingController _usernameCtrl = TextEditingController();
+  final TextEditingController _birthDateCtrl = TextEditingController();
   UserGender _selectedGender = UserGender.unspecified;
 
   @override
@@ -52,7 +56,27 @@ class _CreateProfileScreenState extends State<CreateProfileScreen> {
     _firstNameCtrl.dispose();
     _lastNameCtrl.dispose();
     _usernameCtrl.dispose();
+    _birthDateCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickBirthday() async {
+    final now = DateTime.now();
+    final existingIso = normalizeBirthdayToIso(_birthDateCtrl.text);
+    final initial = (existingIso != null && existingIso.isNotEmpty)
+        ? (DateTime.tryParse(existingIso) ?? DateTime(2000, 1, 1))
+        : DateTime(2000, 1, 1);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial.isAfter(now) ? now : initial,
+      firstDate: DateTime(1900),
+      lastDate: now,
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _birthDateCtrl.text = formatDateTimeDdMmYyyy(picked);
+      });
+    }
   }
 
   String _normalizeUsername(String raw) {
@@ -64,11 +88,13 @@ class _CreateProfileScreenState extends State<CreateProfileScreen> {
   void _submit() {
     if (widget.isLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final normalizedBirthday = normalizeBirthdayToIso(_birthDateCtrl.text) ?? '';
     widget.onCompleteProfile(
       NewProfileSubmission(
         firstName: _firstNameCtrl.text.trim(),
         lastName: _lastNameCtrl.text.trim(),
         username: _normalizeUsername(_usernameCtrl.text),
+        birthDate: normalizedBirthday,
         avatarPath: widget.avatarPreviewUrl,
         gender: _selectedGender,
       ),
@@ -210,6 +236,34 @@ class _CreateProfileScreenState extends State<CreateProfileScreen> {
                       return null;
                     },
                   ),
+                  const SizedBox(height: AppSpacing.sm),
+                  TextFormField(
+                    controller: _birthDateCtrl,
+                    enabled: !widget.isLoading,
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) => _submit(),
+                    decoration: InputDecoration(
+                      labelText: 'Дата рождения',
+                      hintText: 'ДД.ММ.ГГГГ (например, 05.08.2007)',
+                      suffixIcon: IconButton(
+                        key: const Key('create_birthday_picker_button'),
+                        onPressed: widget.isLoading ? null : _pickBirthday,
+                        icon: const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 18,
+                        ),
+                        tooltip: 'Выбрать дату',
+                      ),
+                    ),
+                    validator: (v) {
+                      final raw = (v ?? '').trim();
+                      if (raw.isEmpty) return null;
+                      if (normalizeBirthdayToIso(raw) == null) {
+                        return 'Формат ДД.ММ.ГГГГ (например, 05.08.2007)';
+                      }
+                      return null;
+                    },
+                  ),
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     'Пол',
@@ -218,29 +272,40 @@ class _CreateProfileScreenState extends State<CreateProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.xs),
-                  SegmentedButton<UserGender>(
+                  Wrap(
                     key: const Key('create_profile_gender_selector'),
-                    segments: const [
-                      ButtonSegment<UserGender>(
-                        value: UserGender.unspecified,
-                        label: Text('Не указан'),
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Не указан'),
+                        selected: _selectedGender == UserGender.unspecified ||
+                            _selectedGender == UserGender.other,
+                        onSelected: widget.isLoading
+                            ? null
+                            : (_) => setState(
+                                  () => _selectedGender = UserGender.unspecified,
+                                ),
                       ),
-                      ButtonSegment<UserGender>(
-                        value: UserGender.male,
-                        label: Text('Мужской'),
+                      ChoiceChip(
+                        label: const Text('Муж.'),
+                        selected: _selectedGender == UserGender.male,
+                        onSelected: widget.isLoading
+                            ? null
+                            : (_) => setState(
+                                  () => _selectedGender = UserGender.male,
+                                ),
                       ),
-                      ButtonSegment<UserGender>(
-                        value: UserGender.female,
-                        label: Text('Женский'),
+                      ChoiceChip(
+                        label: const Text('Жен.'),
+                        selected: _selectedGender == UserGender.female,
+                        onSelected: widget.isLoading
+                            ? null
+                            : (_) => setState(
+                                  () => _selectedGender = UserGender.female,
+                                ),
                       ),
                     ],
-                    selected: <UserGender>{_selectedGender},
-                    onSelectionChanged: widget.isLoading
-                        ? null
-                        : (selection) {
-                            if (selection.isEmpty) return;
-                            setState(() => _selectedGender = selection.first);
-                          },
                   ),
                   const SizedBox(height: AppSpacing.xl),
                   SizedBox(

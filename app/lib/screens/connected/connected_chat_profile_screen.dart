@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../state/chat_controller.dart';
 import '../../state/twin_memory_controller.dart';
+import '../../utils/formatters.dart';
 import '../chat/chat_profile_screen.dart';
 import 'ui_mappers.dart';
 
@@ -26,7 +27,7 @@ class ConnectedChatProfileScreen extends ConsumerWidget {
       ),
       error: (err, _) => Scaffold(
         appBar: AppBar(title: const Text('Информация о чате')),
-        body: Center(child: Text('Ошибка загрузки: $err')),
+        body: Center(child: Text('Ошибка загрузки: ${formatUserError(err)}')),
       ),
       data: (info) {
         final peer = info.peerProfile;
@@ -62,7 +63,9 @@ class ConnectedChatProfileScreen extends ConsumerWidget {
           phone: peer?.phone,
           username: formattedUsername,
           bio: info.description ?? peer?.bio,
-          birthDate: peer?.birthday,
+          birthDate: peer?.birthday == null || peer!.birthday!.trim().isEmpty
+              ? null
+              : formatBirthdayForDisplay(peer.birthday),
           memories: memories,
           media: media,
           files: files,

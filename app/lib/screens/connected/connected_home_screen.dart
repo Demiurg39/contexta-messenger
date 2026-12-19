@@ -12,6 +12,7 @@ import '../../state/chat_controller.dart';
 import '../../state/theme_notifier.dart';
 import '../../state/twin_memory_controller.dart';
 import '../../theme/app_tokens.dart';
+import '../../utils/formatters.dart';
 import '../home/chats_tab.dart';
 import '../home/contacts_tab.dart';
 import '../home/home_screen.dart';
@@ -105,7 +106,7 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
                     context.push(AppRoutes.chatDetailPath(created.id.uuid));
                   }
                 } catch (e) {
-                  setDialogState(() => error = e.toString());
+                  setDialogState(() => error = formatUserError(e));
                 }
               },
               child: const Text('Создать'),
@@ -176,7 +177,7 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
                   if (!ctx.mounted) return;
                   Navigator.of(ctx).pop();
                 } catch (e) {
-                  setDialogState(() => error = e.toString());
+                  setDialogState(() => error = formatUserError(e));
                 }
               },
               child: const Text('Добавить'),
@@ -356,7 +357,8 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
       ui.MainNavTab.profile => EditProfileScreen(
           initialData: mapProfileToFormData(profile),
           isSaving: authState.isLoading,
-          errorText: authState.error?.toString(),
+          errorText:
+              authState.error != null ? formatUserError(authState.error) : null,
           onBack: () => setState(() => _currentTab = ui.MainNavTab.chats),
           onSave: (form) async {
             final updated =

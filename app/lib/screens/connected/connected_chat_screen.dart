@@ -14,6 +14,7 @@ import '../../state/app_providers.dart';
 import '../../state/auth_controller.dart';
 import '../../state/chat_controller.dart';
 import '../../state/twin_memory_controller.dart';
+import '../../utils/formatters.dart';
 import '../../widgets/context_whisper_helper.dart';
 import '../../widgets/ghost_text_helper.dart';
 import '../chat/chat_screen.dart';
@@ -90,7 +91,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoadingCatchup = false);
-      _showErrorSnackBar('Не удалось создать сводку: $e');
+      _showErrorSnackBar('Не удалось создать сводку: ${formatUserError(e)}');
     }
   }
 
@@ -177,7 +178,9 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       return null;
     } catch (e) {
       if (!silent) {
-        _showErrorSnackBar('Не удалось получить подсказку двойника: $e');
+        _showErrorSnackBar(
+          'Не удалось получить подсказку двойника: ${formatUserError(e)}',
+        );
       }
       return null;
     }

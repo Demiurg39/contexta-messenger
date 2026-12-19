@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../src/rust/third_party/contexta_common/models.dart';
 import '../../theme/app_tokens.dart';
+import '../../utils/formatters.dart';
 
 @immutable
 class ProfileFormData {
@@ -62,8 +63,29 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _lastNameCtrl = TextEditingController(text: widget.initialData.lastName);
     _usernameCtrl = TextEditingController(text: widget.initialData.username);
     _bioCtrl = TextEditingController(text: widget.initialData.bio);
-    _birthDateCtrl = TextEditingController(text: widget.initialData.birthDate);
+    _birthDateCtrl = TextEditingController(
+      text: formatBirthdayForDisplay(widget.initialData.birthDate),
+    );
     _selectedGender = widget.initialData.gender;
+  }
+
+  Future<void> _pickBirthday() async {
+    final now = DateTime.now();
+    final existingIso = normalizeBirthdayToIso(_birthDateCtrl.text);
+    final initial = (existingIso != null && existingIso.isNotEmpty)
+        ? (DateTime.tryParse(existingIso) ?? DateTime(2000, 1, 1))
+        : DateTime(2000, 1, 1);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial.isAfter(now) ? now : initial,
+      firstDate: DateTime(1900),
+      lastDate: now,
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _birthDateCtrl.text = formatDateTimeDdMmYyyy(picked);
+      });
+    }
   }
 
   @override
@@ -85,13 +107,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   void _submit() {
     if (widget.isSaving) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final normalizedBirthday = normalizeBirthdayToIso(_birthDateCtrl.text) ?? '';
     widget.onSave(
       ProfileFormData(
         firstName: _firstNameCtrl.text.trim(),
         lastName: _lastNameCtrl.text.trim(),
         username: _normalizeUsername(_usernameCtrl.text),
         bio: _bioCtrl.text.trim(),
-        birthDate: _birthDateCtrl.text.trim(),
+        birthDate: normalizedBirthday,
         avatarUrl: widget.initialData.avatarUrl,
         gender: _selectedGender,
       ),
@@ -259,10 +282,24 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               controller: _birthDateCtrl,
               textInputAction: TextInputAction.done,
               onFieldSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Дата рождения',
-                hintText: 'Например, 05.08.2007',
+                hintText: 'ДД.ММ.ГГГГ (например, 05.08.2007)',
+                suffixIcon: IconButton(
+                  key: const Key('birthday_picker_button'),
+                  onPressed: widget.isSaving ? null : _pickBirthday,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                  tooltip: 'Выбрать дату',
+                ),
               ),
+              validator: (v) {
+                final raw = (v ?? '').trim();
+                if (raw.isEmpty) return null;
+                if (normalizeBirthdayToIso(raw) == null) {
+                  return 'Формат ДД.ММ.ГГГГ (например, 05.08.2007)';
+                }
+                return null;
+              },
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
@@ -272,33 +309,40 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.xs),
-            SegmentedButton<UserGender>(
+            Wrap(
               key: const Key('edit_profile_gender_selector'),
-              segments: const [
-                ButtonSegment<UserGender>(
-                  value: UserGender.unspecified,
-                  label: Text('Не указан'),
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Не указан'),
+                  selected: _selectedGender == UserGender.unspecified ||
+                      _selectedGender == UserGender.other,
+                  onSelected: widget.isSaving
+                      ? null
+                      : (_) => setState(
+                            () => _selectedGender = UserGender.unspecified,
+                          ),
                 ),
-                ButtonSegment<UserGender>(
-                  value: UserGender.male,
-                  label: Text('Мужской'),
+                ChoiceChip(
+                  label: const Text('Муж.'),
+                  selected: _selectedGender == UserGender.male,
+                  onSelected: widget.isSaving
+                      ? null
+                      : (_) => setState(
+                            () => _selectedGender = UserGender.male,
+                          ),
                 ),
-                ButtonSegment<UserGender>(
-                  value: UserGender.female,
-                  label: Text('Женский'),
+                ChoiceChip(
+                  label: const Text('Жен.'),
+                  selected: _selectedGender == UserGender.female,
+                  onSelected: widget.isSaving
+                      ? null
+                      : (_) => setState(
+                            () => _selectedGender = UserGender.female,
+                          ),
                 ),
               ],
-              selected: <UserGender>{
-                _selectedGender == UserGender.other
-                    ? UserGender.unspecified
-                    : _selectedGender,
-              },
-              onSelectionChanged: widget.isSaving
-                  ? null
-                  : (selection) {
-                      if (selection.isEmpty) return;
-                      setState(() => _selectedGender = selection.first);
-                    },
             ),
           ],
         ),

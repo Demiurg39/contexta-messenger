@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../router/app_router.dart';
 import '../../state/auth_controller.dart';
+import '../../utils/formatters.dart';
 import '../auth/create_profile_screen.dart';
 import '../auth/otp_screen.dart';
 import '../auth/phone_screen.dart';
@@ -17,7 +18,7 @@ class ConnectedPhoneScreen extends ConsumerWidget {
 
     return PhoneScreen(
       isLoading: auth.isLoading,
-      errorText: auth.error?.toString(),
+      errorText: auth.error != null ? formatUserError(auth.error) : null,
       onSubmitPhone: (e164Phone) async {
         await ref.read(authControllerProvider.notifier).requestOtp(e164Phone);
         if (!context.mounted) return;
@@ -41,7 +42,7 @@ class ConnectedOtpScreen extends ConsumerWidget {
     return OtpScreen(
       phoneNumber: phone,
       isLoading: auth.isLoading,
-      errorText: auth.error?.toString(),
+      errorText: auth.error != null ? formatUserError(auth.error) : null,
       onVerifyCode: (code) async {
         if (phone.isEmpty) {
           context.go(AppRoutes.authPhone);
@@ -76,13 +77,14 @@ class ConnectedCreateProfileScreen extends ConsumerWidget {
 
     return CreateProfileScreen(
       isLoading: auth.isLoading,
-      errorText: auth.error?.toString(),
+      errorText: auth.error != null ? formatUserError(auth.error) : null,
       onCompleteProfile: (submission) async {
         final updated =
             await ref.read(authControllerProvider.notifier).completeProfile(
                   firstName: submission.firstName,
                   lastName: submission.lastName,
                   username: submission.username,
+                  birthday: submission.birthDate,
                   avatarUrl: submission.avatarPath,
                   gender: submission.gender,
                 );

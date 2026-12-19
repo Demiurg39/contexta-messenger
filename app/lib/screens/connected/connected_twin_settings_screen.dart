@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../src/rust/third_party/contexta_common/models.dart';
 import '../../state/chat_controller.dart';
 import '../../state/twin_memory_controller.dart';
+import '../../utils/formatters.dart';
 import '../profile/digital_twin_settings_screen.dart';
 
 class ConnectedTwinSettingsScreen extends ConsumerStatefulWidget {
@@ -49,7 +50,11 @@ class _ConnectedTwinSettingsScreenState
     } catch (err) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось сохранить настройки двойника: $err')),
+        SnackBar(
+          content: Text(
+            'Не удалось сохранить настройки двойника: ${formatUserError(err)}',
+          ),
+        ),
       );
     }
   }
@@ -63,7 +68,11 @@ class _ConnectedTwinSettingsScreenState
     } catch (err) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось обновить чат для двойника: $err')),
+        SnackBar(
+          content: Text(
+            'Не удалось обновить чат для двойника: ${formatUserError(err)}',
+          ),
+        ),
       );
     }
   }
@@ -83,7 +92,7 @@ class _ConnectedTwinSettingsScreenState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Ошибка загрузки настроек: $err'),
+              Text('Ошибка загрузки настроек: ${formatUserError(err)}'),
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: () =>

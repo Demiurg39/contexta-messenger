@@ -84,10 +84,17 @@ pub fn normalize_and_validate_username(raw: &str) -> Result<String, ApiError> {
     Ok(normalized)
 }
 
-/// Parses an ISO-8601 `YYYY-MM-DD` birthday string into a [`NaiveDate`].
+/// Parses a birthday string in `YYYY-MM-DD`, `DD.MM.YYYY`, or `YYYY.MM.DD` format into a [`NaiveDate`].
 pub fn parse_birthday(raw: &str) -> Result<NaiveDate, ApiError> {
-    NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d")
-        .map_err(|_| ApiError::validation("birthday must be in YYYY-MM-DD format"))
+    let trimmed = raw.trim();
+    for fmt in ["%Y-%m-%d", "%d.%m.%Y", "%Y.%m.%d", "%d/%m/%Y"] {
+        if let Ok(date) = NaiveDate::parse_from_str(trimmed, fmt) {
+            return Ok(date);
+        }
+    }
+    Err(ApiError::validation(
+        "birthday must be in DD.MM.YYYY or YYYY-MM-DD format",
+    ))
 }
 
 /// Builds a combined `display_name` from `first_name` and optional `last_name`.
@@ -469,8 +476,16 @@ mod tests {
     #[test]
     fn birthday_parsing_and_display_name_formatting() {
         assert_eq!(
-            parse_birthday("1995-04-12").expect("valid date"),
+            parse_birthday("1995-04-12").expect("valid ISO date"),
             NaiveDate::from_ymd_opt(1995, 4, 12).unwrap()
+        );
+        assert_eq!(
+            parse_birthday("05.08.2007").expect("valid DD.MM.YYYY date"),
+            NaiveDate::from_ymd_opt(2007, 8, 5).unwrap()
+        );
+        assert_eq!(
+            parse_birthday("2007.08.05").expect("valid YYYY.MM.DD date"),
+            NaiveDate::from_ymd_opt(2007, 8, 5).unwrap()
         );
         assert!(parse_birthday("12-04-1995").is_err());
         assert!(parse_birthday("2026-02-30").is_err());
