@@ -11,7 +11,7 @@ class GhostSuggestion {
   /// Complete message text inserted when the user accepts the suggestion.
   final String fullText;
 
-  /// Remaining suffix rendered inline after the already-typed text.
+  /// Remaining suffix rendered inline after the already-typed text (preserving leading spaces).
   final String inlineSuffix;
 
   /// `true` for server-provided Digital Twin drafts (WS or on-demand);
@@ -37,7 +37,8 @@ class GhostSuggestion {
 /// - Empty input: shows `serverDraft` if present.
 /// - Non-empty input matching `serverDraft` case-insensitively as a strict
 ///   prefix: returns the remaining suffix inline at 0 ms latency while
-///   preserving the user's exact typed casing.
+///   preserving the user's exact typed casing and NEVER stripping leading space
+///   from the suffix (preventing glued words like `What willyou`).
 /// - Diverged input: falls back to `localSuggestion` when it strictly extends
 ///   `typed` case-insensitively.
 GhostSuggestion? computeGhostSuggestion({
@@ -83,13 +84,30 @@ GhostSuggestion? computeGhostSuggestion({
   return null;
 }
 
+String _normalizeUnicode(String raw) => raw.toLowerCase().replaceAll('ё', 'е');
+
 String? _matchPrefixSuffix(String typed, String candidate) {
   if (candidate.length <= typed.length) return null;
-  final typedLower = typed.toLowerCase();
-  final candidateLower = candidate.toLowerCase();
-  if (!candidateLower.startsWith(typedLower)) return null;
+  final typedNorm = _normalizeUnicode(typed);
+  final candidateNorm = _normalizeUnicode(candidate);
+  if (!candidateNorm.startsWith(typedNorm)) return null;
+  // Preserve leading whitespace in `suffix` strictly so inline rendering never glues words.
   final suffix = candidate.substring(typed.length);
-  return suffix.isEmpty ? null : suffix;
+  return suffix.trim().isEmpty ? null : suffix;
+}
+
+/// Formats boundary spaces as non-breaking spaces (`\u00A0`) ONLY for the visual
+/// inline `Text.rich` overlay so Flutter's TextPainter never collapses or drops
+/// the space between the transparent typed prefix and the visible ghost suffix.
+({String typedOverlay, String suffixOverlay}) formatInlineOverlaySpans(
+  String typed,
+  String inlineSuffix,
+) {
+  final typedOverlay = typed.replaceAll(' ', '\u00A0');
+  final suffixOverlay = inlineSuffix.startsWith(' ')
+      ? '\u00A0${inlineSuffix.substring(1)}'
+      : inlineSuffix;
+  return (typedOverlay: typedOverlay, suffixOverlay: suffixOverlay);
 }
 
 /// Classifies implicit Digital Twin feedback when a user sends a message

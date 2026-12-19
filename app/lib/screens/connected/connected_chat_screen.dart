@@ -136,7 +136,10 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
         );
   }
 
-  Future<String?> _handleRequestServerSuggestion(String draftPrefix) async {
+  Future<String?> _handleRequestServerSuggestion(
+    String draftPrefix, {
+    bool silent = false,
+  }) async {
     final trimmed = draftPrefix.trim();
     try {
       final suggestion = await ref
@@ -155,10 +158,16 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
             );
         return cleaned;
       }
-      _showErrorSnackBar('Двойник не нашёл подходящей подсказки для этого сообщения.');
+      if (!silent) {
+        _showErrorSnackBar(
+          'Двойник не нашёл подходящей подсказки для этого сообщения.',
+        );
+      }
       return null;
     } catch (e) {
-      _showErrorSnackBar('Не удалось получить подсказку двойника: $e');
+      if (!silent) {
+        _showErrorSnackBar('Не удалось получить подсказку двойника: $e');
+      }
       return null;
     }
   }
@@ -392,7 +401,12 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       playbackDuration: voiceState.playbackDuration,
     );
 
+    final twinSettings = ref.watch(twinSettingsProvider).asData?.value;
     final isTwinActive = chat?.twinEnabled ?? false;
+    final enablePredictiveGhostText = isTwinActive &&
+        (twinSettings?.enabled ?? false) &&
+        ((twinSettings?.ghostTextEnabled ?? false) ||
+            twinSettings?.mode == rust.TwinMode.suggest);
 
     return ChatScreen(
       chatTitle: chatTitle,
@@ -448,6 +462,9 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       onTextChanged: _handleComposerTextChanged,
       onRequestLocalCompletion: _handleRequestLocalCompletion,
       onRequestServerSuggestion: _handleRequestServerSuggestion,
+      onPredictiveServerSuggestion: (prefix) =>
+          _handleRequestServerSuggestion(prefix, silent: true),
+      enablePredictiveGhostText: enablePredictiveGhostText,
       twinNeedsOwnerReason: twinNeedsOwnerReason,
       onDismissNeedsOwner: () => ref
           .read(twinAndFraudProvider.notifier)

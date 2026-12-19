@@ -999,6 +999,11 @@ impl LocalDb {
     }
 }
 
+/// Normalizes text for full Unicode case-insensitive matching (including Cyrillic + `ё`/`е`).
+fn normalize_for_match(input: &str) -> String {
+    input.to_lowercase().replace('ё', "е")
+}
+
 /// Preserves the user's exact typed prefix casing while appending the matched suffix from `candidate`.
 fn combine_prefix_with_suffix(prefix_trimmed_start: &str, candidate: &str) -> Option<String> {
     let prefix_chars = prefix_trimmed_start.chars().count();
@@ -1013,12 +1018,12 @@ fn combine_prefix_with_suffix(prefix_trimmed_start: &str, candidate: &str) -> Op
     Some(format!("{prefix_trimmed_start}{suffix}"))
 }
 
-/// Attempts a case-insensitive full-message prefix match against `candidates`.
+/// Attempts a full-Unicode case-insensitive full-message prefix match against `candidates`.
 fn find_prefix_match(prefix_trimmed_start: &str, candidates: &[String]) -> Option<String> {
-    let prefix_lower = prefix_trimmed_start.to_lowercase();
+    let prefix_norm = normalize_for_match(prefix_trimmed_start);
     for cand in candidates {
-        let cand_lower = cand.to_lowercase();
-        if cand_lower.starts_with(&prefix_lower) {
+        let cand_norm = normalize_for_match(cand);
+        if cand_norm.starts_with(&prefix_norm) {
             if let Some(full) = combine_prefix_with_suffix(prefix_trimmed_start, cand) {
                 return Some(full);
             }
@@ -1027,36 +1032,36 @@ fn find_prefix_match(prefix_trimmed_start: &str, candidates: &[String]) -> Optio
     None
 }
 
-/// Attempts a trailing 2-word suffix match against `candidates` (case-insensitive) when full-message
-/// prefix matching finds no hit.
+/// Attempts a trailing 2-word suffix match against `candidates` (full-Unicode case-insensitive)
+/// when full-message prefix matching finds no hit.
 fn find_two_word_suffix_match(prefix_trimmed_start: &str, candidates: &[String]) -> Option<String> {
     let words: Vec<&str> = prefix_trimmed_start.split_whitespace().collect();
     if words.len() < 2 {
         return None;
     }
     let trailing_two = format!("{} {}", words[words.len() - 2], words[words.len() - 1]);
-    let needle_lower = trailing_two.to_lowercase();
-    if needle_lower.chars().count() < 4 {
+    let needle_norm = normalize_for_match(&trailing_two);
+    if needle_norm.chars().count() < 4 {
         return None;
     }
 
     let has_trailing_space = prefix_trimmed_start.ends_with(char::is_whitespace);
 
     for cand in candidates {
-        let cand_lower = cand.to_lowercase();
-        let Some(match_byte_idx) = cand_lower.find(&needle_lower) else {
+        let cand_norm = normalize_for_match(cand);
+        let Some(match_byte_idx) = cand_norm.find(&needle_norm) else {
             continue;
         };
         // Ensure the match starts on a word boundary inside `cand`.
         if match_byte_idx > 0 {
-            let prev_char = cand_lower[..match_byte_idx].chars().next_back();
+            let prev_char = cand_norm[..match_byte_idx].chars().next_back();
             if prev_char.is_some_and(|c| c.is_alphanumeric()) {
                 continue;
             }
         }
         // Compute character index into the original `cand` cleanly (safe for Unicode/Cyrillic).
-        let chars_before = cand_lower[..match_byte_idx].chars().count();
-        let needle_chars = needle_lower.chars().count();
+        let chars_before = cand_norm[..match_byte_idx].chars().count();
+        let needle_chars = needle_norm.chars().count();
         let remainder: String = cand.chars().skip(chars_before + needle_chars).collect();
         let trimmed_remainder = remainder.trim_end();
         if trimmed_remainder.trim().chars().count() < 2 {
@@ -1462,6 +1467,35 @@ mod tests {
                 .await
                 .unwrap(),
             None
+        );
+
+        // Cyrillic uppercase/lowercase + ё/е normalization + boundary space preservation
+        let cyrillic_hit = match_local_completion(
+            "ВСЕ ОТЛ",
+            &["Всё отлично, увидимся вечером!".to_owned()],
+            &[],
+        );
+        assert_eq!(
+            cyrillic_hit.as_deref(),
+            Some("ВСЕ ОТЛично, увидимся вечером!")
+        );
+        let space_preserved = match_local_completion(
+            "What will",
+            &["What will you do tomorrow?".to_owned()],
+            &[],
+        );
+        assert_eq!(
+            space_preserved.as_deref(),
+            Some("What will you do tomorrow?")
+        );
+        let trailing_space_no_glue = match_local_completion(
+            "What will ",
+            &["What will you do tomorrow?".to_owned()],
+            &[],
+        );
+        assert_eq!(
+            trailing_space_no_glue.as_deref(),
+            Some("What will you do tomorrow?")
         );
     }
 }

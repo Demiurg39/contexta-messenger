@@ -22,6 +22,8 @@ class ChatInputBar extends StatefulWidget {
     this.onTextChanged,
     this.onRequestLocalCompletion,
     this.onRequestServerSuggestion,
+    this.onPredictiveServerSuggestion,
+    this.enablePredictiveGhostText = false,
     this.replyingTo,
     this.onCancelReply,
     this.editingMessage,
@@ -41,6 +43,9 @@ class ChatInputBar extends StatefulWidget {
   final ValueChanged<String>? onTextChanged;
   final Future<String?> Function(String prefix)? onRequestLocalCompletion;
   final Future<String?> Function(String draftPrefix)? onRequestServerSuggestion;
+  final Future<String?> Function(String draftPrefix)?
+      onPredictiveServerSuggestion;
+  final bool enablePredictiveGhostText;
   final ReplyPreviewModel? replyingTo;
   final VoidCallback? onCancelReply;
   final EditingMessageModel? editingMessage;
@@ -62,6 +67,8 @@ class _ChatInputBarState extends State<ChatInputBar> {
   String? _localCompletion;
   Timer? _localDebounce;
   int _localRequestSeq = 0;
+  Timer? _predictiveDebounce;
+  DateTime? _lastPredictiveAt;
   bool _isRequestingServerSuggestion = false;
 
   bool _isRecordingVoice = false;
@@ -128,19 +135,53 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
     if (serverMatch != null && serverMatch.isFromServer) {
       _localDebounce?.cancel();
+      _predictiveDebounce?.cancel();
       _localRequestSeq++;
       _localCompletion = null;
     } else if (widget.onRequestLocalCompletion != null &&
         text.trim().runes.length >= 3) {
       _scheduleLocalCompletion(text);
+      _schedulePredictiveSuggestion(text);
     } else {
       _localDebounce?.cancel();
+      _predictiveDebounce?.cancel();
       _localRequestSeq++;
       _localCompletion = null;
     }
 
     setState(() {
       _hasManualInput = nowHasText;
+    });
+  }
+
+  void _schedulePredictiveSuggestion(String draftText) {
+    _predictiveDebounce?.cancel();
+    if (!widget.enablePredictiveGhostText ||
+        widget.editingMessage != null ||
+        _isRecordingVoice ||
+        _isRequestingServerSuggestion) {
+      return;
+    }
+    final callback =
+        widget.onPredictiveServerSuggestion ?? widget.onRequestServerSuggestion;
+    if (callback == null) return;
+    if (draftText.trim().runes.length < 12) return;
+
+    _predictiveDebounce = Timer(const Duration(milliseconds: 1200), () async {
+      if (!mounted || _controller.text != draftText) return;
+      if (_activeSuggestion != null || _isRequestingServerSuggestion) return;
+      final now = DateTime.now();
+      if (_lastPredictiveAt != null &&
+          now.difference(_lastPredictiveAt!) < const Duration(seconds: 8)) {
+        return;
+      }
+      _lastPredictiveAt = now;
+      _serverDraftDismissed = false;
+      try {
+        await callback(draftText);
+      } catch (_) {
+        // Predictive ghost-text is strictly best-effort and silent on error.
+      }
     });
   }
 
@@ -306,6 +347,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
   @override
   void dispose() {
     _localDebounce?.cancel();
+    _predictiveDebounce?.cancel();
     _recordingTimer?.cancel();
     _controller.removeListener(_handleTextChanged);
     _controller.dispose();
@@ -684,35 +726,43 @@ class _ChatInputBarState extends State<ChatInputBar> {
                                       alignment: Alignment.centerLeft,
                                       child: Padding(
                                         padding: EdgeInsets.fromLTRB(
-                                          AppSpacing.md,
+                                          AppSpacing.md + 1.5,
                                           AppSpacing.sm,
                                           rightPadding,
                                           AppSpacing.sm,
                                         ),
-                                        child: Text.rich(
-                                          key: const Key(
-                                            'ghost_text_inline_overlay',
-                                          ),
-                                          TextSpan(
-                                            style: textTheme.bodyMedium,
-                                            children: [
-                                              TextSpan(
-                                                text: typed,
-                                                style: const TextStyle(
-                                                  color: Colors.transparent,
-                                                ),
+                                        child: Builder(
+                                          builder: (_) {
+                                            final spans =
+                                                formatInlineOverlaySpans(
+                                              typed,
+                                              suggestion.inlineSuffix,
+                                            );
+                                            return Text.rich(
+                                              key: const Key(
+                                                'ghost_text_inline_overlay',
                                               ),
                                               TextSpan(
-                                                text: suggestion.inlineSuffix,
-                                                style: TextStyle(
-                                                  color: ext.ghostText,
-                                                  fontStyle: FontStyle.italic,
-                                                ),
+                                                style: textTheme.bodyMedium,
+                                                children: [
+                                                  TextSpan(
+                                                    text: spans.typedOverlay,
+                                                    style: const TextStyle(
+                                                      color: Colors.transparent,
+                                                    ),
+                                                  ),
+                                                  TextSpan(
+                                                    text: spans.suffixOverlay,
+                                                    style: TextStyle(
+                                                      color: ext.ghostText,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
-                                            ],
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.clip,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.clip,
+                                            );
+                                          },
                                         ),
                                       ),
                                     ),

@@ -1094,7 +1094,25 @@ pub async fn generate_twin_decision_for_user(
         .complete_json(TWIN_SYSTEM_PROMPT, &user_prompt)
         .await?;
 
-    Ok(parse_twin_decision(&llm_resp))
+    let mut decision = parse_twin_decision(&llm_resp);
+    if let (Some(prefix), Some(reply)) = (
+        draft_prefix.map(str::trim_start).filter(|s| !s.trim().is_empty()),
+        decision.reply.as_mut(),
+    ) {
+        let prefix_trimmed = prefix.trim_end();
+        let prefix_lower = prefix_trimmed.to_lowercase();
+        let reply_lower = reply.to_lowercase();
+        if !reply_lower.starts_with(&prefix_lower) {
+            let needs_space = !prefix.ends_with(char::is_whitespace)
+                && !reply.starts_with([',', '.', '!', '?', ':', ';', ')', ' ']);
+            *reply = if needs_space {
+                format!("{prefix_trimmed} {}", reply.trim_start())
+            } else {
+                format!("{prefix}{}", reply.trim_start())
+            };
+        }
+    }
+    Ok(decision)
 }
 
 async fn insert_twin_message(

@@ -57,6 +57,8 @@ class ChatScreen extends StatefulWidget {
     this.onTextChanged,
     this.onRequestLocalCompletion,
     this.onRequestServerSuggestion,
+    this.onPredictiveServerSuggestion,
+    this.enablePredictiveGhostText = false,
     this.twinNeedsOwnerReason,
     this.onDismissNeedsOwner,
     this.contextWhisperText,
@@ -114,6 +116,9 @@ class ChatScreen extends StatefulWidget {
   final ValueChanged<String>? onTextChanged;
   final Future<String?> Function(String prefix)? onRequestLocalCompletion;
   final Future<String?> Function(String draftPrefix)? onRequestServerSuggestion;
+  final Future<String?> Function(String draftPrefix)?
+      onPredictiveServerSuggestion;
+  final bool enablePredictiveGhostText;
   final String? twinNeedsOwnerReason;
   final VoidCallback? onDismissNeedsOwner;
   final String? contextWhisperText;
@@ -1090,6 +1095,8 @@ class _ChatScreenState extends State<ChatScreen> {
               onTextChanged: widget.onTextChanged,
               onRequestLocalCompletion: widget.onRequestLocalCompletion,
               onRequestServerSuggestion: widget.onRequestServerSuggestion,
+              onPredictiveServerSuggestion: widget.onPredictiveServerSuggestion,
+              enablePredictiveGhostText: widget.enablePredictiveGhostText,
               replyingTo: _replyingTo,
               onCancelReply: () => setState(() => _replyingTo = null),
               editingMessage: _editingMessage,
