@@ -221,13 +221,16 @@ async fn presence_typing_and_ref_counting_e2e() {
         .unwrap()
         .unwrap();
     let pres_on: ServerEvent = serde_json::from_str(pres_on_frame.to_text().unwrap()).unwrap();
-    assert_eq!(
-        pres_on,
-        ServerEvent::PresenceChanged {
-            user_id: alice_id,
-            is_online: true,
-            last_seen_at: None,
-        }
+    assert!(
+        matches!(
+            pres_on,
+            ServerEvent::PresenceChanged {
+                user_id,
+                is_online: true,
+                last_seen_at: Some(_),
+            } if user_id == alice_id
+        ),
+        "expected online PresenceChanged with fresh last_seen_at, got {pres_on:?}"
     );
 
     // Connect Alice device 2 -> ref-count = 2 (no duplicate online broadcast)
