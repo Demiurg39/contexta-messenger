@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:app/data/mock_rust_lib_api.dart';
 import 'package:app/models/ui_models.dart'
-    show ChatListItemModel, VoiceAttachmentModel;
+    show ChatListItemModel, ChatMessageItemModel, VoiceAttachmentModel;
 import 'package:app/screens/chat/chat_screen.dart';
 import 'package:app/screens/connected/ui_mappers.dart';
 import 'package:app/screens/home/chats_tab.dart';
+import 'package:app/screens/home/contacts_tab.dart';
 import 'package:app/screens/profile/digital_twin_settings_screen.dart';
 import 'package:app/screens/search/search_screen.dart';
 import 'package:app/src/rust/api/events.dart';
@@ -15,6 +16,7 @@ import 'package:app/state/chat_controller.dart';
 import 'package:app/state/twin_memory_controller.dart';
 import 'package:app/theme/app_theme.dart';
 import 'package:app/widgets/chat_input_bar.dart';
+import 'package:app/widgets/context_whisper_helper.dart';
 import 'package:app/widgets/ghost_text_helper.dart';
 import 'package:app/widgets/voice_message_player.dart';
 import 'package:flutter/services.dart';
@@ -885,6 +887,273 @@ void main() {
     expect(state.presenceForUser(peerId)?.isOnline, isFalse);
     expect(state.presenceForUser(peerId)?.lastSeenAt, seenAt);
     expect(state.isAnyoneTyping(chatId, excludeUserId: meId), isFalse);
+  });
+
+  testWidgets('ContactsTab sorts alphabetically, filters by @username, and shows presence', (tester) async {
+    ContactItemModel? tapped;
+    const contacts = [
+      ContactItemModel(
+        id: 'u-2',
+        displayName: 'Мирон',
+        username: '@miron_dev',
+        statusText: 'был(а) в 14:20',
+        isOnline: false,
+      ),
+      ContactItemModel(
+        id: 'u-1',
+        displayName: 'Алина',
+        username: '@alina_pm',
+        statusText: 'в сети',
+        isOnline: true,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ContactsTab(
+          contacts: contacts,
+          onContactTap: (c) => tapped = c,
+        ),
+      ),
+    );
+
+    // Alphabetical order: Алина appears before Мирон
+    final alinaDy = tester.getTopLeft(find.text('Алина')).dy;
+    final mironDy = tester.getTopLeft(find.text('Мирон')).dy;
+    expect(alinaDy, lessThan(mironDy));
+    expect(find.text('в сети'), findsOneWidget);
+    expect(find.text('был(а) в 14:20'), findsOneWidget);
+
+    // Filter by @username
+    await tester.enterText(find.byType(TextField), 'miron_dev');
+    await tester.pump();
+    expect(find.text('Мирон'), findsOneWidget);
+    expect(find.text('Алина'), findsNothing);
+
+    await tester.tap(find.text('Мирон'));
+    expect(tapped?.id, 'u-2');
+  });
+
+  testWidgets('VoiceMessagePlayer cycles 1x/1.5x/2x speed and collapses long transcripts', (tester) async {
+    final longTranscript = List.filled(18, 'Длинная расшифровка голосового').join(' ');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: Scaffold(
+          body: VoiceMessagePlayer(
+            voice: VoiceAttachmentModel(
+              duration: const Duration(seconds: 25),
+              position: Duration.zero,
+              waveform: const [0.3, 0.7, 0.5, 0.9],
+              transcript: longTranscript,
+            ),
+            accentColor: Colors.blue,
+            onAccentColor: Colors.white,
+            secondaryColor: Colors.black87,
+            onTogglePlay: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('1x'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('voice_speed_button')));
+    await tester.pump();
+    expect(find.text('1.5x'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('voice_speed_button')));
+    await tester.pump();
+    expect(find.text('2x'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('voice_speed_button')));
+    await tester.pump();
+    expect(find.text('1x'), findsOneWidget);
+
+    expect(find.text('Показать полностью'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('voice_transcript_toggle')));
+    await tester.pump();
+    expect(find.text('Свернуть'), findsOneWidget);
+  });
+
+  testWidgets('ChatScreen supports context menu reply/edit/pin/unlink and multi-select', (tester) async {
+    String? repliedText;
+    String? repliedToId;
+    String? editedId;
+    String? editedText;
+    String? pinnedId;
+    String? unlinkedId;
+
+    const msg = ChatMessageItemModel(
+      id: 'm-1',
+      isOutgoing: true,
+      timeLabel: '15:00',
+      text: 'Сдаём презентацию в пятницу',
+      threadId: 't-1',
+      threadTitle: 'Презентация',
+      threadColorIdx: 1,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ChatScreen(
+          chatTitle: 'Алиса',
+          messages: const [msg],
+          threads: const [],
+          onSendText: (_) {},
+          onSendTextWithReply: (text, replyId) {
+            repliedText = text;
+            repliedToId = replyId;
+          },
+          onEditMessage: (id, text) {
+            editedId = id;
+            editedText = text;
+          },
+          onPinMessageToMemory: (id, _) => pinnedId = id,
+          onClearMessageThread: (id) => unlinkedId = id,
+          onVoiceRecorded: (_) {},
+        ),
+      ),
+    );
+
+    // Long-press -> Reply flow
+    await tester.longPress(find.text('Сдаём презентацию в пятницу'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ответить'), findsOneWidget);
+    expect(find.text('Редактировать'), findsOneWidget);
+    expect(find.text('Сохранить в Память чата'), findsOneWidget);
+    expect(find.text('Убрать тег темы'), findsOneWidget);
+
+    await tester.tap(find.text('Ответить'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('reply_preview_banner')), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Отлично, успеем!');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    expect(repliedText, 'Отлично, успеем!');
+    expect(repliedToId, 'm-1');
+
+    // Long-press -> Edit flow
+    await tester.longPress(find.text('Сдаём презентацию в пятницу'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Редактировать'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('editing_banner')), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Сдаём презентацию в субботу');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    expect(editedId, 'm-1');
+    expect(editedText, 'Сдаём презентацию в субботу');
+
+    // Long-press -> Pin memory & Clear thread
+    await tester.longPress(find.text('Сдаём презентацию в пятницу'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Сохранить в Память чата'));
+    await tester.pumpAndSettle();
+    expect(pinnedId, 'm-1');
+
+    await tester.longPress(find.text('Сдаём презентацию в пятницу'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Убрать тег темы'));
+    await tester.pumpAndSettle();
+    expect(unlinkedId, 'm-1');
+
+    // Long-press -> Multi-select contextual AppBar
+    await tester.longPress(find.text('Сдаём презентацию в пятницу'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Выделить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Выбрано: 1'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('message_selection_cancel')));
+    await tester.pump();
+    expect(find.text('Выбрано: 1'), findsNothing);
+  });
+
+  test('matchContextWhisper matches meaningful words locally with zero API calls', () {
+    final chatId = UuidValue.fromString(uuid.v4());
+    final m1 = MemoryItemDto(
+      id: UuidValue.fromString(uuid.v4()),
+      chatId: chatId,
+      kind: MemoryKind.deadline,
+      content: 'Презентация проекта в пятницу в 18:00',
+      visibility: MemoryVisibility.chatOnly,
+      isDone: false,
+      createdAt: DateTime.now().toUtc(),
+    );
+    final m2 = MemoryItemDto(
+      id: UuidValue.fromString(uuid.v4()),
+      chatId: chatId,
+      kind: MemoryKind.fact,
+      content: 'Встречаемся в кофейне на Чуйской',
+      visibility: MemoryVisibility.chatOnly,
+      isDone: false,
+      createdAt: DateTime.now().toUtc(),
+    );
+
+    // Russian inflection overlap ("презентацию" <-> "презентация")
+    final hit = matchContextWhisper(
+      latestIncomingText: 'Когда мы сдаем презентацию?',
+      memories: [m1, m2],
+    );
+    expect(hit?.id, m1.id);
+
+    // Dismissed memory is skipped
+    final afterDismiss = matchContextWhisper(
+      latestIncomingText: 'Когда мы сдаем презентацию?',
+      memories: [m1, m2],
+      dismissedMemoryIds: {m1.id.uuid},
+    );
+    expect(afterDismiss, isNull);
+
+    // Pure stop words / short words do not falsely match
+    final stopOnly = matchContextWhisper(
+      latestIncomingText: 'Привет, как дела, когда можно просто поговорить?',
+      memories: [m1, m2],
+    );
+    expect(stopOnly, isNull);
+  });
+
+  testWidgets('ChatScreen renders TwinNeedsOwner banner, Context Whisper pill, and Catch-Up card', (tester) async {
+    var catchupDismissed = 0;
+    var whisperDismissed = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ChatScreen(
+          chatTitle: 'Алиса',
+          messages: const [],
+          threads: const [],
+          onSendText: (_) {},
+          onVoiceRecorded: (_) {},
+          twinNeedsOwnerReason: 'Собеседник спросил название кафе',
+          onDismissNeedsOwner: () {},
+          contextWhisperText: 'Презентация в пятницу в 18:00',
+          onDismissContextWhisper: () => whisperDismissed++,
+          catchupBullets: const [
+            'Перенесли встречу на пятницу.',
+            'Нужно проверить слайды.',
+          ],
+          onDismissCatchup: () => catchupDismissed++,
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('twin_needs_owner_banner')), findsOneWidget);
+    expect(find.textContaining('Двойник передал вам вопрос:'), findsOneWidget);
+    expect(find.byKey(const Key('context_whisper_pill')), findsOneWidget);
+    expect(find.textContaining('💡 Память: Презентация в пятницу'), findsOneWidget);
+    expect(find.byKey(const Key('chat_catchup_card')), findsOneWidget);
+    expect(find.text('• Перенесли встречу на пятницу.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('context_whisper_dismiss')));
+    await tester.tap(find.byKey(const Key('chat_catchup_dismiss')));
+    expect(whisperDismissed, 1);
+    expect(catchupDismissed, 1);
   });
 }
 

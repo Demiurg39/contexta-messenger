@@ -340,7 +340,12 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               Icon(Icons.bookmark_add_outlined, size: 18),
               SizedBox(width: AppSpacing.sm),
-              Text('Сохранить в Память чата'),
+              Flexible(
+                child: Text(
+                  'Сохранить в Память чата',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ),
         ),
@@ -351,7 +356,12 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               Icon(Icons.label_off_outlined, size: 18),
               SizedBox(width: AppSpacing.sm),
-              Text('Убрать тег темы'),
+              Flexible(
+                child: Text(
+                  'Убрать тег темы',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ),
         ),
