@@ -59,6 +59,13 @@ class ChatScreen extends StatefulWidget {
     this.onRequestServerSuggestion,
     this.twinNeedsOwnerReason,
     this.onDismissNeedsOwner,
+    this.contextWhisperText,
+    this.onDismissContextWhisper,
+    this.unreadCount = 0,
+    this.catchupBullets,
+    this.isLoadingCatchup = false,
+    this.onRequestCatchup,
+    this.onDismissCatchup,
     this.onToggleVoicePlay,
     this.onSeekVoice,
     this.onTranscribeVoice,
@@ -108,6 +115,13 @@ class ChatScreen extends StatefulWidget {
   final Future<String?> Function(String draftPrefix)? onRequestServerSuggestion;
   final String? twinNeedsOwnerReason;
   final VoidCallback? onDismissNeedsOwner;
+  final String? contextWhisperText;
+  final VoidCallback? onDismissContextWhisper;
+  final int unreadCount;
+  final List<String>? catchupBullets;
+  final bool isLoadingCatchup;
+  final VoidCallback? onRequestCatchup;
+  final VoidCallback? onDismissCatchup;
 
   final ValueChanged<String>? onToggleVoicePlay;
   final void Function(String messageId, double fraction)? onSeekVoice;
@@ -694,6 +708,17 @@ class _ChatScreenState extends State<ChatScreen> {
                   ],
                 ),
               ),
+              const PopupMenuItem(
+                key: Key('chat_menu_catchup'),
+                value: ChatHeaderMenuAction.catchup,
+                child: Row(
+                  children: [
+                    Icon(Icons.auto_awesome_motion_rounded, size: 18),
+                    SizedBox(width: AppSpacing.sm),
+                    Text('Сводка чата'),
+                  ],
+                ),
+              ),
               PopupMenuItem(
                 key: const Key('chat_menu_twin_toggle'),
                 value: ChatHeaderMenuAction.toggleTwin,
@@ -766,6 +791,114 @@ class _ChatScreenState extends State<ChatScreen> {
             selectedThreadId: _activeThreadId,
             onSelectThread: _handleSelectThread,
           ),
+          if (widget.isLoadingCatchup ||
+              (widget.catchupBullets != null &&
+                  widget.catchupBullets!.isNotEmpty))
+            Container(
+              key: const Key('chat_catchup_card'),
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.xs,
+                AppSpacing.md,
+                AppSpacing.xxs,
+              ),
+              padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(AppRadii.chip),
+                border: Border.all(
+                  color: scheme.primary.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_motion_rounded,
+                        size: 16,
+                        color: scheme.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          widget.isLoadingCatchup
+                              ? 'Готовим краткую сводку...'
+                              : 'Сводка по чату',
+                          style: textTheme.labelMedium?.copyWith(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (widget.isLoadingCatchup)
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else if (widget.onDismissCatchup != null)
+                        IconButton(
+                          key: const Key('chat_catchup_dismiss'),
+                          onPressed: widget.onDismissCatchup,
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 26,
+                            minHeight: 26,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
+                  ),
+                  if (!widget.isLoadingCatchup &&
+                      widget.catchupBullets != null) ...[
+                    const SizedBox(height: 4),
+                    for (final bullet in widget.catchupBullets!)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Text(
+                          '• $bullet',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: scheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            )
+          else if (widget.unreadCount >= 3 && widget.onRequestCatchup != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.xs,
+                AppSpacing.md,
+                0,
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ActionChip(
+                  key: const Key('chat_catchup_button'),
+                  avatar: Icon(
+                    Icons.auto_awesome_motion_rounded,
+                    size: 16,
+                    color: scheme.primary,
+                  ),
+                  label: Text(
+                    'Сводка (${widget.unreadCount} непрочит.)',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onPressed: widget.onRequestCatchup,
+                ),
+              ),
+            ),
           Expanded(
             child: visibleMessages.isEmpty
                 ? _buildEmptyFeed(context)
@@ -822,6 +955,7 @@ class _ChatScreenState extends State<ChatScreen> {
           if (widget.twinNeedsOwnerReason != null &&
               widget.twinNeedsOwnerReason!.isNotEmpty)
             Container(
+              key: const Key('twin_needs_owner_banner'),
               width: double.infinity,
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.md,
@@ -843,7 +977,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
-                      'Двойник просит ваш ответ: ${widget.twinNeedsOwnerReason}',
+                      'Двойник передал вам вопрос: ${widget.twinNeedsOwnerReason}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.bodySmall?.copyWith(
@@ -853,6 +987,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                   if (widget.onDismissNeedsOwner != null)
                     IconButton(
+                      key: const Key('twin_needs_owner_dismiss'),
                       onPressed: widget.onDismissNeedsOwner,
                       icon: const Icon(Icons.close_rounded, size: 16),
                       color: ext.twinBadgeFg,
@@ -860,6 +995,52 @@ class _ChatScreenState extends State<ChatScreen> {
                       constraints: const BoxConstraints(
                         minWidth: 28,
                         minHeight: 28,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+            ),
+          if (widget.contextWhisperText != null &&
+              widget.contextWhisperText!.isNotEmpty)
+            Container(
+              key: const Key('context_whisper_pill'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                color: scheme.tertiaryContainer.withValues(alpha: 0.55),
+                border: Border(
+                  top: BorderSide(
+                    color: scheme.tertiary.withValues(alpha: 0.25),
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '💡 Память: ${widget.contextWhisperText}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: scheme.onTertiaryContainer,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  if (widget.onDismissContextWhisper != null)
+                    IconButton(
+                      key: const Key('context_whisper_dismiss'),
+                      onPressed: widget.onDismissContextWhisper,
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      color: scheme.onTertiaryContainer,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 26,
+                        minHeight: 26,
                       ),
                       visualDensity: VisualDensity.compact,
                     ),

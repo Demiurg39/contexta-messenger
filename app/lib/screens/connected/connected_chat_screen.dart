@@ -14,6 +14,7 @@ import '../../state/app_providers.dart';
 import '../../state/auth_controller.dart';
 import '../../state/chat_controller.dart';
 import '../../state/twin_memory_controller.dart';
+import '../../widgets/context_whisper_helper.dart';
 import '../../widgets/ghost_text_helper.dart';
 import '../chat/chat_screen.dart';
 import 'ui_mappers.dart';
@@ -36,6 +37,9 @@ class ConnectedChatScreen extends ConsumerStatefulWidget {
 class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
   String? _selectedThreadId;
   final Set<String> _transcribingIds = <String>{};
+  final Set<String> _dismissedWhisperMemoryIds = <String>{};
+  List<String>? _catchupBullets;
+  bool _isLoadingCatchup = false;
   String? _observedServerDraft;
   String? _acceptedServerDraft;
   bool _isSendingTyping = false;
@@ -50,6 +54,33 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       _selectedThreadId = null;
       _observedServerDraft = null;
       _acceptedServerDraft = null;
+      _dismissedWhisperMemoryIds.clear();
+      _catchupBullets = null;
+      _isLoadingCatchup = false;
+    }
+  }
+
+  Future<void> _handleRequestCatchup() async {
+    if (_isLoadingCatchup) return;
+    setState(() => _isLoadingCatchup = true);
+    try {
+      final result = await ref
+          .read(chatRepositoryProvider)
+          .getChatCatchup(chatId: widget.chatId);
+      if (!mounted) return;
+      if (result.bullets.isEmpty) {
+        setState(() => _isLoadingCatchup = false);
+        _showErrorSnackBar('В этом чате пока нет сообщений для сводки.');
+      } else {
+        setState(() {
+          _catchupBullets = result.bullets;
+          _isLoadingCatchup = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoadingCatchup = false);
+      _showErrorSnackBar('Не удалось создать сводку: $e');
     }
   }
 
@@ -327,6 +358,22 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
 
     final rawMessages =
         messagesAsync.asData?.value ?? const <rust.MessageDto>[];
+    String? latestIncomingText;
+    for (final m in rawMessages.reversed) {
+      if (currentUserId != null && m.senderId == currentUserId) continue;
+      final candidate = (m.text?.trim().isNotEmpty == true)
+          ? m.text!.trim()
+          : m.transcript?.trim();
+      if (candidate != null && candidate.isNotEmpty) {
+        latestIncomingText = candidate;
+        break;
+      }
+    }
+    final contextWhisper = matchContextWhisper(
+      latestIncomingText: latestIncomingText,
+      memories: chatInfo?.memories ?? const <rust.MemoryItemDto>[],
+      dismissedMemoryIds: _dismissedWhisperMemoryIds,
+    );
     final threadChips = buildThreadChips(
       knownThreads: knownThreads,
       messages: rawMessages,
@@ -403,6 +450,17 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       onDismissNeedsOwner: () => ref
           .read(twinAndFraudProvider.notifier)
           .clearNeedsOwner(widget.chatId),
+      contextWhisperText: contextWhisper?.content,
+      onDismissContextWhisper: contextWhisper == null
+          ? null
+          : () => setState(
+                () => _dismissedWhisperMemoryIds.add(contextWhisper.id.uuid),
+              ),
+      unreadCount: chat?.unreadCount ?? 0,
+      catchupBullets: _catchupBullets,
+      isLoadingCatchup: _isLoadingCatchup,
+      onRequestCatchup: _handleRequestCatchup,
+      onDismissCatchup: () => setState(() => _catchupBullets = null),
       onSendText: (text) => _sendWithOptionalReply(
         query: query,
         text: text,
@@ -519,8 +577,9 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
             if (context.mounted && context.canPop()) {
               context.pop();
             }
-          case ChatHeaderMenuAction.notifications:
           case ChatHeaderMenuAction.catchup:
+            await _handleRequestCatchup();
+          case ChatHeaderMenuAction.notifications:
             break;
         }
       },

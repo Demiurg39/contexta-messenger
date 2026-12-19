@@ -51,6 +51,7 @@ class ChatListItemModel {
     this.deliveryStatus = DeliveryStatus.read,
     this.isOnline = false,
     this.isTyping = false,
+    this.needsOwnerAttention = false,
   });
 
   final String id;
@@ -67,6 +68,7 @@ class ChatListItemModel {
   final DeliveryStatus deliveryStatus;
   final bool isOnline;
   final bool isTyping;
+  final bool needsOwnerAttention;
 }
 
 @immutable

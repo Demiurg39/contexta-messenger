@@ -190,7 +190,7 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
   @override
   Widget build(BuildContext context) {
     // Keep real-time event listeners active across navigation in Riverpod 3.
-    ref.watch(twinAndFraudProvider);
+    final twinState = ref.watch(twinAndFraudProvider);
     ref.watch(chatThreadsProvider);
     ref.watch(wsConnectionStateProvider);
     final presenceState = ref.watch(presenceAndTypingProvider);
@@ -210,6 +210,8 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
               c.id,
               excludeUserId: currentUserId,
             ),
+            needsOwnerAttention:
+                twinState.needsOwnerReasonForChat(c.id) != null,
           ),
         )
         .toList();

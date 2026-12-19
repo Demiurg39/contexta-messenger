@@ -78,6 +78,39 @@ class ChatListTile extends StatelessWidget {
                                   color: scheme.onSurfaceVariant,
                                 ),
                               ],
+                              if (item.needsOwnerAttention) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  key: Key('chat_needs_owner_badge_${item.id}'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: scheme.tertiaryContainer,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.priority_high_rounded,
+                                        size: 11,
+                                        color: scheme.onTertiaryContainer,
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Text(
+                                        'Нужен ответ',
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: scheme.onTertiaryContainer,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),

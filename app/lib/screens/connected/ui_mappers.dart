@@ -77,6 +77,7 @@ ui.FraudAlertModel mapFraudAlert(rust.FraudAlertDto alert) {
 ui.ChatListItemModel mapChatSummary(
   rust.ChatSummary chat, {
   bool isTyping = false,
+  bool needsOwnerAttention = false,
 }) {
   return ui.ChatListItemModel(
     id: chat.id.uuid,
@@ -90,6 +91,7 @@ ui.ChatListItemModel mapChatSummary(
     isTwinActive: chat.twinEnabled,
     isOnline: chat.kind == rust.ChatKind.direct && chat.isOnline,
     isTyping: isTyping,
+    needsOwnerAttention: needsOwnerAttention,
   );
 }
 
