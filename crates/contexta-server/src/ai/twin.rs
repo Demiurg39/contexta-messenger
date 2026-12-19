@@ -396,36 +396,6 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
         return;
     }
 
-    // Load Layer 2 peer profile once (sender of `incoming`).
-    let peer_profile = sqlx::query!(
-        r#"
-        SELECT
-            COALESCE(display_name, first_name, username, phone) AS "name!",
-            gender,
-            bio
-        FROM users
-        WHERE id = $1
-        "#,
-        incoming.sender_id
-    )
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
-
-    let peer_name = peer_profile
-        .as_ref()
-        .map(|p| p.name.clone())
-        .unwrap_or_else(|| "Собеседник".to_owned());
-    let peer_gender = peer_profile
-        .as_ref()
-        .map(|p| UserGender::from_str_lossy(&p.gender))
-        .unwrap_or(UserGender::Unspecified);
-    let peer_bio = peer_profile
-        .as_ref()
-        .and_then(|p| p.bio.clone())
-        .unwrap_or_default();
-
     for candidate in candidates {
         let Ok(mode) = parse_twin_mode(&candidate.mode) else {
             continue;
@@ -539,310 +509,19 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
             }
         }
 
-        // === LAYER 1: Owner Identity, Persona Rules, Public Facts, Style & Accepted Feedback ===
-        let owner_profile = sqlx::query!(
-            r#"
-            SELECT
-                COALESCE(display_name, first_name, username, phone) AS "name!",
-                gender,
-                bio
-            FROM users
-            WHERE id = $1
-            "#,
-            target_user_id
-        )
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten();
-
-        let owner_name = owner_profile
-            .as_ref()
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| "Владелец".to_owned());
-        let owner_gender = owner_profile
-            .as_ref()
-            .map(|p| UserGender::from_str_lossy(&p.gender))
-            .unwrap_or(UserGender::Unspecified);
-        let owner_bio = owner_profile
-            .as_ref()
-            .and_then(|p| p.bio.clone())
-            .unwrap_or_default();
-
-        let persona = sqlx::query!(
-            r#"
-            SELECT style_rules, public_facts
-            FROM user_personas
-            WHERE user_id = $1
-            "#,
-            target_user_id
-        )
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten();
-
-        // Compute purely numeric texting style statistics across all the owner's human messages
-        // (zero raw text from other chats enters the prompt — preventing cross-chat secret leaks).
-        let global_style_texts: Vec<String> = sqlx::query!(
-            r#"
-            SELECT COALESCE(text, transcript) AS content
-            FROM messages
-            WHERE sender_id = $1
-              AND sent_by_twin = FALSE
-              AND deleted_at IS NULL
-              AND (text IS NOT NULL OR transcript IS NOT NULL)
-            ORDER BY created_at DESC
-            LIMIT $2
-            "#,
-            target_user_id,
-            USER_STYLE_SAMPLE_LIMIT
-        )
-        .fetch_all(&state.db)
-        .await
-        .map(|rows| {
-            rows.into_iter()
-                .filter_map(|r| r.content)
-                .filter(|s| !s.trim().is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
-        let style_profile = analyze_user_style(&global_style_texts);
-
-        // Strictly scope raw few-shot message examples to the CURRENT chat only so raw secrets or
-        // private details from other chats can NEVER leak into this chat's prompt.
-        let style_samples: Vec<String> = sqlx::query!(
-            r#"
-            SELECT COALESCE(text, transcript) AS content
-            FROM messages
-            WHERE chat_id = $1
-              AND sender_id = $2
-              AND sent_by_twin = FALSE
-              AND deleted_at IS NULL
-              AND (text IS NOT NULL OR transcript IS NOT NULL)
-            ORDER BY created_at DESC
-            LIMIT $3
-            "#,
+        // === Build Three-Layer Context & Generate Decision ===
+        let decision = match generate_twin_decision_for_user(
+            state,
             incoming.chat_id,
             target_user_id,
-            USER_STYLE_SAMPLE_LIMIT
+            Some(incoming.sender_id),
+            &candidate.persona_prompt,
+            Some(text),
+            None,
         )
-        .fetch_all(&state.db)
         .await
-        .map(|rows| {
-            rows.into_iter()
-                .filter_map(|r| r.content)
-                .filter(|s| !s.trim().is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
-
-        // Scope accepted Ghost-Text examples to the current chat as well to prevent cross-chat leakage.
-        let accepted_examples: Vec<String> = sqlx::query!(
-            r#"
-            SELECT suggested_text
-            FROM twin_feedback
-            WHERE user_id = $1
-              AND chat_id = $2
-              AND outcome = 'accepted'
-            ORDER BY created_at DESC
-            LIMIT $3
-            "#,
-            target_user_id,
-            incoming.chat_id,
-            ACCEPTED_FEEDBACK_LIMIT
-        )
-        .fetch_all(&state.db)
-        .await
-        .map(|rows| rows.into_iter().map(|r| r.suggested_text).collect())
-        .unwrap_or_default();
-
-        // === LAYER 2: Relationship Context with Peer ===
-        let relationship = sqlx::query!(
-            r#"
-            SELECT role_label, formality, tone_notes
-            FROM relationship_contexts
-            WHERE user_id = $1 AND peer_id = $2
-            "#,
-            target_user_id,
-            incoming.sender_id
-        )
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten();
-
-        // === LAYER 3: Current Chat History + Current Chat Memories + SQL-Isolated Cross-Chat Shareable Memories ===
-        let recent_chat_rows = sqlx::query!(
-            r#"
-            SELECT
-                m.sender_id,
-                m.text,
-                m.transcript,
-                COALESCE(u.display_name, u.first_name, u.username, u.phone) AS "sender_name!"
-            FROM messages m
-            INNER JOIN users u ON u.id = m.sender_id
-            WHERE m.chat_id = $1
-              AND m.deleted_at IS NULL
-              AND (m.text IS NOT NULL OR m.transcript IS NOT NULL)
-            ORDER BY m.created_at DESC
-            LIMIT 12
-            "#,
-            incoming.chat_id
-        )
-        .fetch_all(&state.db)
-        .await
-        .unwrap_or_default();
-
-        let recent_chat_lines: Vec<String> = recent_chat_rows
-            .into_iter()
-            .rev()
-            .filter_map(|r| {
-                let body = r.text.or(r.transcript)?;
-                let trimmed = body.trim();
-                if trimmed.is_empty() {
-                    return None;
-                }
-                let role = if r.sender_id == target_user_id {
-                    format!("ME ({owner_name})")
-                } else {
-                    format!("PEER ({})", r.sender_name)
-                };
-                Some(format!("{role}: {trimmed}"))
-            })
-            .collect();
-
-        let current_chat_memories: Vec<String> = sqlx::query!(
-            r#"
-            SELECT kind, content, due_at
-            FROM chat_memories
-            WHERE chat_id = $1
-            ORDER BY created_at DESC
-            LIMIT 12
-            "#,
-            incoming.chat_id
-        )
-        .fetch_all(&state.db)
-        .await
-        .map(|rows| {
-            rows.into_iter()
-                .map(|r| match r.due_at {
-                    Some(dt) => format!("[{}] {} (due {})", r.kind, r.content, dt.to_rfc3339()),
-                    None => format!("[{}] {}", r.kind, r.content),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-        // STRICT SQL PRIVACY ISOLATION: ONLY `visibility = 'shareable'` from other chats!
-        let cross_chat_shareable: Vec<String> =
-            fetch_cross_chat_shareable_memories(&state.db, target_user_id, incoming.chat_id)
-                .await
-                .unwrap_or_default()
-                .into_iter()
-                .map(|r| match r.due_at {
-                    Some(dt) => format!("[{}] {} (due {})", r.kind, r.content, dt.to_rfc3339()),
-                    None => format!("[{}] {}", r.kind, r.content),
-                })
-                .collect();
-
-        let persona_style_rules = persona
-            .as_ref()
-            .map(|p| p.style_rules.as_str())
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("(none yet)");
-        let persona_public_facts = persona
-            .as_ref()
-            .map(|p| p.public_facts.to_string())
-            .unwrap_or_else(|| "[]".to_owned());
-
-        let relationship_block = match relationship {
-            Some(rel) => format!(
-                "role={}, formality={}, tone_notes={}",
-                if rel.role_label.is_empty() {
-                    "unspecified"
-                } else {
-                    &rel.role_label
-                },
-                rel.formality,
-                if rel.tone_notes.is_empty() {
-                    "none"
-                } else {
-                    &rel.tone_notes
-                }
-            ),
-            None => "role=unspecified, formality=casual, tone_notes=none".to_owned(),
-        };
-
-        let gender_guidance = format_gender_guidance(owner_gender, peer_gender);
-
-        let user_prompt = format!(
-            "=== LAYER 1: OWNER IDENTITY & STYLE ===\n\
-             Owner: {owner_name} (gender={}; bio={})\n\
-             Owner custom persona instructions: {}\n\
-             Learned style rules: {persona_style_rules}\n\
-             Public facts: {persona_public_facts}\n\
-             Computed texting style: {}\n\
-             Recent messages by owner (for tone/style):\n{}\n\
-             Previously accepted ghost-text drafts:\n{}\n\n\
-             === LAYER 2: PEER & RELATIONSHIP ===\n\
-             Peer: {peer_name} (gender={}; bio={})\n\
-             Relationship context: {relationship_block}\n\
-             Grammatical gender rules:\n{gender_guidance}\n\n\
-             === LAYER 3: GROUNDED MEMORY & CONVERSATION ===\n\
-             Current chat memories:\n{}\n\
-             Shareable facts from owner's other chats:\n{}\n\
-             Recent conversation in this chat:\n{}\n\n\
-             Latest incoming message from {peer_name}:\n{text}\n\n\
-             Respond with strict JSON ONLY: {{\"should_reply\": bool, \"reply\": string|null, \"needs_owner\": bool, \"handoff_reason\": string|null}}",
-            owner_gender.as_str(),
-            if owner_bio.is_empty() { "none" } else { &owner_bio },
-            if candidate.persona_prompt.is_empty() {
-                "Reply naturally in the owner's tone."
-            } else {
-                &candidate.persona_prompt
-            },
-            style_profile.format_summary(),
-            if style_samples.is_empty() {
-                "(none)".to_owned()
-            } else {
-                style_samples
-                    .iter()
-                    .map(|s| format!("- {s}"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            },
-            if accepted_examples.is_empty() {
-                "(none)".to_owned()
-            } else {
-                accepted_examples
-                    .iter()
-                    .map(|s| format!("- {s}"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            },
-            peer_gender.as_str(),
-            if peer_bio.is_empty() { "none" } else { &peer_bio },
-            if current_chat_memories.is_empty() {
-                "(none)".to_owned()
-            } else {
-                current_chat_memories.join("\n")
-            },
-            if cross_chat_shareable.is_empty() {
-                "(none)".to_owned()
-            } else {
-                cross_chat_shareable.join("\n")
-            },
-            recent_chat_lines.join("\n"),
-        );
-
-        let llm_resp = match state
-            .ai
-            .llm
-            .complete_json(TWIN_SYSTEM_PROMPT, &user_prompt)
-            .await
         {
-            Ok(val) => val,
+            Ok(d) => d,
             Err(AiError::Disabled) => return,
             Err(err) => {
                 tracing::warn!(
@@ -854,8 +533,6 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
                 continue;
             }
         };
-
-        let decision = parse_twin_decision(&llm_resp);
 
         if !decision.should_reply || decision.reply.is_none() {
             if decision.needs_owner {
@@ -968,6 +645,370 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
             TwinRoute::Skip => {}
         }
     }
+}
+
+/// Runs the shared Three-Layer Memory, gender-aware, SQL-isolated Digital Twin suggestion
+/// pipeline for `target_user_id` inside `chat_id`. Used by both background reactive routing
+/// (`process_digital_twin`) and the on-demand `POST /api/v1/chats/{id}/twin/suggest` endpoint.
+pub async fn generate_twin_decision_for_user(
+    state: &AppState,
+    chat_id: Uuid,
+    target_user_id: Uuid,
+    peer_user_id: Option<Uuid>,
+    persona_prompt: &str,
+    latest_incoming_text: Option<&str>,
+    draft_prefix: Option<&str>,
+) -> Result<TwinDecision, AiError> {
+    // === LAYER 1: Owner Identity, Persona Rules, Public Facts, Style & Accepted Feedback ===
+    let owner_profile = sqlx::query!(
+        r#"
+        SELECT
+            COALESCE(display_name, first_name, username, phone) AS "name!",
+            gender,
+            bio
+        FROM users
+        WHERE id = $1
+        "#,
+        target_user_id
+    )
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+
+    let owner_name = owner_profile
+        .as_ref()
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| "Владелец".to_owned());
+    let owner_gender = owner_profile
+        .as_ref()
+        .map(|p| UserGender::from_str_lossy(&p.gender))
+        .unwrap_or(UserGender::Unspecified);
+    let owner_bio = owner_profile
+        .as_ref()
+        .and_then(|p| p.bio.clone())
+        .unwrap_or_default();
+
+    let persona = sqlx::query!(
+        r#"
+        SELECT style_rules, public_facts
+        FROM user_personas
+        WHERE user_id = $1
+        "#,
+        target_user_id
+    )
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+
+    // Compute purely numeric texting style statistics across all the owner's human messages
+    // (zero raw text from other chats enters the prompt — preventing cross-chat secret leaks).
+    let global_style_texts: Vec<String> = sqlx::query!(
+        r#"
+        SELECT COALESCE(text, transcript) AS content
+        FROM messages
+        WHERE sender_id = $1
+          AND sent_by_twin = FALSE
+          AND deleted_at IS NULL
+          AND (text IS NOT NULL OR transcript IS NOT NULL)
+        ORDER BY created_at DESC
+        LIMIT $2
+        "#,
+        target_user_id,
+        USER_STYLE_SAMPLE_LIMIT
+    )
+    .fetch_all(&state.db)
+    .await
+    .map(|rows| {
+        rows.into_iter()
+            .filter_map(|r| r.content)
+            .filter(|s| !s.trim().is_empty())
+            .collect()
+    })
+    .unwrap_or_default();
+    let style_profile = analyze_user_style(&global_style_texts);
+
+    // Strictly scope raw few-shot message examples to the CURRENT chat only so raw secrets or
+    // private details from other chats can NEVER leak into this chat's prompt.
+    let style_samples: Vec<String> = sqlx::query!(
+        r#"
+        SELECT COALESCE(text, transcript) AS content
+        FROM messages
+        WHERE chat_id = $1
+          AND sender_id = $2
+          AND sent_by_twin = FALSE
+          AND deleted_at IS NULL
+          AND (text IS NOT NULL OR transcript IS NOT NULL)
+        ORDER BY created_at DESC
+        LIMIT $3
+        "#,
+        chat_id,
+        target_user_id,
+        USER_STYLE_SAMPLE_LIMIT
+    )
+    .fetch_all(&state.db)
+    .await
+    .map(|rows| {
+        rows.into_iter()
+            .filter_map(|r| r.content)
+            .filter(|s| !s.trim().is_empty())
+            .collect()
+    })
+    .unwrap_or_default();
+
+    // Scope accepted Ghost-Text examples to the current chat as well to prevent cross-chat leakage.
+    let accepted_examples: Vec<String> = sqlx::query!(
+        r#"
+        SELECT suggested_text
+        FROM twin_feedback
+        WHERE user_id = $1
+          AND chat_id = $2
+          AND outcome = 'accepted'
+        ORDER BY created_at DESC
+        LIMIT $3
+        "#,
+        target_user_id,
+        chat_id,
+        ACCEPTED_FEEDBACK_LIMIT
+    )
+    .fetch_all(&state.db)
+    .await
+    .map(|rows| rows.into_iter().map(|r| r.suggested_text).collect())
+    .unwrap_or_default();
+
+    // === LAYER 2: Peer Identity & Relationship Context ===
+    let peer_profile = match peer_user_id {
+        Some(pid) => sqlx::query!(
+            r#"
+            SELECT
+                COALESCE(display_name, first_name, username, phone) AS "name!",
+                gender,
+                bio
+            FROM users
+            WHERE id = $1
+            "#,
+            pid
+        )
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten(),
+        None => None,
+    };
+
+    let peer_name = peer_profile
+        .as_ref()
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| "Собеседник".to_owned());
+    let peer_gender = peer_profile
+        .as_ref()
+        .map(|p| UserGender::from_str_lossy(&p.gender))
+        .unwrap_or(UserGender::Unspecified);
+    let peer_bio = peer_profile
+        .as_ref()
+        .and_then(|p| p.bio.clone())
+        .unwrap_or_default();
+
+    let relationship = match peer_user_id {
+        Some(pid) => sqlx::query!(
+            r#"
+            SELECT role_label, formality, tone_notes
+            FROM relationship_contexts
+            WHERE user_id = $1 AND peer_id = $2
+            "#,
+            target_user_id,
+            pid
+        )
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten(),
+        None => None,
+    };
+
+    // === LAYER 3: Current Chat History + Current Chat Memories + SQL-Isolated Cross-Chat Shareable Memories ===
+    let recent_chat_rows = sqlx::query!(
+        r#"
+        SELECT
+            m.sender_id,
+            m.text,
+            m.transcript,
+            COALESCE(u.display_name, u.first_name, u.username, u.phone) AS "sender_name!"
+        FROM messages m
+        INNER JOIN users u ON u.id = m.sender_id
+        WHERE m.chat_id = $1
+          AND m.deleted_at IS NULL
+          AND (m.text IS NOT NULL OR m.transcript IS NOT NULL)
+        ORDER BY m.created_at DESC
+        LIMIT 12
+        "#,
+        chat_id
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let recent_chat_lines: Vec<String> = recent_chat_rows
+        .into_iter()
+        .rev()
+        .filter_map(|r| {
+            let body = r.text.or(r.transcript)?;
+            let trimmed = body.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            let role = if r.sender_id == target_user_id {
+                format!("ME ({owner_name})")
+            } else {
+                format!("PEER ({})", r.sender_name)
+            };
+            Some(format!("{role}: {trimmed}"))
+        })
+        .collect();
+
+    let current_chat_memories: Vec<String> = sqlx::query!(
+        r#"
+        SELECT kind, content, due_at
+        FROM chat_memories
+        WHERE chat_id = $1
+        ORDER BY created_at DESC
+        LIMIT 12
+        "#,
+        chat_id
+    )
+    .fetch_all(&state.db)
+    .await
+    .map(|rows| {
+        rows.into_iter()
+            .map(|r| match r.due_at {
+                Some(dt) => format!("[{}] {} (due {})", r.kind, r.content, dt.to_rfc3339()),
+                None => format!("[{}] {}", r.kind, r.content),
+            })
+            .collect()
+    })
+    .unwrap_or_default();
+
+    // STRICT SQL PRIVACY ISOLATION: ONLY `visibility = 'shareable'` from other chats!
+    let cross_chat_shareable: Vec<String> =
+        fetch_cross_chat_shareable_memories(&state.db, target_user_id, chat_id)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| match r.due_at {
+                Some(dt) => format!("[{}] {} (due {})", r.kind, r.content, dt.to_rfc3339()),
+                None => format!("[{}] {}", r.kind, r.content),
+            })
+            .collect();
+
+    let persona_style_rules = persona
+        .as_ref()
+        .map(|p| p.style_rules.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("(none yet)");
+    let persona_public_facts = persona
+        .as_ref()
+        .map(|p| p.public_facts.to_string())
+        .unwrap_or_else(|| "[]".to_owned());
+
+    let relationship_block = match relationship {
+        Some(rel) => format!(
+            "role={}, formality={}, tone_notes={}",
+            if rel.role_label.is_empty() {
+                "unspecified"
+            } else {
+                &rel.role_label
+            },
+            rel.formality,
+            if rel.tone_notes.is_empty() {
+                "none"
+            } else {
+                &rel.tone_notes
+            }
+        ),
+        None => "role=unspecified, formality=casual, tone_notes=none".to_owned(),
+    };
+
+    let gender_guidance = format_gender_guidance(owner_gender, peer_gender);
+    let prefix_instruction = match draft_prefix.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(prefix) => format!(
+            "\nOwner's partial draft prefix (continue seamlessly starting with this exact prefix):\n{prefix}\n"
+        ),
+        None => String::new(),
+    };
+    let latest_incoming_block = match latest_incoming_text.map(str::trim).filter(|s| !s.is_empty())
+    {
+        Some(incoming) => format!("Latest incoming message from {peer_name}:\n{incoming}"),
+        None => format!("Generate a helpful next message or reply to {peer_name} based on the conversation above."),
+    };
+
+    let user_prompt = format!(
+        "=== LAYER 1: OWNER IDENTITY & STYLE ===\n\
+         Owner: {owner_name} (gender={}; bio={})\n\
+         Owner custom persona instructions: {}\n\
+         Learned style rules: {persona_style_rules}\n\
+         Public facts: {persona_public_facts}\n\
+         Computed texting style: {}\n\
+         Recent messages by owner (for tone/style):\n{}\n\
+         Previously accepted ghost-text drafts:\n{}\n\n\
+         === LAYER 2: PEER & RELATIONSHIP ===\n\
+         Peer: {peer_name} (gender={}; bio={})\n\
+         Relationship context: {relationship_block}\n\
+         Grammatical gender rules:\n{gender_guidance}\n\n\
+         === LAYER 3: GROUNDED MEMORY & CONVERSATION ===\n\
+         Current chat memories:\n{}\n\
+         Shareable facts from owner's other chats:\n{}\n\
+         Recent conversation in this chat:\n{}\n\n\
+         {latest_incoming_block}\n{prefix_instruction}\n\
+         Respond with strict JSON ONLY: {{\"should_reply\": bool, \"reply\": string|null, \"needs_owner\": bool, \"handoff_reason\": string|null}}",
+        owner_gender.as_str(),
+        if owner_bio.is_empty() { "none" } else { &owner_bio },
+        if persona_prompt.is_empty() {
+            "Reply naturally in the owner's tone."
+        } else {
+            persona_prompt
+        },
+        style_profile.format_summary(),
+        if style_samples.is_empty() {
+            "(none)".to_owned()
+        } else {
+            style_samples
+                .iter()
+                .map(|s| format!("- {s}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        },
+        if accepted_examples.is_empty() {
+            "(none)".to_owned()
+        } else {
+            accepted_examples
+                .iter()
+                .map(|s| format!("- {s}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        },
+        peer_gender.as_str(),
+        if peer_bio.is_empty() { "none" } else { &peer_bio },
+        if current_chat_memories.is_empty() {
+            "(none)".to_owned()
+        } else {
+            current_chat_memories.join("\n")
+        },
+        if cross_chat_shareable.is_empty() {
+            "(none)".to_owned()
+        } else {
+            cross_chat_shareable.join("\n")
+        },
+        recent_chat_lines.join("\n"),
+    );
+
+    let llm_resp = state
+        .ai
+        .llm
+        .complete_json(TWIN_SYSTEM_PROMPT, &user_prompt)
+        .await?;
+
+    Ok(parse_twin_decision(&llm_resp))
 }
 
 async fn insert_twin_message(

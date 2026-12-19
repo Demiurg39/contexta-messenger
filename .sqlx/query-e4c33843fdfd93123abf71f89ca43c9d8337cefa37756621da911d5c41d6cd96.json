@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT suggested_text\n            FROM twin_feedback\n            WHERE user_id = $1\n              AND chat_id = $2\n              AND outcome = 'accepted'\n            ORDER BY created_at DESC\n            LIMIT $3\n            ",
+  "query": "\n        SELECT suggested_text\n        FROM twin_feedback\n        WHERE user_id = $1\n          AND chat_id = $2\n          AND outcome = 'accepted'\n        ORDER BY created_at DESC\n        LIMIT $3\n        ",
   "describe": {
     "columns": [
       {
@@ -26,5 +26,5 @@
       false
     ]
   },
-  "hash": "9ff762b5d54b89cca35f492b74ad5e49aa08770684b0837cd4028cd0b0ce35c8"
+  "hash": "e4c33843fdfd93123abf71f89ca43c9d8337cefa37756621da911d5c41d6cd96"
 }

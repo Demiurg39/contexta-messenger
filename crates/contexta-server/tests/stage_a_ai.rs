@@ -31,6 +31,7 @@ use contexta_server::messages;
 use contexta_server::sms::ConsoleSmsProvider;
 use contexta_server::state::AppState;
 use contexta_server::storage::LocalDiskStorage;
+use contexta_server::twin::SuggestTwinDraftResponse;
 use contexta_server::twin_feedback::TwinFeedbackResponse;
 use contexta_server::ws::WsHub;
 use futures_util::{SinkExt, StreamExt};
@@ -692,4 +693,64 @@ async fn twin_needs_owner_handoff_on_missing_fact() {
         }
         other => panic!("expected TwinNeedsOwner, got {other:?}"),
     }
+}
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn on_demand_twin_suggest_endpoint_respects_membership_prefix_and_isolation() {
+    let mock = MockAiProvider::new().with_json_response(
+        "partial draft prefix",
+        json!({
+            "should_reply": true,
+            "reply": "Буду в офисе во вторник с 11:00",
+            "needs_owner": false,
+            "handoff_reason": null
+        }),
+    );
+    let (state, _dir) = setup_state(mock).await;
+    let app = build_router(state.clone());
+
+    let (owner, owner_tok, _) = seed_user(&state, "Timur", "male").await;
+    let (peer, _, _) = seed_user(&state, "Aigerim", "female").await;
+    let (_outsider, outsider_tok, _) = seed_user(&state, "Outsider", "male").await;
+
+    let chat_id = seed_direct_chat(&state, owner, peer).await;
+
+    sqlx::query!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', 'Во сколько ты будешь во вторник?')",
+        chat_id,
+        peer
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    // Non-member MUST be rejected (404 so chat existence is not leaked)
+    let (status_denied, _) = send_authed_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/chats/{chat_id}/twin/suggest"),
+        &outsider_tok,
+        Some(json!({ "draft_prefix": "Буду в офисе" })),
+    )
+    .await;
+    assert_eq!(status_denied, StatusCode::NOT_FOUND);
+
+    // Authenticated member receives on-demand suggestion respecting draft_prefix
+    let (status_ok, body) = send_authed_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/chats/{chat_id}/twin/suggest"),
+        &owner_tok,
+        Some(json!({ "draft_prefix": "Буду в офисе" })),
+    )
+    .await;
+    assert_eq!(status_ok, StatusCode::OK);
+    let parsed: SuggestTwinDraftResponse = serde_json::from_value(body).expect("suggest resp");
+    assert_eq!(
+        parsed.suggestion.as_deref(),
+        Some("Буду в офисе во вторник с 11:00")
+    );
+    assert!(!parsed.needs_owner);
+    assert!(parsed.handoff_reason.is_none());
 }

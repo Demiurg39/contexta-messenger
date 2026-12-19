@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT persona_prompt\n        FROM twin_settings\n        WHERE user_id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "persona_prompt",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "twin_settings",
+            "name": "persona_prompt"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1a8c3844c0a3e7cd50bb31c6fdd71293659a0cf0fdc2b8cdcfb678a69e1f3893"
+}

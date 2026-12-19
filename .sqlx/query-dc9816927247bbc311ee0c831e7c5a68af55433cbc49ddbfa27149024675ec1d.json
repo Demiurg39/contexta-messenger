@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT\n                m.sender_id,\n                m.text,\n                m.transcript,\n                COALESCE(u.display_name, u.first_name, u.username, u.phone) AS \"sender_name!\"\n            FROM messages m\n            INNER JOIN users u ON u.id = m.sender_id\n            WHERE m.chat_id = $1\n              AND m.deleted_at IS NULL\n              AND (m.text IS NOT NULL OR m.transcript IS NOT NULL)\n            ORDER BY m.created_at DESC\n            LIMIT 12\n            ",
+  "query": "\n        SELECT\n            m.sender_id,\n            m.text,\n            m.transcript,\n            COALESCE(u.display_name, u.first_name, u.username, u.phone) AS \"sender_name!\"\n        FROM messages m\n        INNER JOIN users u ON u.id = m.sender_id\n        WHERE m.chat_id = $1\n          AND m.deleted_at IS NULL\n          AND (m.text IS NOT NULL OR m.transcript IS NOT NULL)\n        ORDER BY m.created_at DESC\n        LIMIT 12\n        ",
   "describe": {
     "columns": [
       {
@@ -55,5 +55,5 @@
       null
     ]
   },
-  "hash": "dbdce82d23c33534862251fd52b8854ed708970f59851dbc59b34727140edc19"
+  "hash": "dc9816927247bbc311ee0c831e7c5a68af55433cbc49ddbfa27149024675ec1d"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT kind, content, due_at\n            FROM chat_memories\n            WHERE chat_id = $1\n            ORDER BY created_at DESC\n            LIMIT 12\n            ",
+  "query": "\n        SELECT kind, content, due_at\n        FROM chat_memories\n        WHERE chat_id = $1\n        ORDER BY created_at DESC\n        LIMIT 12\n        ",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       true
     ]
   },
-  "hash": "0b594813740caab654d86f27f19a955afb71701621ee26295540fcbefe02a4ca"
+  "hash": "d4db49adb375136789a2b53068c82ffe3d4365eca3506dc1640a81c646756ff8"
 }

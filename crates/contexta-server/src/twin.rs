@@ -1,6 +1,6 @@
 //! Digital twin configuration and push notification device token endpoints.
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{NaiveTime, Utc};
@@ -8,7 +8,10 @@ use contexta_common::{TwinMode, TwinSettingsDto};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::ai::traits::AiError;
+use crate::ai::twin::generate_twin_decision_for_user;
 use crate::auth::AuthUser;
+use crate::chats;
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -45,13 +48,29 @@ pub struct DeviceTokenResponse {
     pub token: String,
 }
 
-/// Builds the `/api/v1/twin/settings` and `/api/v1/devices` sub-router.
+/// Request payload for `POST /api/v1/chats/{id}/twin/suggest`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct SuggestTwinDraftRequest {
+    #[serde(default)]
+    pub draft_prefix: Option<String>,
+}
+
+/// Response payload for `POST /api/v1/chats/{id}/twin/suggest`.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct SuggestTwinDraftResponse {
+    pub suggestion: Option<String>,
+    pub needs_owner: bool,
+    pub handoff_reason: Option<String>,
+}
+
+/// Builds the `/api/v1/twin/settings`, `/api/v1/chats/{id}/twin/suggest`, and `/api/v1/devices` sub-router.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route(
             "/api/v1/twin/settings",
             get(get_twin_settings).put(put_twin_settings),
         )
+        .route("/api/v1/chats/{id}/twin/suggest", post(suggest_twin_draft))
         .route("/api/v1/devices", post(register_device))
 }
 
@@ -240,6 +259,105 @@ async fn put_twin_settings(
     }))
 }
 
+async fn suggest_twin_draft(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(chat_id): Path<Uuid>,
+    payload: Option<Json<SuggestTwinDraftRequest>>,
+) -> Result<Json<SuggestTwinDraftResponse>, ApiError> {
+    let _ = chats::ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
+
+    let draft_prefix = payload
+        .and_then(|Json(p)| p.draft_prefix)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+
+    let persona_prompt = sqlx::query!(
+        r#"
+        SELECT persona_prompt
+        FROM twin_settings
+        WHERE user_id = $1
+        "#,
+        auth.user_id
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .map(|r| r.persona_prompt)
+    .unwrap_or_default();
+
+    let latest_peer_msg = sqlx::query!(
+        r#"
+        SELECT sender_id, COALESCE(text, transcript) AS content
+        FROM messages
+        WHERE chat_id = $1
+          AND sender_id <> $2
+          AND deleted_at IS NULL
+          AND (text IS NOT NULL OR transcript IS NOT NULL)
+        ORDER BY created_at DESC
+        LIMIT 1
+        "#,
+        chat_id,
+        auth.user_id
+    )
+    .fetch_optional(&state.db)
+    .await?;
+
+    let (peer_user_id, latest_incoming_text) = match latest_peer_msg {
+        Some(row) => (Some(row.sender_id), row.content),
+        None => {
+            let fallback_peer = sqlx::query!(
+                r#"
+                SELECT user_id
+                FROM chat_members
+                WHERE chat_id = $1 AND user_id <> $2
+                LIMIT 1
+                "#,
+                chat_id,
+                auth.user_id
+            )
+            .fetch_optional(&state.db)
+            .await?
+            .map(|r| r.user_id);
+            (fallback_peer, None)
+        }
+    };
+
+    match generate_twin_decision_for_user(
+        &state,
+        chat_id,
+        auth.user_id,
+        peer_user_id,
+        &persona_prompt,
+        latest_incoming_text.as_deref(),
+        draft_prefix.as_deref(),
+    )
+    .await
+    {
+        Ok(decision) => Ok(Json(SuggestTwinDraftResponse {
+            suggestion: if decision.should_reply {
+                decision.reply
+            } else {
+                None
+            },
+            needs_owner: decision.needs_owner,
+            handoff_reason: decision.handoff_reason,
+        })),
+        Err(AiError::Disabled) => Ok(Json(SuggestTwinDraftResponse {
+            suggestion: None,
+            needs_owner: false,
+            handoff_reason: None,
+        })),
+        Err(err) => {
+            tracing::warn!(%chat_id, user_id = %auth.user_id, error = %err, "on-demand twin suggestion failed");
+            Ok(Json(SuggestTwinDraftResponse {
+                suggestion: None,
+                needs_owner: false,
+                handoff_reason: None,
+            }))
+        }
+    }
+}
+
 async fn register_device(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -308,5 +426,26 @@ mod tests {
             let s = twin_mode_to_str(mode);
             assert_eq!(parse_twin_mode(s).expect("parse mode"), mode);
         }
+    }
+
+    #[test]
+    fn suggest_twin_draft_dto_roundtrips_json() {
+        let req: SuggestTwinDraftRequest =
+            serde_json::from_str(r#"{"draft_prefix":"Буду в офисе"}"#).expect("parse req");
+        assert_eq!(req.draft_prefix.as_deref(), Some("Буду в офисе"));
+
+        let empty_req: SuggestTwinDraftRequest =
+            serde_json::from_str(r#"{}"#).expect("parse empty req");
+        assert!(empty_req.draft_prefix.is_none());
+
+        let resp = SuggestTwinDraftResponse {
+            suggestion: Some("Буду в офисе во вторник в 11:00".to_owned()),
+            needs_owner: false,
+            handoff_reason: None,
+        };
+        let json = serde_json::to_string(&resp).expect("serialize resp");
+        let decoded: SuggestTwinDraftResponse =
+            serde_json::from_str(&json).expect("deserialize resp");
+        assert_eq!(decoded, resp);
     }
 }
