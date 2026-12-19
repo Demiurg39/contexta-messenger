@@ -648,7 +648,11 @@ impl ApiClient {
         text: String,
     ) -> Result<MessageDto, ContextaError> {
         let req = self
-            .build_request(Method::PATCH, &format!("/api/v1/messages/{message_id}"), &[])
+            .build_request(
+                Method::PATCH,
+                &format!("/api/v1/messages/{message_id}"),
+                &[],
+            )
             .await?
             .json(&EditMessageBody { text });
         self.send_json(req).await

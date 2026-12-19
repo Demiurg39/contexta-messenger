@@ -98,7 +98,9 @@ pub async fn suggest_local_completion(
     }
     let parsed_chat_id = parse_chat_id(&chat_id)?;
     let ctx = ClientRuntime::global().context().await?;
-    ctx.db.suggest_local_completion(parsed_chat_id, prefix).await
+    ctx.db
+        .suggest_local_completion(parsed_chat_id, prefix)
+        .await
 }
 
 /// Dismisses a fraud alert so it is no longer shown as active.

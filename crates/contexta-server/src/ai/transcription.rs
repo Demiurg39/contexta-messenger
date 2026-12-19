@@ -103,13 +103,8 @@ pub async fn transcribe_voice_message(
                 error = %err,
                 "failed to read voice bytes from storage"
             );
-            broadcast_transcription_failed(
-                state,
-                chat_id,
-                message_id,
-                "Failed to read audio file",
-            )
-            .await;
+            broadcast_transcription_failed(state, chat_id, message_id, "Failed to read audio file")
+                .await;
             return None;
         }
     };
@@ -144,13 +139,8 @@ pub async fn transcribe_voice_message(
 
     let transcript = sanitize_transcript(&raw_transcript);
     if transcript.is_empty() {
-        broadcast_transcription_failed(
-            state,
-            chat_id,
-            message_id,
-            "No speech detected in audio",
-        )
-        .await;
+        broadcast_transcription_failed(state, chat_id, message_id, "No speech detected in audio")
+            .await;
         return None;
     }
 
@@ -202,6 +192,9 @@ mod tests {
             "Встреча в 18:00 окей"
         );
         assert_eq!(sanitize_transcript("<|speaker:0|>   <|end|>"), "");
-        assert_eq!(sanitize_transcript("Обычный текст без тегов"), "Обычный текст без тегов");
+        assert_eq!(
+            sanitize_transcript("Обычный текст без тегов"),
+            "Обычный текст без тегов"
+        );
     }
 }

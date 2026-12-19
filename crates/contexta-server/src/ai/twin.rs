@@ -1096,7 +1096,9 @@ pub async fn generate_twin_decision_for_user(
 
     let mut decision = parse_twin_decision(&llm_resp);
     if let (Some(prefix), Some(reply)) = (
-        draft_prefix.map(str::trim_start).filter(|s| !s.trim().is_empty()),
+        draft_prefix
+            .map(str::trim_start)
+            .filter(|s| !s.trim().is_empty()),
         decision.reply.as_mut(),
     ) {
         let prefix_trimmed = prefix.trim_end();

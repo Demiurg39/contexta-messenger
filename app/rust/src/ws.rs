@@ -836,9 +836,9 @@ mod tests {
         assert!(events
             .iter()
             .any(|e| matches!(e, ServerEvent::TwinDraftSuggested { suggested_text, .. } if suggested_text == "Буду к 11:00")));
-        assert!(events
-            .iter()
-            .any(|e| matches!(e, ServerEvent::TwinNeedsOwner { message_id, .. } if *message_id == msg_id)));
+        assert!(events.iter().any(
+            |e| matches!(e, ServerEvent::TwinNeedsOwner { message_id, .. } if *message_id == msg_id)
+        ));
 
         let sent = received_client_events.lock().unwrap().clone();
         assert_eq!(

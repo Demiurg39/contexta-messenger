@@ -468,8 +468,8 @@ impl LocalDb {
                     .is_none_or(|prev| message.created_at >= prev);
                 if is_newer {
                     chat.last_message_at = Some(message.created_at);
-                    chat.last_message_preview =
-                        format_message_preview(&message).or_else(|| chat.last_message_preview.clone());
+                    chat.last_message_preview = format_message_preview(&message)
+                        .or_else(|| chat.last_message_preview.clone());
                     upsert_chat_stmt(&tx, &chat)?;
                 }
             }
@@ -1420,10 +1420,28 @@ mod tests {
         // Older message in chat_a, newer message in chat_b, twin message in chat_a, peer message in chat_a
         db.upsert_messages(vec![
             mk(chat_a, me_id, "Буду в офисе завтра в 10:00", false, 10),
-            mk(chat_b, me_id, "Буду в офисе в пятницу после обеда", false, 50),
+            mk(
+                chat_b,
+                me_id,
+                "Буду в офисе в пятницу после обеда",
+                false,
+                50,
+            ),
             mk(chat_a, me_id, "Секретный автоответ двойника", true, 60),
-            mk(chat_a, peer_id, "Сообщение собеседника для проверки", false, 70),
-            mk(chat_b, me_id, "Увидимся завтра на созвоне в 15:00", false, 80),
+            mk(
+                chat_a,
+                peer_id,
+                "Сообщение собеседника для проверки",
+                false,
+                70,
+            ),
+            mk(
+                chat_b,
+                me_id,
+                "Увидимся завтра на созвоне в 15:00",
+                false,
+                80,
+            ),
         ])
         .await
         .expect("upsert messages");
@@ -1479,11 +1497,8 @@ mod tests {
             cyrillic_hit.as_deref(),
             Some("ВСЕ ОТЛично, увидимся вечером!")
         );
-        let space_preserved = match_local_completion(
-            "What will",
-            &["What will you do tomorrow?".to_owned()],
-            &[],
-        );
+        let space_preserved =
+            match_local_completion("What will", &["What will you do tomorrow?".to_owned()], &[]);
         assert_eq!(
             space_preserved.as_deref(),
             Some("What will you do tomorrow?")
