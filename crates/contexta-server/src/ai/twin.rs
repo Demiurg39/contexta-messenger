@@ -56,9 +56,10 @@ Compare the user's recent Ghost-Text feedback (accepted, edited, and dismissed d
 Distill concise, actionable writing style rules in 3 to 6 short bullet points describing how the user actually writes (length, casing, punctuation, formality, phrasing preferences, and what to avoid).
 Return strict JSON ONLY: {"style_rules": "..."}"#;
 
+type SingleFlightLockMap = Mutex<HashMap<(Uuid, Uuid), Arc<tokio::sync::Mutex<()>>>>;
+
 static DEBOUNCE_GENERATIONS: OnceLock<Mutex<HashMap<(Uuid, Uuid), u64>>> = OnceLock::new();
-static SINGLE_FLIGHT_LOCKS: OnceLock<Mutex<HashMap<(Uuid, Uuid), Arc<tokio::sync::Mutex<()>>>>> =
-    OnceLock::new();
+static SINGLE_FLIGHT_LOCKS: OnceLock<SingleFlightLockMap> = OnceLock::new();
 
 fn next_debounce_generation(chat_id: Uuid, target_user_id: Uuid) -> u64 {
     let map = DEBOUNCE_GENERATIONS.get_or_init(|| Mutex::new(HashMap::new()));
