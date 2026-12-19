@@ -46,6 +46,14 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
   Timer? _typingIdleTimer;
 
   @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref.read(chatThreadsProvider.notifier).loadForChat(widget.chatId),
+    );
+  }
+
+  @override
   void didUpdateWidget(covariant ConnectedChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chatId != widget.chatId) {
@@ -56,6 +64,9 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       _dismissedWhisperMemoryIds.clear();
       _catchupBullets = null;
       _isLoadingCatchup = false;
+      Future.microtask(
+        () => ref.read(chatThreadsProvider.notifier).loadForChat(widget.chatId),
+      );
     }
   }
 

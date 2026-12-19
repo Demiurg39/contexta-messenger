@@ -710,6 +710,20 @@ class ChatThreadsNotifier extends Notifier<Map<UuidValue, List<ThreadDto>>> {
     });
     return const <UuidValue, List<ThreadDto>>{};
   }
+
+  /// Fetches real thread titles from `GET /api/v1/chats/{id}/threads` so stale `Тред #N`
+  /// fallbacks are replaced immediately on chat open.
+  Future<void> loadForChat(UuidValue chatId) async {
+    try {
+      final threads =
+          await ref.read(chatRepositoryProvider).getChatThreads(chatId: chatId);
+      final nextMap = Map<UuidValue, List<ThreadDto>>.from(state);
+      nextMap[chatId] = threads;
+      state = nextMap;
+    } catch (_) {
+      // Keep cached/WS threads if transient network error occurs.
+    }
+  }
 }
 
 final chatThreadsProvider =

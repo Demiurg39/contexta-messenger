@@ -58,6 +58,10 @@ Future<void> addContact({required UuidValue contactUserId, String? nickname}) =>
       nickname: nickname,
     );
 
+/// Fetches semantic threads for `chat_id` (write-through SQLite cache with offline fallback).
+Future<List<ThreadDto>> getChatThreads({required UuidValue chatId}) =>
+    RustLib.instance.api.crateApiChatsGetChatThreads(chatId: chatId);
+
 /// Generates an on-demand concise catch-up summary of recent unread/latest messages in a chat.
 Future<ChatCatchupDto> getChatCatchup({required UuidValue chatId}) =>
     RustLib.instance.api.crateApiChatsGetChatCatchup(chatId: chatId);

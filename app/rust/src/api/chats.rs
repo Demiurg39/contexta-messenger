@@ -1,4 +1,6 @@
-use contexta_common::{ChatCatchupDto, ChatInfoDto, ChatKind, ChatSummary, ContactDto, ContextaError};
+use contexta_common::{
+    ChatCatchupDto, ChatInfoDto, ChatKind, ChatSummary, ContactDto, ContextaError, ThreadDto,
+};
 use uuid::Uuid;
 
 use crate::http::ApiClient;
@@ -96,6 +98,28 @@ pub async fn add_contact(
     ApiClient::new(ctx)
         .add_contact(contact_user_id, nickname)
         .await
+}
+
+/// Fetches semantic threads for `chat_id` (write-through SQLite cache with offline fallback).
+pub async fn get_chat_threads(chat_id: Uuid) -> Result<Vec<ThreadDto>, ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    match ApiClient::new(ctx.clone()).get_chat_threads(chat_id).await {
+        Ok(threads) => {
+            for t in &threads {
+                let _ = ctx.db.upsert_thread(t.clone()).await;
+            }
+            Ok(threads)
+        }
+        Err(ContextaError::Network(err)) => {
+            let cached = ctx.db.list_threads(chat_id).await?;
+            if cached.is_empty() {
+                Err(ContextaError::Network(err))
+            } else {
+                Ok(cached)
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Generates an on-demand concise catch-up summary of recent unread/latest messages in a chat.

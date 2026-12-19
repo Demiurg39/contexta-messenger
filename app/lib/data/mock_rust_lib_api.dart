@@ -737,6 +737,24 @@ class MockRustLibApi implements RustLibApi {
   }
 
   @override
+  Future<List<ThreadDto>> crateApiChatsGetChatThreads({
+    required UuidValue chatId,
+  }) async {
+    if (chatId != sprintChatId) return const [];
+    return [
+      ThreadDto(
+        id: threadReleaseId,
+        chatId: sprintChatId,
+        title: 'Сборка релиза',
+        summary: 'Финальная проверка Linux и Android сборок',
+        colorIdx: 1,
+        messageCount: 3,
+        lastMessageAt: DateTime.now().subtract(const Duration(minutes: 5)),
+      ),
+    ];
+  }
+
+  @override
   Future<ChatCatchupDto> crateApiChatsGetChatCatchup({
     required UuidValue chatId,
   }) async {

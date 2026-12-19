@@ -167,6 +167,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SharedLinkDto> dco_decode_list_shared_link_dto(dynamic raw);
 
   @protected
+  List<ThreadDto> dco_decode_list_thread_dto(dynamic raw);
+
+  @protected
   MemoryItemDto dco_decode_memory_item_dto(dynamic raw);
 
   @protected
@@ -411,6 +414,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SharedLinkDto> sse_decode_list_shared_link_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<ThreadDto> sse_decode_list_thread_dto(SseDeserializer deserializer);
 
   @protected
   MemoryItemDto sse_decode_memory_item_dto(SseDeserializer deserializer);
@@ -725,6 +731,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_shared_link_dto(
     List<SharedLinkDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_thread_dto(
+    List<ThreadDto> self,
     SseSerializer serializer,
   );
 

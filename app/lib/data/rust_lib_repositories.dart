@@ -127,6 +127,10 @@ class RustLibRepositories
       _api.crateApiChatsSetTwinForChats(chatIds: chatIds, enabled: enabled);
 
   @override
+  Future<List<ThreadDto>> getChatThreads({required UuidValue chatId}) =>
+      _api.crateApiChatsGetChatThreads(chatId: chatId);
+
+  @override
   Future<ChatCatchupDto> getChatCatchup({required UuidValue chatId}) =>
       _api.crateApiChatsGetChatCatchup(chatId: chatId);
 

@@ -24,6 +24,67 @@ use crate::state::AppState;
 /// Number of top historical threads retrieved via `pgvector` across all chat history.
 pub const DIGEST_TOP_THREADS_LIMIT: i64 = 5;
 
+/// Minimum cosine similarity required before an omitted message or proposed new thread may be
+/// attached to an existing thread (prevents force-merging unrelated topics).
+pub const STRICT_THREAD_MERGE_SIMILARITY: f32 = 0.72;
+
+/// Very high cosine similarity threshold where two embeddings represent virtually the same topic
+/// even without lexical overlap.
+pub const HIGH_CONFIDENCE_MERGE_SIMILARITY: f32 = 0.82;
+
+fn extract_topic_tokens(text: &str) -> HashSet<String> {
+    text.to_lowercase()
+        .replace('ё', "е")
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|tok| tok.chars().count() >= 4)
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+fn topic_tokens_overlap(a: &HashSet<String>, b: &HashSet<String>) -> bool {
+    a.iter().any(|wa| {
+        b.iter().any(|wb| {
+            if wa == wb {
+                return true;
+            }
+            let min_chars = wa.chars().count().min(wb.chars().count());
+            if min_chars >= 5 {
+                let stem_len = (min_chars - 1).min(5);
+                wa.chars().take(stem_len).eq(wb.chars().take(stem_len))
+            } else {
+                false
+            }
+        })
+    })
+}
+
+/// Decides whether a newly proposed thread should fold into an existing historical thread.
+///
+/// Never merges below [`STRICT_THREAD_MERGE_SIMILARITY`] (`0.72`). Between `0.72` and `0.82`,
+/// requires matching topic vocabulary between the proposed title and existing thread title/summary.
+pub fn should_merge_new_thread_into_existing(
+    cosine_sim: f32,
+    proposed_title: &str,
+    existing_title: &str,
+    existing_summary: Option<&str>,
+) -> bool {
+    if cosine_sim < STRICT_THREAD_MERGE_SIMILARITY {
+        return false;
+    }
+    if cosine_sim >= HIGH_CONFIDENCE_MERGE_SIMILARITY {
+        return true;
+    }
+    let proposed_tokens = extract_topic_tokens(proposed_title);
+    if proposed_tokens.is_empty() {
+        return false;
+    }
+    let mut existing_tokens = extract_topic_tokens(existing_title);
+    if let Some(summary) = existing_summary {
+        existing_tokens.extend(extract_topic_tokens(summary));
+    }
+    topic_tokens_overlap(&proposed_tokens, &existing_tokens)
+}
+
 /// Active timer mode for a chat's buffered AI session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionTimerMode {
@@ -268,8 +329,8 @@ STRICT RULES:
 1. THREAD ASSIGNMENTS:
    - Include an entry in `thread_assignments` for EVERY `message_id` in `messages`.
    - Casual small talk, greetings, and short filler ("привет", "как дела", "ок", "понял", "спасибо", "hi", "ok") MUST have BOTH `thread_id: null` AND `new_thread: null` (uncategorized). NEVER create greeting or small-talk threads.
-   - STRONGLY PREFER reusing an existing thread from `existing_threads`: if a message continues, updates, or returns to the same subject/project/event (e.g. updating slides/charts for an existing "Защита диплома" thread), ALWAYS set `thread_id` to that existing thread's exact UUID and `new_thread: null`. NEVER split one ongoing topic into multiple sub-threads!
-   - Create `new_thread` ONLY for a genuinely distinct new topic not covered by any entry in `existing_threads`, grouping ALL related messages/replies on that topic under the SAME `new_thread.temp_id` (e.g. "t1").
+   - Reuse an existing thread from `existing_threads` ONLY when the message genuinely continues, updates, or returns to the EXACT SAME subject/project/event (e.g. updating slides/charts for an existing "Защита диплома" thread). NEVER force an unrelated topic (e.g. coursework complaints vs meeting at church, or work bugs vs dinner plans) into an existing thread!
+   - When the message introduces a distinct new topic not covered by `existing_threads`, create `new_thread` grouping all related messages/replies on that topic under the SAME `new_thread.temp_id` (e.g. "t1").
    - Thread `title` MUST be 2 to 4 words strictly in ONE language matching the messages (Russian messages -> strictly Russian Cyrillic; NEVER bilingual duplicates, NEVER placeholders like "Тред #1" or "General").
 2. MEMORIES & PRIVACY VISIBILITY:
    - Inspect EVERY message in `messages` independently and extract ALL concrete tasks, decisions, agreements, deadlines, general availability/office schedules, and meaningful personal facts. Never skip a schedule/availability fact from one message just because another message contains a secret.
@@ -846,10 +907,10 @@ async fn apply_thread_assignments(
         }
     }
 
-    // Vector-similarity backstop for omitted substantive messages: if the LLM forgot to include
-    // a topical message in `thread_assignments`, attach it to the closest new or existing thread
-    // from this batch when cosine similarity >= dedup_threshold (casual small talk is never attached).
-    let dedup_threshold = state.ai.config.thread_similarity_threshold.min(0.60);
+    // Strict vector-similarity backstop for omitted substantive messages: only attach when cosine
+    // similarity is genuinely high (`>= STRICT_THREAD_MERGE_SIMILARITY`, i.e., 0.72) so unrelated
+    // topics are NEVER force-merged into an existing thread.
+    let strict_threshold = STRICT_THREAD_MERGE_SIMILARITY;
     let mut explicitly_handled: HashSet<Uuid> = digest
         .thread_assignments
         .iter()
@@ -871,9 +932,11 @@ async fn apply_thread_assignments(
         {
             continue;
         }
-        // Only recover messages omitted by the LLM (not ones the LLM explicitly marked null,
-        // unless they are clearly substantive and closely match a newly created batch thread).
+        // Only recover messages omitted by the LLM (never override an explicit `null` decision).
         let was_omitted = !explicitly_handled.contains(&msg.id);
+        if !was_omitted {
+            continue;
+        }
         let Some(ref msg_emb) = msg.embedding else {
             continue;
         };
@@ -887,8 +950,7 @@ async fn apply_thread_assignments(
                 .collect();
             if let Some(c) = average_unit_vectors(&vecs) {
                 let sim = cosine_similarity_vecs(msg_emb, &c);
-                let threshold = if was_omitted { dedup_threshold } else { 0.65 };
-                if sim >= threshold && best_new.as_ref().is_none_or(|(_, s)| sim > *s) {
+                if sim >= strict_threshold && best_new.as_ref().is_none_or(|(_, s)| sim > *s) {
                     best_new = Some((temp_id.clone(), sim));
                 }
             }
@@ -902,26 +964,31 @@ async fn apply_thread_assignments(
             }
         }
 
-        if was_omitted {
-            let best_existing = existing_threads
-                .iter()
-                .filter_map(|t| {
-                    let c = t.centroid.as_ref()?;
-                    let sim = cosine_similarity_vecs(msg_emb, c);
-                    (sim >= dedup_threshold).then_some((t.id, sim))
-                })
-                .max_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(id, _)| id);
-            if let Some(tid) = best_existing {
-                existing_groups.entry(tid).or_default().push(msg.id);
-                assigned_msg_ids.insert(msg.id);
-            }
+        let best_existing = existing_threads
+            .iter()
+            .filter_map(|t| {
+                let c = t.centroid.as_ref()?;
+                let sim = cosine_similarity_vecs(msg_emb, c);
+                (sim >= strict_threshold
+                    && should_merge_new_thread_into_existing(
+                        sim,
+                        &msg.text,
+                        &t.title,
+                        t.summary.as_deref(),
+                    ))
+                .then_some((t.id, sim))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id);
+        if let Some(tid) = best_existing {
+            existing_groups.entry(tid).or_default().push(msg.id);
+            assigned_msg_ids.insert(msg.id);
         }
     }
 
-    // Vector-similarity backstop: if the LLM proposed a `new_thread` whose messages are already
-    // semantically close to an existing historical thread, fold them into that existing thread
-    // instead of fragmenting one topic into duplicate sub-threads.
+    // Strict deduplication backstop: only fold a LLM-proposed `new_thread` into an existing
+    // historical thread when cosine similarity is genuinely high (`>= 0.72`) with matching topic
+    // context (or `>= 0.82` pure cosine). Never force-merge unrelated subjects.
     let mut final_new_groups: HashMap<String, (String, Option<String>, Vec<Uuid>)> = HashMap::new();
     for (temp_id, (raw_title, summary, assigned_ids)) in new_groups {
         let vecs: Vec<&Vec<f32>> = assigned_ids
@@ -934,7 +1001,13 @@ async fn apply_thread_assignments(
                 .filter_map(|t| {
                     let existing_c = t.centroid.as_ref()?;
                     let sim = cosine_similarity_vecs(&new_centroid, existing_c);
-                    (sim >= dedup_threshold).then_some((t.id, sim))
+                    should_merge_new_thread_into_existing(
+                        sim,
+                        &raw_title,
+                        &t.title,
+                        t.summary.as_deref(),
+                    )
+                    .then_some((t.id, sim))
                 })
                 .max_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(id, _)| id)
@@ -1526,6 +1599,38 @@ mod tests {
         assert!(matches!(
             parsed.thread_assignments[2].target,
             ThreadAssignmentTarget::New { ref temp_id, .. } if temp_id == "t1"
+        ));
+    }
+
+    #[test]
+    fn strict_thread_merge_prevents_merging_unrelated_topics() {
+        // Below 0.72: NEVER merge even if words overlap
+        assert!(!should_merge_new_thread_into_existing(
+            0.65,
+            "Встреча в церкви",
+            "Встреча завтра церковь",
+            None
+        ));
+        // Unrelated topics at 0.76 (no lexical overlap): MUST NOT merge!
+        assert!(!should_merge_new_thread_into_existing(
+            0.76,
+            "Курсовая по ИИ",
+            "Встреча завтра церковь",
+            Some("Обсуждали время встречи")
+        ));
+        // Same topic with matching vocabulary at 0.75: merge cleanly
+        assert!(should_merge_new_thread_into_existing(
+            0.75,
+            "Слайды для диплома",
+            "Защита диплома",
+            Some("Готовим презентацию и слайды")
+        ));
+        // Virtually identical semantic vector >= 0.82: merge cleanly
+        assert!(should_merge_new_thread_into_existing(
+            0.85,
+            "Итоговый релиз",
+            "Выпуск версии",
+            None
         ));
     }
 }

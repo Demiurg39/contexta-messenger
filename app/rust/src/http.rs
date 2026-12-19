@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use contexta_common::{
     AuthResultDto, ChatCatchupDto, ChatInfoDto, ChatKind, ChatSummary, ContactDto, ContextaError,
-    MemoryItemDto, MemoryKind, MemoryVisibility, MessageDto, SearchResponseDto,
+    MemoryItemDto, MemoryKind, MemoryVisibility, MessageDto, SearchResponseDto, ThreadDto,
     TwinFeedbackOutcome, TwinMode, TwinSettingsDto, UserGender, UserProfile,
 };
 use reqwest::header::AUTHORIZATION;
@@ -459,6 +459,18 @@ impl ApiClient {
             .await?;
         let _ = self.send_and_check(req).await?;
         Ok(())
+    }
+
+    /// `GET /api/v1/chats/{id}/threads`
+    pub async fn get_chat_threads(&self, chat_id: Uuid) -> Result<Vec<ThreadDto>, ContextaError> {
+        let req = self
+            .build_request(
+                Method::GET,
+                &format!("/api/v1/chats/{chat_id}/threads"),
+                &[],
+            )
+            .await?;
+        self.send_json(req).await
     }
 
     /// `POST /api/v1/chats/{id}/catchup`

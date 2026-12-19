@@ -67,6 +67,8 @@ abstract class ChatRepository {
     required bool enabled,
   });
 
+  Future<List<ThreadDto>> getChatThreads({required UuidValue chatId});
+
   Future<ChatCatchupDto> getChatCatchup({required UuidValue chatId});
 }
 
