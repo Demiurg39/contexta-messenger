@@ -754,3 +754,184 @@ async fn on_demand_twin_suggest_endpoint_respects_membership_prefix_and_isolatio
     assert!(!parsed.needs_owner);
     assert!(parsed.handoff_reason.is_none());
 }
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn stage_c_message_actions_manual_ai_and_catchup_flow() {
+    use contexta_common::{ChatCatchupDto, MemoryItemDto, MemoryVisibility, MessageDto};
+
+    let mock = MockAiProvider::new().with_json_response(
+        "recent chat messages",
+        json!({
+            "bullets": [
+                "Алиса предложила перенести демо на пятницу.",
+                "Боб подтвердил готовность презентации."
+            ]
+        }),
+    );
+    let (state, _dir) = setup_state(mock).await;
+    let app = build_router(state.clone());
+
+    let (alice, alice_tok, _) = seed_user(&state, "Alice", "female").await;
+    let (bob, bob_tok, _) = seed_user(&state, "Bob", "male").await;
+    let chat_id = seed_direct_chat(&state, alice, bob).await;
+
+    let mut rx_bob = state.ws.subscribe(bob).await;
+
+    // 1. Send original message and reply to it using `reply_to_message_id`
+    let (status_m1, body_m1) = send_authed_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/chats/{chat_id}/messages"),
+        &alice_tok,
+        Some(json!({ "text": "Давай перенесём демо на пятницу" })),
+    )
+    .await;
+    assert_eq!(status_m1, StatusCode::CREATED);
+    let m1: MessageDto = serde_json::from_value(body_m1).expect("m1");
+
+    let (status_m2, body_m2) = send_authed_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/chats/{chat_id}/messages"),
+        &bob_tok,
+        Some(json!({
+            "text": "Согласен, презентация готова",
+            "reply_to_message_id": m1.id
+        })),
+    )
+    .await;
+    assert_eq!(status_m2, StatusCode::CREATED);
+    let m2: MessageDto = serde_json::from_value(body_m2).expect("m2");
+    assert_eq!(m2.reply_to_id, Some(m1.id));
+
+    // 2. Edit message: non-sender forbidden, sender succeeds and sets edited_at
+    let (status_edit_denied, _) = send_authed_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/messages/{}", m1.id),
+        &bob_tok,
+        Some(json!({ "content": "Взломанный текст" })),
+    )
+    .await;
+    assert_eq!(status_edit_denied, StatusCode::UNAUTHORIZED);
+
+    let (status_edit_ok, body_edit) = send_authed_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/messages/{}", m1.id),
+        &alice_tok,
+        Some(json!({ "content": "Давай перенесём демо на пятницу в 16:00" })),
+    )
+    .await;
+    assert_eq!(status_edit_ok, StatusCode::OK);
+    let edited: MessageDto = serde_json::from_value(body_edit).expect("edited");
+    assert_eq!(
+        edited.text.as_deref(),
+        Some("Давай перенесём демо на пятницу в 16:00")
+    );
+    assert!(edited.edited_at.is_some());
+
+    // 3. Assign and unlink thread via PATCH /api/v1/messages/{id}/thread
+    let thread_id = sqlx::query_scalar!(
+        "INSERT INTO threads (chat_id, title, color_idx, message_count) VALUES ($1, 'Демо', 2, 0) RETURNING id",
+        chat_id
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+
+    let (status_link, body_link) = send_authed_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/messages/{}/thread", m1.id),
+        &bob_tok,
+        Some(json!({ "thread_id": thread_id })),
+    )
+    .await;
+    assert_eq!(status_link, StatusCode::OK);
+    let linked: MessageDto = serde_json::from_value(body_link).expect("linked");
+    assert_eq!(linked.thread_id, Some(thread_id));
+
+    let (status_unlink, body_unlink) = send_authed_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/messages/{}/thread", m1.id),
+        &bob_tok,
+        Some(json!({ "thread_id": null })),
+    )
+    .await;
+    assert_eq!(status_unlink, StatusCode::OK);
+    let unlinked: MessageDto = serde_json::from_value(body_unlink).expect("unlinked");
+    assert!(unlinked.thread_id.is_none());
+
+    // 4. Pin manual memory via POST /api/v1/chats/{id}/memories
+    let (status_mem, body_mem) = send_authed_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/chats/{chat_id}/memories"),
+        &alice_tok,
+        Some(json!({
+            "content": "Демо перенесено на пятницу 16:00",
+            "kind": "decision",
+            "source_message_id": m1.id
+        })),
+    )
+    .await;
+    assert_eq!(status_mem, StatusCode::CREATED);
+    let mem: MemoryItemDto = serde_json::from_value(body_mem).expect("mem");
+    assert_eq!(mem.visibility, MemoryVisibility::ChatOnly);
+    assert_eq!(mem.source_message_id, Some(m1.id));
+
+    // 5. On-demand catch-up via POST /api/v1/chats/{id}/catchup
+    let (status_catchup, body_catchup) = send_authed_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/chats/{chat_id}/catchup"),
+        &bob_tok,
+        None,
+    )
+    .await;
+    assert_eq!(status_catchup, StatusCode::OK);
+    let catchup: ChatCatchupDto = serde_json::from_value(body_catchup).expect("catchup");
+    assert_eq!(catchup.chat_id, chat_id);
+    assert!(catchup.message_count >= 2);
+    assert_eq!(catchup.bullets.len(), 2);
+
+    // 6. Delete message: non-sender forbidden, sender succeeds and broadcasts MessageDeleted
+    let (status_del_denied, _) = send_authed_json(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/messages/{}", m1.id),
+        &bob_tok,
+        None,
+    )
+    .await;
+    assert_eq!(status_del_denied, StatusCode::UNAUTHORIZED);
+
+    let (status_del_ok, _) = send_authed_json(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/messages/{}", m1.id),
+        &alice_tok,
+        None,
+    )
+    .await;
+    assert_eq!(status_del_ok, StatusCode::NO_CONTENT);
+
+    // Drain rx_bob and verify MessageDeleted arrived
+    let mut saw_deleted = false;
+    while let Ok(Ok(ev)) = tokio::time::timeout(Duration::from_millis(200), rx_bob.recv()).await {
+        if let ServerEvent::MessageDeleted {
+            chat_id: c,
+            message_id: m,
+        } = ev
+        {
+            if c == chat_id && m == m1.id {
+                saw_deleted = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_deleted, "expected ServerEvent::MessageDeleted on WS");
+}

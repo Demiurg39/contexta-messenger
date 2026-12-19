@@ -1,4 +1,6 @@
-use contexta_common::{ContextaError, MemoryItemDto, SearchQueryMode, SearchResponseDto};
+use contexta_common::{
+    ContextaError, MemoryItemDto, MemoryKind, MemoryVisibility, SearchQueryMode, SearchResponseDto,
+};
 use uuid::Uuid;
 
 use crate::http::ApiClient;
@@ -34,6 +36,28 @@ pub async fn toggle_memory_done(
         .await?;
     ctx.db.upsert_memory(updated.clone()).await?;
     Ok(updated)
+}
+
+/// Manually pins a message or note into `chat_memories` (defaults to `chat_only` visibility).
+pub async fn pin_memory(
+    chat_id: Uuid,
+    content: String,
+    kind: Option<MemoryKind>,
+    source_message_id: Option<Uuid>,
+    visibility: Option<MemoryVisibility>,
+) -> Result<MemoryItemDto, ContextaError> {
+    let trimmed = content.trim().to_owned();
+    if trimmed.is_empty() {
+        return Err(ContextaError::Validation(
+            "memory content cannot be empty".to_owned(),
+        ));
+    }
+    let ctx = ClientRuntime::global().context().await?;
+    let created = ApiClient::new(ctx.clone())
+        .create_memory(chat_id, trimmed, kind, source_message_id, visibility)
+        .await?;
+    ctx.db.upsert_memory(created.clone()).await?;
+    Ok(created)
 }
 
 #[cfg(test)]

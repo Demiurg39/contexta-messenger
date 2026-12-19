@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Metadata describing a media, voice, or file attachment.
 class AttachmentDto {
@@ -68,6 +68,32 @@ class AuthResultDto {
           accessToken == other.accessToken &&
           isNewUser == other.isNewUser &&
           user == other.user;
+}
+
+/// On-demand concise catch-up summary of recent messages in a chat.
+class ChatCatchupDto {
+  final UuidValue chatId;
+  final List<String> bullets;
+  final int messageCount;
+
+  const ChatCatchupDto({
+    required this.chatId,
+    required this.bullets,
+    required this.messageCount,
+  });
+
+  @override
+  int get hashCode =>
+      chatId.hashCode ^ bullets.hashCode ^ messageCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChatCatchupDto &&
+          runtimeType == other.runtimeType &&
+          chatId == other.chatId &&
+          bullets == other.bullets &&
+          messageCount == other.messageCount;
 }
 
 /// Detailed chat profile and dynamic tab collections (memories, media, files, links, shared groups).
@@ -187,6 +213,38 @@ class ChatSummary {
           isArchived == other.isArchived &&
           isOnline == other.isOnline &&
           lastSeenAt == other.lastSeenAt;
+}
+
+/// Contact entry linking a user's address-book contact to their live profile.
+class ContactDto {
+  final UuidValue contactUserId;
+  final String? nickname;
+  final bool isBlocked;
+  final UserProfile profile;
+
+  const ContactDto({
+    required this.contactUserId,
+    this.nickname,
+    required this.isBlocked,
+    required this.profile,
+  });
+
+  @override
+  int get hashCode =>
+      contactUserId.hashCode ^
+      nickname.hashCode ^
+      isBlocked.hashCode ^
+      profile.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContactDto &&
+          runtimeType == other.runtimeType &&
+          contactUserId == other.contactUserId &&
+          nickname == other.nickname &&
+          isBlocked == other.isBlocked &&
+          profile == other.profile;
 }
 
 /// Message delivery lifecycle state.

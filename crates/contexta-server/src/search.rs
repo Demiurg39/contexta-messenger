@@ -2,11 +2,13 @@
 //! and chat memory item completion endpoints.
 
 use axum::extract::{Path, Query, State};
-use axum::routing::{get, patch};
+use axum::http::StatusCode;
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
+use chrono::{DateTime, Utc};
 use contexta_common::{
-    MemoryItemDto, MemoryVisibility, MessageDto, SearchQueryMode, SearchResponseDto,
-    SearchResultDto,
+    MemoryItemDto, MemoryKind, MemoryVisibility, MessageDto, SearchQueryMode, SearchResponseDto,
+    SearchResultDto, ServerEvent,
 };
 use pgvector::Vector;
 use serde::{Deserialize, Serialize};
@@ -62,10 +64,21 @@ pub struct ToggleMemoryDoneRequest {
     pub is_done: bool,
 }
 
+/// Request payload for `POST /api/v1/chats/{id}/memories`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct CreateMemoryRequest {
+    pub content: String,
+    pub kind: Option<MemoryKind>,
+    pub source_message_id: Option<Uuid>,
+    pub visibility: Option<MemoryVisibility>,
+    pub due_at: Option<DateTime<Utc>>,
+}
+
 /// Builds the `/api/v1/search` and `/api/v1/memories` sub-router.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/search", get(search_messages))
+        .route("/api/v1/chats/{id}/memories", post(create_memory))
         .route("/api/v1/memories/{id}", patch(toggle_memory_done))
 }
 
@@ -483,6 +496,120 @@ async fn toggle_memory_done(
         due_at: row.due_at,
         created_at: row.created_at,
     }))
+}
+
+fn memory_kind_to_str(kind: MemoryKind) -> &'static str {
+    match kind {
+        MemoryKind::Decision => "decision",
+        MemoryKind::Task => "task",
+        MemoryKind::Agreement => "agreement",
+        MemoryKind::Fact => "fact",
+        MemoryKind::Deadline => "deadline",
+    }
+}
+
+async fn create_memory(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(chat_id): Path<Uuid>,
+    Json(payload): Json<CreateMemoryRequest>,
+) -> Result<(StatusCode, Json<MemoryItemDto>), ApiError> {
+    let _ = chats::ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
+
+    let content = payload.content.trim().to_owned();
+    if content.is_empty() {
+        return Err(ApiError::validation("memory content cannot be empty"));
+    }
+    if content.chars().count() > 500 {
+        return Err(ApiError::validation(
+            "memory content must be at most 500 characters",
+        ));
+    }
+
+    if let Some(source_message_id) = payload.source_message_id {
+        let valid_msg = sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS(
+                SELECT 1
+                FROM messages
+                WHERE id = $1 AND chat_id = $2 AND deleted_at IS NULL
+            ) AS "exists!"
+            "#,
+            source_message_id,
+            chat_id
+        )
+        .fetch_one(&state.db)
+        .await?;
+        if !valid_msg {
+            return Err(ApiError::not_found(
+                "source message not found in this chat",
+            ));
+        }
+    }
+
+    let kind = payload.kind.unwrap_or(MemoryKind::Fact);
+    let kind_str = memory_kind_to_str(kind);
+    let visibility = payload.visibility.unwrap_or(MemoryVisibility::ChatOnly);
+    let visibility_str = visibility.as_str();
+
+    let row = sqlx::query!(
+        r#"
+        INSERT INTO chat_memories (
+            chat_id,
+            source_message_id,
+            kind,
+            content,
+            visibility,
+            due_at,
+            created_by
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING
+            id,
+            chat_id,
+            source_message_id,
+            kind,
+            content,
+            visibility,
+            is_done,
+            due_at,
+            created_at
+        "#,
+        chat_id,
+        payload.source_message_id,
+        kind_str,
+        content,
+        visibility_str,
+        payload.due_at,
+        auth.user_id
+    )
+    .fetch_one(&state.db)
+    .await?;
+
+    let dto = MemoryItemDto {
+        id: row.id,
+        chat_id: row.chat_id,
+        source_message_id: row.source_message_id,
+        kind: chats::parse_memory_kind(&row.kind)?,
+        content: row.content,
+        visibility: MemoryVisibility::from_str_lossy(&row.visibility),
+        is_done: row.is_done,
+        due_at: row.due_at,
+        created_at: row.created_at,
+    };
+
+    let members = chats::chat_member_ids(&state.db, chat_id).await?;
+    state
+        .ws
+        .broadcast_to_users(
+            &members,
+            ServerEvent::MemoryExtracted {
+                memory: dto.clone(),
+            },
+        )
+        .await;
+
+    Ok((StatusCode::CREATED, Json(dto)))
 }
 
 #[cfg(test)]

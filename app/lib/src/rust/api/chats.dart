@@ -47,9 +47,17 @@ Future<void> clearChatHistory({required UuidValue chatId}) =>
 Future<void> deleteChat({required UuidValue chatId}) =>
     RustLib.instance.api.crateApiChatsDeleteChat(chatId: chatId);
 
+/// Returns the caller's saved contacts with live presence profiles.
+Future<List<ContactDto>> getContacts() =>
+    RustLib.instance.api.crateApiChatsGetContacts();
+
 /// Adds another user to the caller's contacts.
 Future<void> addContact({required UuidValue contactUserId, String? nickname}) =>
     RustLib.instance.api.crateApiChatsAddContact(
       contactUserId: contactUserId,
       nickname: nickname,
     );
+
+/// Generates an on-demand concise catch-up summary of recent unread/latest messages in a chat.
+Future<ChatCatchupDto> getChatCatchup({required UuidValue chatId}) =>
+    RustLib.instance.api.crateApiChatsGetChatCatchup(chatId: chatId);

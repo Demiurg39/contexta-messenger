@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use contexta_common::{
-    AuthResultDto, ChatInfoDto, ChatKind, ChatSummary, ContextaError, MemoryItemDto, MessageDto,
-    SearchResponseDto, TwinFeedbackOutcome, TwinMode, TwinSettingsDto, UserGender, UserProfile,
+    AuthResultDto, ChatCatchupDto, ChatInfoDto, ChatKind, ChatSummary, ContactDto, ContextaError,
+    MemoryItemDto, MemoryKind, MemoryVisibility, MessageDto, SearchResponseDto,
+    TwinFeedbackOutcome, TwinMode, TwinSettingsDto, UserGender, UserProfile,
 };
 use reqwest::header::AUTHORIZATION;
 use reqwest::multipart::{Form, Part};
@@ -83,6 +84,27 @@ struct SendMessageBody {
     text: String,
     reply_to_id: Option<Uuid>,
     thread_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+struct EditMessageBody {
+    text: String,
+}
+
+#[derive(Debug, Serialize)]
+struct UpdateMessageThreadBody {
+    thread_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+struct CreateMemoryBody {
+    content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<MemoryKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_message_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    visibility: Option<MemoryVisibility>,
 }
 
 #[derive(Debug, Serialize)]
@@ -439,6 +461,26 @@ impl ApiClient {
         Ok(())
     }
 
+    /// `POST /api/v1/chats/{id}/catchup`
+    pub async fn get_chat_catchup(&self, chat_id: Uuid) -> Result<ChatCatchupDto, ContextaError> {
+        let req = self
+            .build_request(
+                Method::POST,
+                &format!("/api/v1/chats/{chat_id}/catchup"),
+                &[],
+            )
+            .await?;
+        self.send_json(req).await
+    }
+
+    /// `GET /api/v1/contacts`
+    pub async fn get_contacts(&self) -> Result<Vec<ContactDto>, ContextaError> {
+        let req = self
+            .build_request(Method::GET, "/api/v1/contacts", &[])
+            .await?;
+        self.send_json(req).await
+    }
+
     /// `POST /api/v1/contacts`
     pub async fn add_contact(
         &self,
@@ -587,9 +629,77 @@ impl ApiClient {
         self.send_json(req).await
     }
 
+    /// `PATCH /api/v1/messages/{id}`
+    pub async fn edit_message(
+        &self,
+        message_id: Uuid,
+        text: String,
+    ) -> Result<MessageDto, ContextaError> {
+        let req = self
+            .build_request(Method::PATCH, &format!("/api/v1/messages/{message_id}"), &[])
+            .await?
+            .json(&EditMessageBody { text });
+        self.send_json(req).await
+    }
+
+    /// `DELETE /api/v1/messages/{id}`
+    pub async fn delete_message(&self, message_id: Uuid) -> Result<(), ContextaError> {
+        let req = self
+            .build_request(
+                Method::DELETE,
+                &format!("/api/v1/messages/{message_id}"),
+                &[],
+            )
+            .await?;
+        let _ = self.send_and_check(req).await?;
+        Ok(())
+    }
+
+    /// `PATCH /api/v1/messages/{id}/thread`
+    pub async fn set_message_thread(
+        &self,
+        message_id: Uuid,
+        thread_id: Option<Uuid>,
+    ) -> Result<MessageDto, ContextaError> {
+        let req = self
+            .build_request(
+                Method::PATCH,
+                &format!("/api/v1/messages/{message_id}/thread"),
+                &[],
+            )
+            .await?
+            .json(&UpdateMessageThreadBody { thread_id });
+        self.send_json(req).await
+    }
+
     // -------------------------------------------------------------------------
     // Search & Memories
     // -------------------------------------------------------------------------
+
+    /// `POST /api/v1/chats/{id}/memories`
+    pub async fn create_memory(
+        &self,
+        chat_id: Uuid,
+        content: String,
+        kind: Option<MemoryKind>,
+        source_message_id: Option<Uuid>,
+        visibility: Option<MemoryVisibility>,
+    ) -> Result<MemoryItemDto, ContextaError> {
+        let req = self
+            .build_request(
+                Method::POST,
+                &format!("/api/v1/chats/{chat_id}/memories"),
+                &[],
+            )
+            .await?
+            .json(&CreateMemoryBody {
+                content,
+                kind,
+                source_message_id,
+                visibility,
+            });
+        self.send_json(req).await
+    }
 
     /// `GET /api/v1/search?q=...&chat_id=...`
     pub async fn search(

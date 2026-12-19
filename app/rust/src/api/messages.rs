@@ -246,6 +246,45 @@ pub async fn transcribe_message(message_id: Uuid) -> Result<MessageDto, Contexta
     Ok(dto)
 }
 
+/// Edits a text message authored by the current user and updates the local SQLite cache.
+pub async fn edit_message(message_id: Uuid, text: String) -> Result<MessageDto, ContextaError> {
+    let trimmed = text.trim().to_owned();
+    if trimmed.is_empty() {
+        return Err(ContextaError::Validation(
+            "message text cannot be empty".to_owned(),
+        ));
+    }
+    let ctx = ClientRuntime::global().context().await?;
+    let dto = ApiClient::new(ctx.clone())
+        .edit_message(message_id, trimmed)
+        .await?;
+    ctx.db.upsert_message(dto.clone()).await?;
+    Ok(dto)
+}
+
+/// Deletes a message authored by the current user and removes it from the local SQLite cache.
+pub async fn delete_message(message_id: Uuid) -> Result<(), ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx.clone())
+        .delete_message(message_id)
+        .await?;
+    ctx.db.delete_message(message_id).await?;
+    Ok(())
+}
+
+/// Updates or clears (`None`) the semantic thread assignment of a message and syncs local cache.
+pub async fn set_message_thread(
+    message_id: Uuid,
+    thread_id: Option<Uuid>,
+) -> Result<MessageDto, ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    let dto = ApiClient::new(ctx.clone())
+        .set_message_thread(message_id, thread_id)
+        .await?;
+    ctx.db.upsert_message(dto.clone()).await?;
+    Ok(dto)
+}
+
 fn audio_extension_for_mime(mime: &str) -> &'static str {
     let lower = mime.to_ascii_lowercase();
     if lower.contains("wav") {

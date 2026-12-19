@@ -1,4 +1,4 @@
-use contexta_common::{ChatInfoDto, ChatKind, ChatSummary, ContextaError};
+use contexta_common::{ChatCatchupDto, ChatInfoDto, ChatKind, ChatSummary, ContactDto, ContextaError};
 use uuid::Uuid;
 
 use crate::http::ApiClient;
@@ -81,6 +81,12 @@ pub async fn delete_chat(chat_id: Uuid) -> Result<(), ContextaError> {
     Ok(())
 }
 
+/// Returns the caller's saved contacts with live presence profiles.
+pub async fn get_contacts() -> Result<Vec<ContactDto>, ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx).get_contacts().await
+}
+
 /// Adds another user to the caller's contacts.
 pub async fn add_contact(
     contact_user_id: Uuid,
@@ -90,6 +96,12 @@ pub async fn add_contact(
     ApiClient::new(ctx)
         .add_contact(contact_user_id, nickname)
         .await
+}
+
+/// Generates an on-demand concise catch-up summary of recent unread/latest messages in a chat.
+pub async fn get_chat_catchup(chat_id: Uuid) -> Result<ChatCatchupDto, ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx).get_chat_catchup(chat_id).await
 }
 
 #[cfg(test)]

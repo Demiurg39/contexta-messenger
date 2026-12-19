@@ -4,7 +4,7 @@ use axum::extract::{Multipart, Path, Query, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use contexta_common::{AttachmentDto, DeliveryStatus, MessageDto, MessageKind, ServerEvent};
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,21 @@ pub struct ListMessagesQuery {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SendMessageRequest {
     pub text: String,
+    #[serde(alias = "reply_to_message_id")]
     pub reply_to_id: Option<Uuid>,
+    pub thread_id: Option<Uuid>,
+}
+
+/// Request payload for `PATCH /api/v1/messages/{id}`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct EditMessageRequest {
+    #[serde(alias = "content")]
+    pub text: String,
+}
+
+/// Request payload for `PATCH /api/v1/messages/{id}/thread`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct UpdateMessageThreadRequest {
     pub thread_id: Option<Uuid>,
 }
 
@@ -50,6 +64,11 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/v1/chats/{id}/attachments", post(upload_attachment))
         .route("/api/v1/attachments/{id}", get(download_attachment))
+        .route(
+            "/api/v1/messages/{id}",
+            patch(edit_message).delete(delete_message),
+        )
+        .route("/api/v1/messages/{id}/thread", patch(update_message_thread))
         .route(
             "/api/v1/messages/{id}/transcribe",
             post(request_transcription),
@@ -335,6 +354,27 @@ async fn send_message(
     let text = payload.text.trim().to_owned();
     if text.is_empty() {
         return Err(ApiError::validation("message text cannot be empty"));
+    }
+
+    if let Some(reply_to_id) = payload.reply_to_id {
+        let reply_exists = sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS(
+                SELECT 1
+                FROM messages
+                WHERE id = $1 AND chat_id = $2 AND deleted_at IS NULL
+            ) AS "exists!"
+            "#,
+            reply_to_id,
+            chat_id
+        )
+        .fetch_one(&state.db)
+        .await?;
+        if !reply_exists {
+            return Err(ApiError::not_found(
+                "replied-to message not found in this chat",
+            ));
+        }
     }
 
     let mut tx = state.db.begin().await?;
@@ -760,6 +800,244 @@ async fn request_transcription(
     Ok((StatusCode::ACCEPTED, Json(dto)))
 }
 
+async fn edit_message(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(message_id): Path<Uuid>,
+    Json(payload): Json<EditMessageRequest>,
+) -> Result<Json<MessageDto>, ApiError> {
+    let text = payload.text.trim().to_owned();
+    if text.is_empty() {
+        return Err(ApiError::validation("message text cannot be empty"));
+    }
+
+    let existing = sqlx::query!(
+        r#"
+        SELECT chat_id, sender_id, kind
+        FROM messages
+        WHERE id = $1 AND deleted_at IS NULL
+        "#,
+        message_id
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("message not found"))?;
+
+    let _ = chats::ensure_chat_member(&state.db, existing.chat_id, auth.user_id).await?;
+    if existing.sender_id != auth.user_id {
+        return Err(ApiError::unauthorized(
+            "only the message author can edit this message",
+        ));
+    }
+    if existing.kind != "text" {
+        return Err(ApiError::validation("only text messages can be edited"));
+    }
+
+    sqlx::query!(
+        r#"
+        UPDATE messages
+        SET text = $1, edited_at = NOW()
+        WHERE id = $2
+        "#,
+        text,
+        message_id
+    )
+    .execute(&state.db)
+    .await?;
+
+    let dto = fetch_message_dto(&state.db, message_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("message not found"))?;
+
+    let members = chats::chat_member_ids(&state.db, dto.chat_id).await?;
+    state
+        .ws
+        .broadcast_to_users(
+            &members,
+            ServerEvent::MessageUpdated {
+                message: dto.clone(),
+            },
+        )
+        .await;
+
+    Ok(Json(dto))
+}
+
+async fn delete_message(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(message_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let existing = sqlx::query!(
+        r#"
+        SELECT chat_id, sender_id, thread_id
+        FROM messages
+        WHERE id = $1 AND deleted_at IS NULL
+        "#,
+        message_id
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("message not found"))?;
+
+    let _ = chats::ensure_chat_member(&state.db, existing.chat_id, auth.user_id).await?;
+    if existing.sender_id != auth.user_id {
+        return Err(ApiError::unauthorized(
+            "only the message author can delete this message",
+        ));
+    }
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query!(
+        r#"
+        UPDATE messages
+        SET deleted_at = NOW()
+        WHERE id = $1
+        "#,
+        message_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    if let Some(thread_id) = existing.thread_id {
+        sqlx::query!(
+            r#"
+            UPDATE threads
+            SET message_count = GREATEST(message_count - 1, 0), updated_at = NOW()
+            WHERE id = $1
+            "#,
+            thread_id
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    sqlx::query!(
+        r#"
+        UPDATE chats
+        SET updated_at = NOW()
+        WHERE id = $1
+        "#,
+        existing.chat_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    let members = chats::chat_member_ids(&state.db, existing.chat_id).await?;
+    state
+        .ws
+        .broadcast_to_users(
+            &members,
+            ServerEvent::MessageDeleted {
+                chat_id: existing.chat_id,
+                message_id,
+            },
+        )
+        .await;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn update_message_thread(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(message_id): Path<Uuid>,
+    Json(payload): Json<UpdateMessageThreadRequest>,
+) -> Result<Json<MessageDto>, ApiError> {
+    let existing = sqlx::query!(
+        r#"
+        SELECT chat_id, thread_id
+        FROM messages
+        WHERE id = $1 AND deleted_at IS NULL
+        "#,
+        message_id
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("message not found"))?;
+
+    let _ = chats::ensure_chat_member(&state.db, existing.chat_id, auth.user_id).await?;
+
+    if let Some(target_thread_id) = payload.thread_id {
+        let valid_thread = sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS(
+                SELECT 1
+                FROM threads
+                WHERE id = $1 AND chat_id = $2
+            ) AS "exists!"
+            "#,
+            target_thread_id,
+            existing.chat_id
+        )
+        .fetch_one(&state.db)
+        .await?;
+        if !valid_thread {
+            return Err(ApiError::not_found("thread not found in this chat"));
+        }
+    }
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query!(
+        r#"
+        UPDATE messages
+        SET thread_id = $1
+        WHERE id = $2
+        "#,
+        payload.thread_id,
+        message_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    if existing.thread_id != payload.thread_id {
+        if let Some(old_tid) = existing.thread_id {
+            sqlx::query!(
+                r#"
+                UPDATE threads
+                SET message_count = GREATEST(message_count - 1, 0), updated_at = NOW()
+                WHERE id = $1
+                "#,
+                old_tid
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        if let Some(new_tid) = payload.thread_id {
+            sqlx::query!(
+                r#"
+                UPDATE threads
+                SET message_count = message_count + 1, updated_at = NOW()
+                WHERE id = $1
+                "#,
+                new_tid
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    tx.commit().await?;
+
+    let dto = fetch_message_dto(&state.db, message_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("message not found"))?;
+
+    let members = chats::chat_member_ids(&state.db, dto.chat_id).await?;
+    state
+        .ws
+        .broadcast_to_users(
+            &members,
+            ServerEvent::MessageUpdated {
+                message: dto.clone(),
+            },
+        )
+        .await;
+
+    Ok(Json(dto))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -796,5 +1074,22 @@ mod tests {
             sanitize_filename("../../evil\";\r\nname.pdf"),
             "evilname.pdf"
         );
+    }
+
+    #[test]
+    fn send_and_edit_requests_accept_stage_c_aliases() {
+        let reply_id = Uuid::new_v4();
+        let send: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "text": "Ответ",
+            "reply_to_message_id": reply_id
+        }))
+        .expect("deserialize SendMessageRequest with reply_to_message_id");
+        assert_eq!(send.reply_to_id, Some(reply_id));
+
+        let edit: EditMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "Исправленный текст"
+        }))
+        .expect("deserialize EditMessageRequest with content alias");
+        assert_eq!(edit.text, "Исправленный текст");
     }
 }

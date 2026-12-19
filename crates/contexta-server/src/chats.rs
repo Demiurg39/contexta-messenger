@@ -8,8 +8,8 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use contexta_common::{
-    AttachmentDto, ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MemoryKind, MemoryVisibility,
-    ServerEvent, SharedLinkDto, ThreadDto,
+    AttachmentDto, ChatCatchupDto, ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MemoryKind,
+    MemoryVisibility, ServerEvent, SharedLinkDto, ThreadDto,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -51,6 +51,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/chats/{id}", delete(delete_chat))
         .route("/api/v1/chats/{id}/info", get(get_chat_info))
         .route("/api/v1/chats/{id}/threads", get(list_chat_threads))
+        .route("/api/v1/chats/{id}/catchup", post(catchup_chat))
         .route("/api/v1/chats/{id}/history", delete(clear_chat_history))
 }
 
@@ -882,6 +883,270 @@ async fn delete_chat(
     Ok(StatusCode::NO_CONTENT)
 }
 
+const CATCHUP_SYSTEM_PROMPT: &str = "Summarize the recent unread or latest chat messages into 2-3 concise bullet points.\n\
+CRITICAL RULES:\n\
+- Respond ONLY with strict JSON: {\"bullets\": [\"...\", \"...\"]}.\n\
+- Output 2 to 3 short, concrete bullet strings (or 1 bullet if there is only a single topic).\n\
+- Write STRICTLY in the same language as the chat messages (Russian for Russian chats, English for English chats).\n\
+- Focus on decisions, plans, questions awaiting a reply, and key updates.\n\
+- NEVER include raw UUIDs or database identifiers, and NEVER invent facts not present in the messages.";
+
+/// Parses `{"bullets": [...]}` returned by the LLM into 1–3 cleaned bullet points.
+pub fn parse_catchup_bullets(value: &serde_json::Value) -> Vec<String> {
+    let arr = value
+        .get("bullets")
+        .and_then(|v| v.as_array())
+        .or_else(|| value.as_array());
+    let Some(items) = arr else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| item.as_str())
+        .map(|s| {
+            s.trim()
+                .trim_start_matches(['•', '-', '*', ' '])
+                .trim()
+                .to_owned()
+        })
+        .filter(|s| !s.is_empty())
+        .take(3)
+        .collect()
+}
+
+/// Deterministic fallback catch-up summary when AI is disabled or temporarily unavailable.
+pub fn fallback_catchup_bullets(messages: &[(String, String)], threads: &[String]) -> Vec<String> {
+    let mut bullets = Vec::new();
+    if !threads.is_empty() {
+        let joined = threads
+            .iter()
+            .take(3)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        bullets.push(format!("Активные темы: {joined}"));
+    }
+    for (sender, body) in messages.iter().rev().take(2).rev() {
+        let trimmed = body.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let clipped: String = trimmed.chars().take(120).collect();
+        let suffix = if trimmed.chars().count() > 120 {
+            "…"
+        } else {
+            ""
+        };
+        bullets.push(format!("{sender}: {clipped}{suffix}"));
+        if bullets.len() >= 3 {
+            break;
+        }
+    }
+    bullets
+}
+
+async fn catchup_chat(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(chat_id): Path<Uuid>,
+) -> Result<Json<ChatCatchupDto>, ApiError> {
+    let cleared_at = ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
+
+    let member = sqlx::query!(
+        r#"
+        SELECT last_read_message_id
+        FROM chat_members
+        WHERE chat_id = $1 AND user_id = $2
+        "#,
+        chat_id,
+        auth.user_id
+    )
+    .fetch_one(&state.db)
+    .await?;
+
+    let last_read_ts = match member.last_read_message_id {
+        Some(last_id) => sqlx::query_scalar!(
+            r#"
+            SELECT created_at
+            FROM messages
+            WHERE id = $1 AND chat_id = $2
+            "#,
+            last_id,
+            chat_id
+        )
+        .fetch_optional(&state.db)
+        .await?,
+        None => None,
+    };
+
+    // Fetch up to 30 unread messages first; if none are unread, summarize up to 20 most recent messages.
+    let unread_rows = if let Some(since) = last_read_ts {
+        sqlx::query!(
+            r#"
+            SELECT
+                m.text,
+                m.transcript,
+                m.created_at,
+                COALESCE(
+                    NULLIF(TRIM(u.display_name), ''),
+                    NULLIF(TRIM(u.first_name), ''),
+                    CASE WHEN NULLIF(TRIM(u.username), '') IS NOT NULL THEN '@' || TRIM(u.username) END,
+                    u.phone
+                ) AS "sender_name!"
+            FROM messages m
+            INNER JOIN users u ON u.id = m.sender_id
+            WHERE m.chat_id = $1
+              AND m.deleted_at IS NULL
+              AND m.created_at > $2
+              AND ($3::timestamptz IS NULL OR m.created_at > $3)
+            ORDER BY m.created_at DESC
+            LIMIT 30
+            "#,
+            chat_id,
+            since,
+            cleared_at
+        )
+        .fetch_all(&state.db)
+        .await?
+    } else {
+        Vec::new()
+    };
+
+    let mut pairs: Vec<(String, String)> = if !unread_rows.is_empty() {
+        unread_rows
+            .into_iter()
+            .rev()
+            .filter_map(|r| {
+                let body = r.text.or(r.transcript)?;
+                let trimmed = body.trim().to_owned();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some((r.sender_name, trimmed))
+                }
+            })
+            .collect()
+    } else {
+        let recent_rows = sqlx::query!(
+            r#"
+            SELECT
+                m.text,
+                m.transcript,
+                m.created_at,
+                COALESCE(
+                    NULLIF(TRIM(u.display_name), ''),
+                    NULLIF(TRIM(u.first_name), ''),
+                    CASE WHEN NULLIF(TRIM(u.username), '') IS NOT NULL THEN '@' || TRIM(u.username) END,
+                    u.phone
+                ) AS "sender_name!"
+            FROM messages m
+            INNER JOIN users u ON u.id = m.sender_id
+            WHERE m.chat_id = $1
+              AND m.deleted_at IS NULL
+              AND ($2::timestamptz IS NULL OR m.created_at > $2)
+            ORDER BY m.created_at DESC
+            LIMIT 20
+            "#,
+            chat_id,
+            cleared_at
+        )
+        .fetch_all(&state.db)
+        .await?;
+
+        recent_rows
+            .into_iter()
+            .rev()
+            .filter_map(|r| {
+                let body = r.text.or(r.transcript)?;
+                let trimmed = body.trim().to_owned();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some((r.sender_name, trimmed))
+                }
+            })
+            .collect()
+    };
+
+    let message_count = u32::try_from(pairs.len()).unwrap_or(u32::MAX);
+    if pairs.is_empty() {
+        return Ok(Json(ChatCatchupDto {
+            chat_id,
+            bullets: Vec::new(),
+            message_count: 0,
+        }));
+    }
+    if pairs.len() > 30 {
+        pairs.truncate(30);
+    }
+
+    let thread_titles: Vec<String> = sqlx::query_scalar!(
+        r#"
+        SELECT title
+        FROM threads
+        WHERE chat_id = $1
+        ORDER BY updated_at DESC
+        LIMIT 5
+        "#,
+        chat_id
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let memory_lines: Vec<String> = sqlx::query!(
+        r#"
+        SELECT kind, content
+        FROM chat_memories
+        WHERE chat_id = $1
+        ORDER BY created_at DESC
+        LIMIT 8
+        "#,
+        chat_id
+    )
+    .fetch_all(&state.db)
+    .await?
+    .into_iter()
+    .map(|m| format!("- [{}] {}", m.kind, m.content))
+    .collect();
+
+    let transcript_block = pairs
+        .iter()
+        .map(|(sender, body)| format!("- {sender}: {body}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let mut prompt = format!("Recent chat messages:\n{transcript_block}");
+    if !thread_titles.is_empty() {
+        prompt.push_str(&format!("\n\nActive threads: {}", thread_titles.join(", ")));
+    }
+    if !memory_lines.is_empty() {
+        prompt.push_str(&format!("\n\nChat memories:\n{}", memory_lines.join("\n")));
+    }
+
+    let bullets = match state
+        .ai
+        .llm
+        .complete_json(CATCHUP_SYSTEM_PROMPT, &prompt)
+        .await
+    {
+        Ok(json) => {
+            let parsed = parse_catchup_bullets(&json);
+            if parsed.is_empty() {
+                fallback_catchup_bullets(&pairs, &thread_titles)
+            } else {
+                parsed
+            }
+        }
+        Err(_) => fallback_catchup_bullets(&pairs, &thread_titles),
+    };
+
+    Ok(Json(ChatCatchupDto {
+        chat_id,
+        bullets,
+        message_count,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -933,5 +1198,37 @@ mod tests {
             message_preview("file", None, None, Some("spec.pdf".to_owned())).as_deref(),
             Some("[File: spec.pdf]")
         );
+    }
+
+    #[test]
+    fn catchup_parsers_clean_bullets_and_provide_fallback() {
+        let parsed = parse_catchup_bullets(&serde_json::json!({
+            "bullets": [
+                "• Договорились встретиться в 18:00",
+                "- Проверить презентацию",
+                "   ",
+                "* Третий пункт",
+                "Четвёртый лишний"
+            ]
+        }));
+        assert_eq!(
+            parsed,
+            vec![
+                "Договорились встретиться в 18:00",
+                "Проверить презентацию",
+                "Третий пункт",
+            ]
+        );
+
+        let fallback = fallback_catchup_bullets(
+            &[
+                ("Алиса".to_owned(), "Сдаём отчёт завтра".to_owned()),
+                ("Боб".to_owned(), "Ок, пришлю правки вечером".to_owned()),
+            ],
+            &["Отчёт".to_owned()],
+        );
+        assert_eq!(fallback.len(), 3);
+        assert!(fallback[0].contains("Отчёт"));
+        assert!(fallback[1].contains("Алиса"));
     }
 }

@@ -541,14 +541,56 @@ impl LocalDb {
         .await
     }
 
-    /// Removes a single message from `local_messages`.
+    /// Removes a single message from `local_messages` and refreshes the parent chat preview.
     pub async fn delete_message(&self, message_id: Uuid) -> Result<(), ContextaError> {
         self.with_conn(move |conn| {
-            conn.execute(
-                "DELETE FROM local_messages WHERE id = ?1",
-                params![message_id.to_string()],
-            )
-            .map_err(|e| db_err("delete message", e))?;
+            let tx = conn.transaction().map_err(|e| db_err("begin tx", e))?;
+            let id_str = message_id.to_string();
+            let chat_id_str: Option<String> = tx
+                .query_row(
+                    "SELECT chat_id FROM local_messages WHERE id = ?1",
+                    params![&id_str],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| db_err("lookup deleted message chat", e))?;
+
+            tx.execute("DELETE FROM local_messages WHERE id = ?1", params![&id_str])
+                .map_err(|e| db_err("delete message", e))?;
+
+            if let Some(chat_str) = chat_id_str {
+                if let Some(raw_chat) = tx
+                    .query_row(
+                        "SELECT payload_json FROM local_chats WHERE id = ?1",
+                        params![&chat_str],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()
+                    .map_err(|e| db_err("fetch chat after message delete", e))?
+                {
+                    let mut chat: ChatSummary = serde_json::from_str(&raw_chat)
+                        .map_err(|e| db_err("deserialize chat", e))?;
+                    let latest: Option<String> = tx
+                        .query_row(
+                            "SELECT payload_json FROM local_messages WHERE chat_id = ?1 ORDER BY created_at_ms DESC, id DESC LIMIT 1",
+                            params![&chat_str],
+                            |row| row.get(0),
+                        )
+                        .optional()
+                        .map_err(|e| db_err("fetch latest message after delete", e))?;
+                    if let Some(raw_msg) = latest {
+                        let msg: MessageDto = serde_json::from_str(&raw_msg)
+                            .map_err(|e| db_err("deserialize latest message", e))?;
+                        chat.last_message_at = Some(msg.created_at);
+                        chat.last_message_preview = format_message_preview(&msg);
+                    } else {
+                        chat.last_message_at = None;
+                        chat.last_message_preview = None;
+                    }
+                    upsert_chat_stmt(&tx, &chat)?;
+                }
+            }
+            tx.commit().map_err(|e| db_err("commit tx", e))?;
             Ok(())
         })
         .await

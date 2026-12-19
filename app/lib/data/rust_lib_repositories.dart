@@ -107,6 +107,9 @@ class RustLibRepositories
       _api.crateApiChatsClearChatHistory(chatId: chatId);
 
   @override
+  Future<List<ContactDto>> getContacts() => _api.crateApiChatsGetContacts();
+
+  @override
   Future<void> addContact({
     required UuidValue contactUserId,
     String? nickname,
@@ -122,6 +125,10 @@ class RustLibRepositories
     required bool enabled,
   }) =>
       _api.crateApiChatsSetTwinForChats(chatIds: chatIds, enabled: enabled);
+
+  @override
+  Future<ChatCatchupDto> getChatCatchup({required UuidValue chatId}) =>
+      _api.crateApiChatsGetChatCatchup(chatId: chatId);
 
   @override
   Future<List<MessageDto>> getMessages({
@@ -198,6 +205,27 @@ class RustLibRepositories
       _api.crateApiMessagesTranscribeMessage(messageId: messageId);
 
   @override
+  Future<MessageDto> editMessage({
+    required UuidValue messageId,
+    required String text,
+  }) =>
+      _api.crateApiMessagesEditMessage(messageId: messageId, text: text);
+
+  @override
+  Future<void> deleteMessage({required UuidValue messageId}) =>
+      _api.crateApiMessagesDeleteMessage(messageId: messageId);
+
+  @override
+  Future<MessageDto> setMessageThread({
+    required UuidValue messageId,
+    UuidValue? threadId,
+  }) =>
+      _api.crateApiMessagesSetMessageThread(
+        messageId: messageId,
+        threadId: threadId,
+      );
+
+  @override
   Future<ParsedSearchQuery> parseQuery({required String raw}) =>
       _api.contextaCommonModelsSearchQueryModeParse(raw: raw);
 
@@ -214,6 +242,22 @@ class RustLibRepositories
     required bool isDone,
   }) =>
       _api.crateApiSearchToggleMemoryDone(memoryId: memoryId, isDone: isDone);
+
+  @override
+  Future<MemoryItemDto> pinMemory({
+    required UuidValue chatId,
+    required String content,
+    MemoryKind? kind,
+    UuidValue? sourceMessageId,
+    MemoryVisibility? visibility,
+  }) =>
+      _api.crateApiSearchPinMemory(
+        chatId: chatId,
+        content: content,
+        kind: kind,
+        sourceMessageId: sourceMessageId,
+        visibility: visibility,
+      );
 
   @override
   Future<TwinSettingsDto> getTwinSettings() =>

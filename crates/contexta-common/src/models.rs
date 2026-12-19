@@ -383,6 +383,23 @@ pub struct ChatInfoDto {
     pub shared_groups: Vec<ChatSummary>,
 }
 
+/// Contact entry linking a user's address-book contact to their live profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactDto {
+    pub contact_user_id: Uuid,
+    pub nickname: Option<String>,
+    pub is_blocked: bool,
+    pub profile: UserProfile,
+}
+
+/// On-demand concise catch-up summary of recent messages in a chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatCatchupDto {
+    pub chat_id: Uuid,
+    pub bullets: Vec<String>,
+    pub message_count: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
@@ -493,9 +510,27 @@ mod tests {
         let auth = AuthResultDto {
             access_token: "jwt-token-placeholder".to_owned(),
             is_new_user: true,
-            user,
+            user: user.clone(),
         };
         assert_json_roundtrip(&auth);
+
+        let contact = ContactDto {
+            contact_user_id: user.id,
+            nickname: Some("Ali".to_owned()),
+            is_blocked: false,
+            profile: user,
+        };
+        assert_json_roundtrip(&contact);
+
+        let catchup = ChatCatchupDto {
+            chat_id: Uuid::new_v4(),
+            bullets: vec![
+                "Договорились сдать презентацию в пятницу.".to_owned(),
+                "Мирон проверит сборку вечером.".to_owned(),
+            ],
+            message_count: 12,
+        };
+        assert_json_roundtrip(&catchup);
     }
 
     #[test]

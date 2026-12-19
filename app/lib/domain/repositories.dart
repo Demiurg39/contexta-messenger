@@ -55,6 +55,8 @@ abstract class ChatRepository {
 
   Future<void> clearChatHistory({required UuidValue chatId});
 
+  Future<List<ContactDto>> getContacts();
+
   Future<void> addContact({
     required UuidValue contactUserId,
     String? nickname,
@@ -64,6 +66,8 @@ abstract class ChatRepository {
     required List<UuidValue> chatIds,
     required bool enabled,
   });
+
+  Future<ChatCatchupDto> getChatCatchup({required UuidValue chatId});
 }
 
 abstract class MessageRepository {
@@ -103,6 +107,18 @@ abstract class MessageRepository {
   Future<Uint8List> downloadAttachment({required UuidValue attachmentId});
 
   Future<MessageDto> transcribeMessage({required UuidValue messageId});
+
+  Future<MessageDto> editMessage({
+    required UuidValue messageId,
+    required String text,
+  });
+
+  Future<void> deleteMessage({required UuidValue messageId});
+
+  Future<MessageDto> setMessageThread({
+    required UuidValue messageId,
+    UuidValue? threadId,
+  });
 }
 
 abstract class SearchAndMemoryRepository {
@@ -116,6 +132,14 @@ abstract class SearchAndMemoryRepository {
   Future<MemoryItemDto> toggleMemoryDone({
     required UuidValue memoryId,
     required bool isDone,
+  });
+
+  Future<MemoryItemDto> pinMemory({
+    required UuidValue chatId,
+    required String content,
+    MemoryKind? kind,
+    UuidValue? sourceMessageId,
+    MemoryVisibility? visibility,
   });
 }
 

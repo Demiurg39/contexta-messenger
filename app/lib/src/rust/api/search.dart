@@ -21,3 +21,18 @@ Future<MemoryItemDto> toggleMemoryDone({
   memoryId: memoryId,
   isDone: isDone,
 );
+
+/// Manually pins a message or note into `chat_memories` (defaults to `chat_only` visibility).
+Future<MemoryItemDto> pinMemory({
+  required UuidValue chatId,
+  required String content,
+  MemoryKind? kind,
+  UuidValue? sourceMessageId,
+  MemoryVisibility? visibility,
+}) => RustLib.instance.api.crateApiSearchPinMemory(
+  chatId: chatId,
+  content: content,
+  kind: kind,
+  sourceMessageId: sourceMessageId,
+  visibility: visibility,
+);

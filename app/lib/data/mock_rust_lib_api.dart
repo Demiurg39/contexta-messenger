@@ -21,6 +21,48 @@ class MockRustLibApi implements RustLibApi {
 
   final List<FraudAlertDto> _fraudAlerts = [];
   final Set<UuidValue> _blockedUserIds = {};
+  late final List<ContactDto> _contacts = [
+    ContactDto(
+      contactUserId: UuidValue.fromString(_uuid.v4()),
+      nickname: null,
+      isBlocked: false,
+      profile: UserProfile(
+        id: UuidValue.fromString(_uuid.v4()),
+        phone: '+996555000222',
+        firstName: 'Алина',
+        lastName: 'Садыкова',
+        displayName: 'Алина Садыкова',
+        username: 'alina_pm',
+        bio: 'Product Manager',
+        birthday: null,
+        avatarUrl: null,
+        gender: UserGender.female,
+        isProfileComplete: true,
+        isOnline: true,
+        lastSeenAt: DateTime.now(),
+      ),
+    ),
+    ContactDto(
+      contactUserId: UuidValue.fromString(_uuid.v4()),
+      nickname: null,
+      isBlocked: false,
+      profile: UserProfile(
+        id: UuidValue.fromString(_uuid.v4()),
+        phone: '+996555000333',
+        firstName: 'Мирон',
+        lastName: null,
+        displayName: 'Мирон',
+        username: 'miron_dev',
+        bio: 'Rust & Systems',
+        birthday: null,
+        avatarUrl: null,
+        gender: UserGender.male,
+        isProfileComplete: true,
+        isOnline: false,
+        lastSeenAt: DateTime.now().subtract(const Duration(minutes: 18)),
+      ),
+    ),
+  ];
 
   late UserProfile _me = UserProfile(
     id: currentUserId,
@@ -687,6 +729,125 @@ class MockRustLibApi implements RustLibApi {
       }
     }
     return null;
+  }
+
+  @override
+  Future<List<ContactDto>> crateApiChatsGetContacts() async {
+    return List<ContactDto>.unmodifiable(_contacts);
+  }
+
+  @override
+  Future<ChatCatchupDto> crateApiChatsGetChatCatchup({
+    required UuidValue chatId,
+  }) async {
+    final recent = _messages.where((m) => m.chatId == chatId).toList();
+    return ChatCatchupDto(
+      chatId: chatId,
+      bullets: [
+        'Согласовали дизайн и презентацию к пятнице.',
+        'Осталось подтвердить время финального созвона.',
+      ],
+      messageCount: recent.length,
+    );
+  }
+
+  @override
+  Future<MessageDto> crateApiMessagesEditMessage({
+    required UuidValue messageId,
+    required String text,
+  }) async {
+    final idx = _messages.indexWhere((m) => m.id == messageId);
+    if (idx == -1) {
+      throw StateError('Message not found');
+    }
+    final old = _messages[idx];
+    final updated = MessageDto(
+      id: old.id,
+      chatId: old.chatId,
+      senderId: old.senderId,
+      threadId: old.threadId,
+      replyToId: old.replyToId,
+      kind: old.kind,
+      text: text.trim(),
+      transcript: old.transcript,
+      sentByTwin: old.sentByTwin,
+      deliveryStatus: old.deliveryStatus,
+      attachment: old.attachment,
+      createdAt: old.createdAt,
+      editedAt: DateTime.now().toUtc(),
+    );
+    _messages[idx] = updated;
+    _eventsController.add(ServerEvent.messageUpdated(message: updated));
+    return updated;
+  }
+
+  @override
+  Future<void> crateApiMessagesDeleteMessage({
+    required UuidValue messageId,
+  }) async {
+    final idx = _messages.indexWhere((m) => m.id == messageId);
+    if (idx == -1) return;
+    final removed = _messages.removeAt(idx);
+    _eventsController.add(
+      ServerEvent.messageDeleted(
+        chatId: removed.chatId,
+        messageId: removed.id,
+      ),
+    );
+  }
+
+  @override
+  Future<MessageDto> crateApiMessagesSetMessageThread({
+    required UuidValue messageId,
+    UuidValue? threadId,
+  }) async {
+    final idx = _messages.indexWhere((m) => m.id == messageId);
+    if (idx == -1) {
+      throw StateError('Message not found');
+    }
+    final old = _messages[idx];
+    final updated = MessageDto(
+      id: old.id,
+      chatId: old.chatId,
+      senderId: old.senderId,
+      threadId: threadId,
+      replyToId: old.replyToId,
+      kind: old.kind,
+      text: old.text,
+      transcript: old.transcript,
+      sentByTwin: old.sentByTwin,
+      deliveryStatus: old.deliveryStatus,
+      attachment: old.attachment,
+      createdAt: old.createdAt,
+      editedAt: old.editedAt,
+    );
+    _messages[idx] = updated;
+    _eventsController.add(ServerEvent.messageUpdated(message: updated));
+    return updated;
+  }
+
+  @override
+  Future<MemoryItemDto> crateApiSearchPinMemory({
+    required UuidValue chatId,
+    required String content,
+    MemoryKind? kind,
+    UuidValue? sourceMessageId,
+    MemoryVisibility? visibility,
+  }) async {
+    final created = MemoryItemDto(
+      id: UuidValue.fromString(_uuid.v4()),
+      chatId: chatId,
+      sourceMessageId: sourceMessageId,
+      kind: kind ?? MemoryKind.fact,
+      content: content.trim(),
+      visibility: visibility ?? MemoryVisibility.chatOnly,
+      isDone: false,
+      dueAt: null,
+      createdAt: DateTime.now().toUtc(),
+    );
+    _memories.insert(0, created);
+    _eventsController.add(ServerEvent.memoryExtracted(memory: created));
+    return created;
   }
 
   @override

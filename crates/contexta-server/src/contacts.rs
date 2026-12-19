@@ -3,7 +3,8 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use contexta_common::{FraudAlertDto, FraudSeverity, UserProfile};
+pub use contexta_common::ContactDto;
+use contexta_common::{FraudAlertDto, FraudSeverity};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -17,15 +18,6 @@ use crate::users;
 pub struct AddContactRequest {
     pub contact_user_id: Uuid,
     pub nickname: Option<String>,
-}
-
-/// Contact entry returned by contact endpoints.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
-pub struct ContactDto {
-    pub contact_user_id: Uuid,
-    pub nickname: Option<String>,
-    pub is_blocked: bool,
-    pub profile: UserProfile,
 }
 
 /// Response payload for `POST /api/v1/users/{id}/block`.

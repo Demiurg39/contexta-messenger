@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 420474290;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -964993598;
 
 // Section: executor
 
@@ -326,6 +326,43 @@ fn wire__crate__api__chats__delete_chat_impl(
         },
     )
 }
+fn wire__crate__api__messages__delete_message_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "delete_message",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_message_id = <uuid::Uuid>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::ContextaError>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::messages::delete_message(api_message_id).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__events__disconnect_events_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -434,6 +471,80 @@ fn wire__crate__api__messages__download_attachment_impl(
         },
     )
 }
+fn wire__crate__api__messages__edit_message_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "edit_message",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_message_id = <uuid::Uuid>::sse_decode(&mut deserializer);
+            let api_text = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::ContextaError>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::messages::edit_message(api_message_id, api_text).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__chats__get_chat_catchup_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "get_chat_catchup",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_chat_id = <uuid::Uuid>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::ContextaError>(
+                    (move || async move {
+                        let output_ok = crate::api::chats::get_chat_catchup(api_chat_id).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__chats__get_chat_info_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -497,6 +608,41 @@ fn wire__crate__api__chats__get_chats_impl(
                 transform_result_sse::<_, crate::api::ContextaError>(
                     (move || async move {
                         let output_ok = crate::api::chats::get_chats().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__chats__get_contacts_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "get_contacts",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::ContextaError>(
+                    (move || async move {
+                        let output_ok = crate::api::chats::get_contacts().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -863,6 +1009,55 @@ fn wire__contexta_common__models__memory_visibility_from_str_lossy_impl(
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
+            }
+        },
+    )
+}
+fn wire__crate__api__search__pin_memory_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "pin_memory",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_chat_id = <uuid::Uuid>::sse_decode(&mut deserializer);
+            let api_content = <String>::sse_decode(&mut deserializer);
+            let api_kind =
+                <Option<contexta_common::models::MemoryKind>>::sse_decode(&mut deserializer);
+            let api_source_message_id = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);
+            let api_visibility =
+                <Option<contexta_common::models::MemoryVisibility>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::ContextaError>(
+                    (move || async move {
+                        let output_ok = crate::api::search::pin_memory(
+                            api_chat_id,
+                            api_content,
+                            api_kind,
+                            api_source_message_id,
+                            api_visibility,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
             }
         },
     )
@@ -1264,6 +1459,45 @@ fn wire__crate__api__client__set_auth_token_impl(
                 transform_result_sse::<_, crate::api::ContextaError>(
                     (move || async move {
                         let output_ok = crate::api::client::set_auth_token(api_token).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__messages__set_message_thread_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_message_thread",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_message_id = <uuid::Uuid>::sse_decode(&mut deserializer);
+            let api_thread_id = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::ContextaError>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::messages::set_message_thread(api_message_id, api_thread_id)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1811,6 +2045,12 @@ const _: fn() = || {
         let _: contexta_common::models::UserProfile = AuthResultDto.user;
     }
     {
+        let ChatCatchupDto = None::<contexta_common::models::ChatCatchupDto>.unwrap();
+        let _: uuid::Uuid = ChatCatchupDto.chat_id;
+        let _: Vec<String> = ChatCatchupDto.bullets;
+        let _: u32 = ChatCatchupDto.message_count;
+    }
+    {
         let ChatInfoDto = None::<contexta_common::models::ChatInfoDto>.unwrap();
         let _: contexta_common::models::ChatSummary = ChatInfoDto.chat;
         let _: Option<contexta_common::models::UserProfile> = ChatInfoDto.peer_profile;
@@ -1836,6 +2076,13 @@ const _: fn() = || {
         let _: bool = ChatSummary.is_archived;
         let _: bool = ChatSummary.is_online;
         let _: Option<chrono::DateTime<chrono::Utc>> = ChatSummary.last_seen_at;
+    }
+    {
+        let ContactDto = None::<contexta_common::models::ContactDto>.unwrap();
+        let _: uuid::Uuid = ContactDto.contact_user_id;
+        let _: Option<String> = ContactDto.nickname;
+        let _: bool = ContactDto.is_blocked;
+        let _: contexta_common::models::UserProfile = ContactDto.profile;
     }
     match None::<crate::api::ContextaError>.unwrap() {
         crate::api::ContextaError::Validation(field0) => {
@@ -2132,6 +2379,20 @@ impl SseDecode for bool {
     }
 }
 
+impl SseDecode for contexta_common::models::ChatCatchupDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_chatId = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_bullets = <Vec<String>>::sse_decode(deserializer);
+        let mut var_messageCount = <u32>::sse_decode(deserializer);
+        return contexta_common::models::ChatCatchupDto {
+            chat_id: var_chatId,
+            bullets: var_bullets,
+            message_count: var_messageCount,
+        };
+    }
+}
+
 impl SseDecode for contexta_common::models::ChatInfoDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2216,6 +2477,22 @@ impl SseDecode for contexta_common::events::ConnectionState {
             2 => contexta_common::events::ConnectionState::Reconnecting,
             3 => contexta_common::events::ConnectionState::Disconnected,
             _ => unreachable!("Invalid variant for ConnectionState: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for contexta_common::models::ContactDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_contactUserId = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_nickname = <Option<String>>::sse_decode(deserializer);
+        let mut var_isBlocked = <bool>::sse_decode(deserializer);
+        let mut var_profile = <contexta_common::models::UserProfile>::sse_decode(deserializer);
+        return contexta_common::models::ContactDto {
+            contact_user_id: var_contactUserId,
+            nickname: var_nickname,
+            is_blocked: var_isBlocked,
+            profile: var_profile,
         };
     }
 }
@@ -2336,6 +2613,18 @@ impl SseDecode for i64 {
     }
 }
 
+impl SseDecode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<uuid::Uuid> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2369,6 +2658,20 @@ impl SseDecode for Vec<contexta_common::models::ChatSummary> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<contexta_common::models::ChatSummary>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<contexta_common::models::ContactDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<contexta_common::models::ContactDto>::sse_decode(
                 deserializer,
             ));
         }
@@ -2602,6 +2905,32 @@ impl SseDecode for Option<bool> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<bool>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<contexta_common::models::MemoryKind> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<contexta_common::models::MemoryKind>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<contexta_common::models::MemoryVisibility> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<contexta_common::models::MemoryVisibility>::sse_decode(
+                deserializer,
+            ));
         } else {
             return None;
         }
@@ -3002,91 +3331,99 @@ fn pde_ffi_dispatcher_primary_impl(
         5 => wire__crate__api__auth__complete_profile_impl(port, ptr, rust_vec_len, data_len),
         6 => wire__crate__api__chats__create_chat_impl(port, ptr, rust_vec_len, data_len),
         7 => wire__crate__api__chats__delete_chat_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__events__disconnect_events_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__twin__dismiss_fraud_alert_impl(port, ptr, rust_vec_len, data_len),
-        10 => {
+        8 => wire__crate__api__messages__delete_message_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__events__disconnect_events_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__twin__dismiss_fraud_alert_impl(port, ptr, rust_vec_len, data_len),
+        11 => {
             wire__crate__api__messages__download_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        11 => wire__crate__api__chats__get_chat_info_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__chats__get_chats_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__messages__get_messages_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__auth__get_my_profile_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__twin__get_twin_settings_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__client__init_client_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__auth__lookup_user_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__contexta_common__models__memory_visibility_as_str_impl(
+        12 => wire__crate__api__messages__edit_message_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__chats__get_chat_catchup_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__chats__get_chat_info_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__chats__get_chats_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__chats__get_contacts_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__messages__get_messages_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__auth__get_my_profile_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__twin__get_twin_settings_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__client__init_client_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__auth__lookup_user_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__contexta_common__models__memory_visibility_as_str_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        21 => wire__contexta_common__models__memory_visibility_default_impl(
+        25 => wire__contexta_common__models__memory_visibility_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        22 => wire__contexta_common__models__memory_visibility_from_str_lossy_impl(
+        26 => wire__contexta_common__models__memory_visibility_from_str_lossy_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__twin__register_device_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__auth__request_otp_impl(port, ptr, rust_vec_len, data_len),
-        25 => {
+        27 => wire__crate__api__search__pin_memory_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__twin__register_device_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__auth__request_otp_impl(port, ptr, rust_vec_len, data_len),
+        30 => {
             wire__crate__api__twin__request_twin_suggestion_impl(port, ptr, rust_vec_len, data_len)
         }
-        26 => wire__crate__api__search__search_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__contexta_common__models__search_query_mode_parse_impl(
+        31 => wire__crate__api__search__search_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__contexta_common__models__search_query_mode_parse_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__crate__api__messages__send_attachment_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__messages__send_message_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__events__send_typing_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__messages__send_voice_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__client__set_auth_token_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__chats__set_twin_for_chats_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__twin__submit_twin_feedback_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__events__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-        36 => {
+        33 => wire__crate__api__messages__send_attachment_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__messages__send_message_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__events__send_typing_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__messages__send_voice_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__client__set_auth_token_impl(port, ptr, rust_vec_len, data_len),
+        38 => {
+            wire__crate__api__messages__set_message_thread_impl(port, ptr, rust_vec_len, data_len)
+        }
+        39 => wire__crate__api__chats__set_twin_for_chats_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__twin__submit_twin_feedback_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__events__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+        42 => {
             wire__crate__api__twin__suggest_local_completion_impl(port, ptr, rust_vec_len, data_len)
         }
-        37 => wire__crate__api__search__toggle_memory_done_impl(port, ptr, rust_vec_len, data_len),
-        38 => {
+        43 => wire__crate__api__search__toggle_memory_done_impl(port, ptr, rust_vec_len, data_len),
+        44 => {
             wire__crate__api__messages__transcribe_message_impl(port, ptr, rust_vec_len, data_len)
         }
-        39 => wire__contexta_common__models__twin_feedback_outcome_as_str_impl(
+        45 => wire__contexta_common__models__twin_feedback_outcome_as_str_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        40 => wire__crate__api__auth__update_profile_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__twin__update_twin_settings_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__contexta_common__models__user_gender_as_str_impl(
+        46 => wire__crate__api__auth__update_profile_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__twin__update_twin_settings_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__contexta_common__models__user_gender_as_str_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        43 => wire__contexta_common__models__user_gender_default_impl(
+        49 => wire__contexta_common__models__user_gender_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        44 => wire__contexta_common__models__user_gender_from_str_lossy_impl(
+        50 => wire__contexta_common__models__user_gender_from_str_lossy_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        45 => wire__crate__api__auth__verify_otp_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__auth__verify_otp_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3099,7 +3436,7 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        16 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3149,6 +3486,28 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::AuthR
     for contexta_common::models::AuthResultDto
 {
     fn into_into_dart(self) -> FrbWrapper<contexta_common::models::AuthResultDto> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::ChatCatchupDto> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.chat_id.into_into_dart().into_dart(),
+            self.0.bullets.into_into_dart().into_dart(),
+            self.0.message_count.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<contexta_common::models::ChatCatchupDto>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::ChatCatchupDto>>
+    for contexta_common::models::ChatCatchupDto
+{
+    fn into_into_dart(self) -> FrbWrapper<contexta_common::models::ChatCatchupDto> {
         self.into()
     }
 }
@@ -3252,6 +3611,29 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::events::Conne
     for contexta_common::events::ConnectionState
 {
     fn into_into_dart(self) -> FrbWrapper<contexta_common::events::ConnectionState> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::ContactDto> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.contact_user_id.into_into_dart().into_dart(),
+            self.0.nickname.into_into_dart().into_dart(),
+            self.0.is_blocked.into_into_dart().into_dart(),
+            self.0.profile.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<contexta_common::models::ContactDto>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::ContactDto>>
+    for contexta_common::models::ContactDto
+{
+    fn into_into_dart(self) -> FrbWrapper<contexta_common::models::ContactDto> {
         self.into()
     }
 }
@@ -3941,6 +4323,15 @@ impl SseEncode for bool {
     }
 }
 
+impl SseEncode for contexta_common::models::ChatCatchupDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <uuid::Uuid>::sse_encode(self.chat_id, serializer);
+        <Vec<String>>::sse_encode(self.bullets, serializer);
+        <u32>::sse_encode(self.message_count, serializer);
+    }
+}
+
 impl SseEncode for contexta_common::models::ChatInfoDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4005,6 +4396,16 @@ impl SseEncode for contexta_common::events::ConnectionState {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for contexta_common::models::ContactDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <uuid::Uuid>::sse_encode(self.contact_user_id, serializer);
+        <Option<String>>::sse_encode(self.nickname, serializer);
+        <bool>::sse_encode(self.is_blocked, serializer);
+        <contexta_common::models::UserProfile>::sse_encode(self.profile, serializer);
     }
 }
 
@@ -4120,6 +4521,16 @@ impl SseEncode for i64 {
     }
 }
 
+impl SseEncode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <String>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<uuid::Uuid> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4146,6 +4557,16 @@ impl SseEncode for Vec<contexta_common::models::ChatSummary> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <contexta_common::models::ChatSummary>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<contexta_common::models::ContactDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <contexta_common::models::ContactDto>::sse_encode(item, serializer);
         }
     }
 }
@@ -4336,6 +4757,26 @@ impl SseEncode for Option<bool> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <bool>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<contexta_common::models::MemoryKind> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <contexta_common::models::MemoryKind>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<contexta_common::models::MemoryVisibility> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <contexta_common::models::MemoryVisibility>::sse_encode(value, serializer);
         }
     }
 }

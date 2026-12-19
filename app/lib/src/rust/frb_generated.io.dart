@@ -74,6 +74,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MemoryItemDto dco_decode_box_autoadd_memory_item_dto(dynamic raw);
 
   @protected
+  MemoryKind dco_decode_box_autoadd_memory_kind(dynamic raw);
+
+  @protected
+  MemoryVisibility dco_decode_box_autoadd_memory_visibility(dynamic raw);
+
+  @protected
   MessageDto dco_decode_box_autoadd_message_dto(dynamic raw);
 
   @protected
@@ -89,6 +95,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UserProfile dco_decode_box_autoadd_user_profile(dynamic raw);
 
   @protected
+  ChatCatchupDto dco_decode_chat_catchup_dto(dynamic raw);
+
+  @protected
   ChatInfoDto dco_decode_chat_info_dto(dynamic raw);
 
   @protected
@@ -99,6 +108,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ConnectionState dco_decode_connection_state(dynamic raw);
+
+  @protected
+  ContactDto dco_decode_contact_dto(dynamic raw);
 
   @protected
   ContextaError dco_decode_contexta_error(dynamic raw);
@@ -122,6 +134,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
   List<UuidValue> dco_decode_list_Uuid(dynamic raw);
 
   @protected
@@ -129,6 +144,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ChatSummary> dco_decode_list_chat_summary(dynamic raw);
+
+  @protected
+  List<ContactDto> dco_decode_list_contact_dto(dynamic raw);
 
   @protected
   List<MemoryItemDto> dco_decode_list_memory_item_dto(dynamic raw);
@@ -177,6 +195,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
+  MemoryKind? dco_decode_opt_box_autoadd_memory_kind(dynamic raw);
+
+  @protected
+  MemoryVisibility? dco_decode_opt_box_autoadd_memory_visibility(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -286,6 +310,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MemoryKind sse_decode_box_autoadd_memory_kind(SseDeserializer deserializer);
+
+  @protected
+  MemoryVisibility sse_decode_box_autoadd_memory_visibility(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MessageDto sse_decode_box_autoadd_message_dto(SseDeserializer deserializer);
 
   @protected
@@ -301,6 +333,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UserProfile sse_decode_box_autoadd_user_profile(SseDeserializer deserializer);
 
   @protected
+  ChatCatchupDto sse_decode_chat_catchup_dto(SseDeserializer deserializer);
+
+  @protected
   ChatInfoDto sse_decode_chat_info_dto(SseDeserializer deserializer);
 
   @protected
@@ -311,6 +346,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ConnectionState sse_decode_connection_state(SseDeserializer deserializer);
+
+  @protected
+  ContactDto sse_decode_contact_dto(SseDeserializer deserializer);
 
   @protected
   ContextaError sse_decode_contexta_error(SseDeserializer deserializer);
@@ -334,6 +372,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
   List<UuidValue> sse_decode_list_Uuid(SseDeserializer deserializer);
 
   @protected
@@ -343,6 +384,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ChatSummary> sse_decode_list_chat_summary(SseDeserializer deserializer);
+
+  @protected
+  List<ContactDto> sse_decode_list_contact_dto(SseDeserializer deserializer);
 
   @protected
   List<MemoryItemDto> sse_decode_list_memory_item_dto(
@@ -399,6 +443,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  MemoryKind? sse_decode_opt_box_autoadd_memory_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MemoryVisibility? sse_decode_opt_box_autoadd_memory_visibility(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
@@ -531,6 +585,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_memory_kind(
+    MemoryKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_memory_visibility(
+    MemoryVisibility self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_message_dto(
     MessageDto self,
     SseSerializer serializer,
@@ -558,6 +624,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_chat_catchup_dto(
+    ChatCatchupDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_chat_info_dto(ChatInfoDto self, SseSerializer serializer);
 
   @protected
@@ -571,6 +643,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ConnectionState self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_contact_dto(ContactDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_contexta_error(ContextaError self, SseSerializer serializer);
@@ -597,6 +672,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_Uuid(List<UuidValue> self, SseSerializer serializer);
 
   @protected
@@ -608,6 +686,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_chat_summary(
     List<ChatSummary> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_contact_dto(
+    List<ContactDto> self,
     SseSerializer serializer,
   );
 
@@ -682,6 +766,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_memory_kind(
+    MemoryKind? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_memory_visibility(
+    MemoryVisibility? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);

@@ -84,3 +84,25 @@ Future<MessageDto> transcribeMessage({required UuidValue messageId}) => RustLib
     .instance
     .api
     .crateApiMessagesTranscribeMessage(messageId: messageId);
+
+/// Edits a text message authored by the current user and updates the local SQLite cache.
+Future<MessageDto> editMessage({
+  required UuidValue messageId,
+  required String text,
+}) => RustLib.instance.api.crateApiMessagesEditMessage(
+  messageId: messageId,
+  text: text,
+);
+
+/// Deletes a message authored by the current user and removes it from the local SQLite cache.
+Future<void> deleteMessage({required UuidValue messageId}) =>
+    RustLib.instance.api.crateApiMessagesDeleteMessage(messageId: messageId);
+
+/// Updates or clears (`None`) the semantic thread assignment of a message and syncs local cache.
+Future<MessageDto> setMessageThread({
+  required UuidValue messageId,
+  UuidValue? threadId,
+}) => RustLib.instance.api.crateApiMessagesSetMessageThread(
+  messageId: messageId,
+  threadId: threadId,
+);
