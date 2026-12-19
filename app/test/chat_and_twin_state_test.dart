@@ -6,6 +6,7 @@ import 'package:app/models/ui_models.dart'
 import 'package:app/screens/chat/chat_screen.dart';
 import 'package:app/screens/connected/ui_mappers.dart';
 import 'package:app/screens/home/chats_tab.dart';
+import 'package:app/screens/profile/digital_twin_settings_screen.dart';
 import 'package:app/screens/search/search_screen.dart';
 import 'package:app/src/rust/api/events.dart';
 import 'package:app/src/rust/third_party/contexta_common/models.dart';
@@ -14,6 +15,7 @@ import 'package:app/state/chat_controller.dart';
 import 'package:app/state/twin_memory_controller.dart';
 import 'package:app/theme/app_theme.dart';
 import 'package:app/widgets/chat_input_bar.dart';
+import 'package:app/widgets/ghost_text_helper.dart';
 import 'package:app/widgets/voice_message_player.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -653,6 +655,236 @@ void main() {
 
     expect(find.byKey(const Key('voice_transcribe_button')), findsNothing);
     expect(find.text('Встреча перенесена на 17:00'), findsOneWidget);
+  });
+
+  test('computeGhostSuggestion handles empty, prefix match, and local fallback', () {
+    final empty = computeGhostSuggestion(
+      typed: '',
+      serverDraft: 'Да, буду к 18:00',
+      localSuggestion: 'Да, уже выезжаю',
+    );
+    expect(empty, isNotNull);
+    expect(empty!.fullText, 'Да, буду к 18:00');
+    expect(empty.inlineSuffix, 'Да, буду к 18:00');
+    expect(empty.isFromServer, isTrue);
+
+    final prefix = computeGhostSuggestion(
+      typed: 'да, б',
+      serverDraft: 'Да, буду к 18:00',
+      localSuggestion: 'Да, уже выезжаю',
+    );
+    expect(prefix, isNotNull);
+    expect(prefix!.fullText, 'да, буду к 18:00');
+    expect(prefix.inlineSuffix, 'уду к 18:00');
+    expect(prefix.isFromServer, isTrue);
+
+    final diverged = computeGhostSuggestion(
+      typed: 'да, у',
+      serverDraft: 'Да, буду к 18:00',
+      localSuggestion: 'Да, уже выезжаю',
+    );
+    expect(diverged, isNotNull);
+    expect(diverged!.fullText, 'да, уже выезжаю');
+    expect(diverged.inlineSuffix, 'же выезжаю');
+    expect(diverged.isFromServer, isFalse);
+
+    final exact = computeGhostSuggestion(
+      typed: 'Да, буду к 18:00',
+      serverDraft: 'Да, буду к 18:00',
+    );
+    expect(exact, isNull);
+  });
+
+  test('classifyTwinFeedback distinguishes accepted vs edited/ignored drafts', () {
+    expect(
+      classifyTwinFeedback(
+        serverDraft: 'Ок, скоро буду',
+        sentText: '  Ок, скоро буду  ',
+        wasAccepted: true,
+      ),
+      TwinFeedbackOutcome.accepted,
+    );
+    expect(
+      classifyTwinFeedback(
+        serverDraft: 'Ок, скоро буду',
+        sentText: 'Ок, скоро буду, минут через 10',
+        wasAccepted: true,
+      ),
+      TwinFeedbackOutcome.edited,
+    );
+    expect(
+      classifyTwinFeedback(
+        serverDraft: 'Ок, скоро буду',
+        sentText: 'Извини, сегодня не смогу',
+        wasAccepted: false,
+      ),
+      TwinFeedbackOutcome.edited,
+    );
+  });
+
+  testWidgets(
+    'ChatInputBar renders inline suffix, switches to Level 0 local completion, handles Esc and ✨',
+    (tester) async {
+      var dismissed = 0;
+      String? requestedPrefix;
+      final localPrefixes = <String>[];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+          home: Scaffold(
+            body: ChatInputBar(
+              ghostText: 'Привет, скоро буду',
+              onSendText: (_) {},
+              onVoiceRecorded: (_) {},
+              onGhostTextDismissed: () => dismissed++,
+              onRequestLocalCompletion: (prefix) async {
+                localPrefixes.add(prefix);
+                if (prefix.toLowerCase().startsWith('дого')) {
+                  return 'Договорились, увидимся в офисе';
+                }
+                return null;
+              },
+              onRequestServerSuggestion: (prefix) async {
+                requestedPrefix = prefix;
+                return null;
+              },
+            ),
+          ),
+        ),
+      );
+
+      final field = find.byType(TextField);
+      await tester.tap(field);
+      await tester.enterText(field, 'прив');
+      await tester.pump();
+
+      // Still matches server draft -> inline ghost overlay visible, 0 local lookups
+      expect(find.byKey(const Key('ghost_text_inline_overlay')), findsOneWidget);
+      expect(localPrefixes, isEmpty);
+
+      // Escape dismisses server suggestion
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(dismissed, 1);
+      expect(find.byKey(const Key('ghost_text_inline_overlay')), findsNothing);
+
+      // Diverged text triggers debounced Level 0 local phrase completer
+      await tester.enterText(field, 'дого');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(localPrefixes, contains('дого'));
+      expect(find.byKey(const Key('ghost_text_inline_overlay')), findsOneWidget);
+
+      // Tab accepts local completion into TextField
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final textField = tester.widget<TextField>(field);
+      expect(textField.controller?.text, 'договорились, увидимся в офисе');
+
+      // On-demand ✨ button invokes callback with current text
+      await tester.tap(find.byKey(const Key('twin_suggest_button')));
+      await tester.pump();
+      expect(requestedPrefix, 'договорились, увидимся в офисе');
+    },
+  );
+
+  testWidgets(
+    'DigitalTwinSettingsScreen exposes independent Ghost-Text and Offline AutoReply switches',
+    (tester) async {
+      bool? toggledGhost;
+      bool? toggledAutoReply;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+          home: DigitalTwinSettingsScreen(
+            isEnabled: true,
+            ghostTextEnabled: true,
+            autoReplyWhenOffline: false,
+            whitelistChats: const [],
+            onToggleEnabled: (_) {},
+            onToggleGhostText: (v) => toggledGhost = v,
+            onToggleAutoReplyWhenOffline: (v) => toggledAutoReply = v,
+            onToggleChatWhitelist: (_, _) {},
+          ),
+        ),
+      );
+
+      final ghostSwitch = find.text('Подсказки Ghost-Text (когда вы в сети)');
+      final autoReplySwitch = find.text('Автоответчик (когда вы не в сети)');
+      expect(ghostSwitch, findsOneWidget);
+      expect(autoReplySwitch, findsOneWidget);
+
+      await tester.tap(autoReplySwitch);
+      await tester.pump();
+      expect(toggledAutoReply, isTrue);
+
+      await tester.tap(ghostSwitch);
+      await tester.pump();
+      expect(toggledGhost, isFalse);
+    },
+  );
+
+  test('PresenceAndTypingNotifier tracks PresenceChanged and TypingChanged events', () async {
+    final mockApi = _TestMockRustLibApi();
+    final container = ProviderContainer(
+      overrides: [rustLibApiProvider.overrideWithValue(mockApi)],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await mockApi.closeExtra();
+      await mockApi.dispose();
+    });
+
+    final sub = container.listen(presenceAndTypingProvider, (_, _) {});
+    addTearDown(sub.close);
+
+    final peerId = UuidValue.fromString(uuid.v4());
+    final meId = UuidValue.fromString(uuid.v4());
+    final chatId = UuidValue.fromString(uuid.v4());
+    final seenAt = DateTime.utc(2026, 12, 19, 15, 45);
+
+    mockApi.extraEvents.add(
+      ServerEvent.presenceChanged(
+        userId: peerId,
+        isOnline: true,
+        lastSeenAt: null,
+      ),
+    );
+    mockApi.extraEvents.add(
+      ServerEvent.typingChanged(
+        chatId: chatId,
+        userId: peerId,
+        isTyping: true,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    var state = container.read(presenceAndTypingProvider);
+    expect(state.presenceForUser(peerId)?.isOnline, isTrue);
+    expect(state.isAnyoneTyping(chatId, excludeUserId: meId), isTrue);
+    expect(state.isAnyoneTyping(chatId, excludeUserId: peerId), isFalse);
+
+    mockApi.extraEvents.add(
+      ServerEvent.presenceChanged(
+        userId: peerId,
+        isOnline: false,
+        lastSeenAt: seenAt,
+      ),
+    );
+    mockApi.extraEvents.add(
+      ServerEvent.typingChanged(
+        chatId: chatId,
+        userId: peerId,
+        isTyping: false,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    state = container.read(presenceAndTypingProvider);
+    expect(state.presenceForUser(peerId)?.isOnline, isFalse);
+    expect(state.presenceForUser(peerId)?.lastSeenAt, seenAt);
+    expect(state.isAnyoneTyping(chatId, excludeUserId: meId), isFalse);
   });
 }
 
