@@ -445,6 +445,9 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
               ),
       onTranscribeVoice: (messageId) => _handleTranscribeVoice(query, messageId),
       transcribingMessageIds: _transcribingIds,
+      voicePlaybackSpeed: voiceState.playbackSpeed,
+      onCycleVoiceSpeed: () =>
+          ref.read(voiceMediaProvider.notifier).cyclePlaybackSpeed(),
       onOpenProfile: () =>
           context.push(AppRoutes.chatInfoPath(widget.chatId.uuid)),
       showBackButton: widget.showBackButton,

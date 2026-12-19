@@ -34,6 +34,7 @@ class VoiceMediaState {
     this.isPlaying = false,
     this.playbackPosition = Duration.zero,
     this.playbackDuration = Duration.zero,
+    this.playbackSpeed = 1.0,
   });
 
   final bool isRecording;
@@ -42,6 +43,7 @@ class VoiceMediaState {
   final bool isPlaying;
   final Duration playbackPosition;
   final Duration playbackDuration;
+  final double playbackSpeed;
 
   VoiceMediaState copyWith({
     bool? isRecording,
@@ -51,6 +53,7 @@ class VoiceMediaState {
     bool? isPlaying,
     Duration? playbackPosition,
     Duration? playbackDuration,
+    double? playbackSpeed,
   }) {
     return VoiceMediaState(
       isRecording: isRecording ?? this.isRecording,
@@ -61,6 +64,7 @@ class VoiceMediaState {
       isPlaying: isPlaying ?? this.isPlaying,
       playbackPosition: playbackPosition ?? this.playbackPosition,
       playbackDuration: playbackDuration ?? this.playbackDuration,
+      playbackSpeed: playbackSpeed ?? this.playbackSpeed,
     );
   }
 }
@@ -321,6 +325,13 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
       await tempFile.writeAsBytes(audioBytes, flush: true);
       _activePlaybackPath = tempPath;
       await _player.play(DeviceFileSource(tempPath));
+      if (state.playbackSpeed != 1.0) {
+        try {
+          await _player.setPlaybackRate(state.playbackSpeed);
+        } catch (_) {
+          // Ignore unsupported playback rate on platforms without rate control.
+        }
+      }
       return null;
     } catch (e) {
       await _cleanupPlaybackFile();
@@ -346,6 +357,20 @@ class VoiceMediaNotifier extends Notifier<VoiceMediaState> {
       state = state.copyWith(playbackPosition: target);
     } catch (_) {
       // Ignore seek failures on unseekable streams.
+    }
+  }
+
+  Future<void> cyclePlaybackSpeed() async {
+    final next = state.playbackSpeed < 1.25
+        ? 1.5
+        : (state.playbackSpeed < 1.75 ? 2.0 : 1.0);
+    state = state.copyWith(playbackSpeed: next);
+    if (state.isPlaying) {
+      try {
+        await _player.setPlaybackRate(next);
+      } catch (_) {
+        // Ignore unsupported playback rate on platforms without rate control.
+      }
     }
   }
 

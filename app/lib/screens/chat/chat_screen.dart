@@ -49,6 +49,8 @@ class ChatScreen extends StatefulWidget {
     this.onSeekVoice,
     this.onTranscribeVoice,
     this.transcribingMessageIds = const <String>{},
+    this.voicePlaybackSpeed = 1.0,
+    this.onCycleVoiceSpeed,
     this.onStartVoiceRecording,
     this.onStopVoiceRecording,
     this.onCancelVoiceRecording,
@@ -92,6 +94,8 @@ class ChatScreen extends StatefulWidget {
   final void Function(String messageId, double fraction)? onSeekVoice;
   final ValueChanged<String>? onTranscribeVoice;
   final Set<String> transcribingMessageIds;
+  final double voicePlaybackSpeed;
+  final VoidCallback? onCycleVoiceSpeed;
   final Future<bool> Function()? onStartVoiceRecording;
   final Future<void> Function(Duration elapsed)? onStopVoiceRecording;
   final Future<void> Function()? onCancelVoiceRecording;
@@ -448,6 +452,8 @@ class _ChatScreenState extends State<ChatScreen> {
                       : () => widget.onTranscribeVoice!(msg.id),
                   isTranscribingVoice:
                       widget.transcribingMessageIds.contains(msg.id),
+                  voicePlaybackSpeed: widget.voicePlaybackSpeed,
+                  onCycleVoiceSpeed: widget.onCycleVoiceSpeed,
                 );
               },
             ),

@@ -15,6 +15,8 @@ class MessageBubble extends StatelessWidget {
     this.onSeekVoice,
     this.onTranscribeVoice,
     this.isTranscribingVoice = false,
+    this.voicePlaybackSpeed = 1.0,
+    this.onCycleVoiceSpeed,
     this.onLongPress,
   });
 
@@ -24,6 +26,8 @@ class MessageBubble extends StatelessWidget {
   final ValueChanged<double>? onSeekVoice;
   final VoidCallback? onTranscribeVoice;
   final bool isTranscribingVoice;
+  final double voicePlaybackSpeed;
+  final VoidCallback? onCycleVoiceSpeed;
   final VoidCallback? onLongPress;
 
   BorderRadius _bubbleRadius() {
@@ -75,8 +79,12 @@ class MessageBubble extends StatelessWidget {
           top: topPadding,
           bottom: bottomPadding,
         ),
-        child: Material(
-          color: bgColor,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: message.voice != null ? 340 : 520,
+          ),
+          child: Material(
+            color: bgColor,
           shape: RoundedRectangleBorder(
             borderRadius: _bubbleRadius(),
             side: isOut
@@ -198,6 +206,8 @@ class MessageBubble extends StatelessWidget {
                       onSeekFraction: onSeekVoice,
                       onTranscribe: onTranscribeVoice,
                       isTranscribing: isTranscribingVoice,
+                      playbackSpeed: voicePlaybackSpeed,
+                      onCyclePlaybackSpeed: onCycleVoiceSpeed,
                     ),
                     const SizedBox(height: 4),
                   ],
@@ -260,6 +270,7 @@ class MessageBubble extends StatelessWidget {
               ),
             ),
           ),
+        ),
         ),
       ),
     );
