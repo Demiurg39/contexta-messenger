@@ -130,6 +130,7 @@ Additionally, the group chat **«Команда Contexta»** (Amir, Ангели
 | `AI_BASE_URL` | `https://openrouter.ai/api/v1` | OpenAI-compatible API base URL |
 | `AI_API_KEY` | *(optional)* | API key for OpenRouter / OpenAI-compatible provider |
 | `AI_CHAT_MODEL` | `nvidia/nemotron-3.5-lightning:free` | LLM model for Digest, Twin, RAG, Catch-Up, and Tier 2 Anti-Fraud |
+| `AI_DECISION_MODEL` | *(optional)* | Optional System-1 decision gate (`POST /v1/decisions`, e.g. `perplexity/pplx-decider-v1.3:free`) for fast Anti-Fraud & Twin conflict pre-filtering with silent fallback |
 | `AI_EMBEDDING_MODEL` | `nvidia/nemotron-3.5-embed-1b:free` | Primary embedding model (truncated/normalized to 384 dims) |
 | `AI_EMBEDDING_FALLBACK_MODEL` | *(optional)* | Fallback embedding model used on HTTP 400 `DEGRADED` / 5xx / network errors |
 | `AI_TRANSCRIPTION_MODEL` | `fish-audio/transcribe-2-pro:free` | Speech-to-text model for voice notes |

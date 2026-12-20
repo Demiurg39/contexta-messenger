@@ -3,9 +3,12 @@
 //!   active even when `AI_ENABLED=false`.
 //! - Tier 2: LLM social-engineering / OTP-theft / extortion risk analysis when `AI_ENABLED=true`.
 
+use std::collections::BTreeMap;
+
 use contexta_common::{FraudAlertDto, FraudSeverity, MessageDto, ServerEvent};
 use serde_json::Value;
 
+use crate::ai::decisions::{DecisionQuestion, DecisionResponse};
 use crate::ai::traits::AiError;
 use crate::chats;
 use crate::state::AppState;
@@ -305,6 +308,90 @@ pub fn parse_tier2_fraud_response(raw: &Value) -> Option<FraudFinding> {
     })
 }
 
+/// Threshold for System-1 `is_scam` noul probability to trigger immediate fraud flagging.
+pub const ANTIFRAUD_DECISION_SCAM_THRESHOLD: f64 = 0.70;
+
+/// Threshold below which a `safe` System-1 choice short-circuits Tier-2 LLM analysis.
+pub const ANTIFRAUD_DECISION_SAFE_MAX_SCAM: f64 = 0.30;
+
+/// Outcome of the optional System-1 Decision Gate for Tier-2 Anti-Fraud.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AntifraudGateOutcome {
+    /// High-confidence scam detected — persist & emit alert immediately without calling chat LLM.
+    Flag(FraudFinding),
+    /// High-confidence benign message — skip chat LLM.
+    Safe,
+    /// Ambiguous or incomplete answer — fall back to generative Tier-2 chat LLM.
+    Fallback,
+}
+
+/// Builds the single-request OpenRouter Decisions questions (`category` + `is_scam`) for Tier-2 Anti-Fraud.
+pub fn antifraud_decision_questions() -> BTreeMap<String, DecisionQuestion> {
+    BTreeMap::from([
+        (
+            "category".to_owned(),
+            DecisionQuestion::Choice {
+                instructions: "Classify this message from an unknown sender who is not in the recipient's contacts.".to_owned(),
+                criteria: BTreeMap::from([
+                    ("safe".to_owned(), "Normal harmless greeting, question, or legitimate message".to_owned()),
+                    ("otp_theft".to_owned(), "Asks for SMS/OTP/2FA verification code or login confirmation code".to_owned()),
+                    ("phishing".to_owned(), "Suspicious login link, account verification trap, or credential harvest".to_owned()),
+                    ("social_engineering".to_owned(), "Urgent money transfer, impersonation of bank/police/support, extortion, or pressure scam".to_owned()),
+                ]),
+            },
+        ),
+        (
+            "is_scam".to_owned(),
+            DecisionQuestion::Noul {
+                instructions: "Probability that this message from an unknown sender is a scam, phishing, OTP theft, or social engineering attack.".to_owned(),
+                criteria: BTreeMap::from([
+                    ("0".to_owned(), "Completely safe normal human message".to_owned()),
+                    ("1".to_owned(), "Definite scam, phishing, OTP theft, or social engineering".to_owned()),
+                ]),
+            },
+        ),
+    ])
+}
+
+/// Evaluates the System-1 [`DecisionResponse`] for Tier-2 Anti-Fraud.
+pub fn evaluate_antifraud_decision(response: &DecisionResponse) -> AntifraudGateOutcome {
+    let Some(category) = response.choice("category") else {
+        return AntifraudGateOutcome::Fallback;
+    };
+    let Some(is_scam) = response.noul("is_scam") else {
+        return AntifraudGateOutcome::Fallback;
+    };
+
+    if category != "safe" && is_scam >= ANTIFRAUD_DECISION_SCAM_THRESHOLD {
+        let (severity, reason) = match category {
+            "otp_theft" => (
+                FraudSeverity::Critical,
+                "Незнакомый отправитель запрашивает одноразовый SMS-код или код подтверждения.",
+            ),
+            "phishing" => (
+                FraudSeverity::High,
+                "Обнаружена вероятная фишинговая попытка кражи учётных данных от незнакомого отправителя.",
+            ),
+            _ => (
+                FraudSeverity::High,
+                "Обнаружены признаки социальной инженерии или мошенничества от незнакомого отправителя.",
+            ),
+        };
+        return AntifraudGateOutcome::Flag(FraudFinding {
+            severity,
+            category: category.to_owned(),
+            reason: reason.to_owned(),
+            confidence: (is_scam as f32).clamp(0.0, 1.0),
+        });
+    }
+
+    if category == "safe" && is_scam < ANTIFRAUD_DECISION_SAFE_MAX_SCAM {
+        return AntifraudGateOutcome::Safe;
+    }
+
+    AntifraudGateOutcome::Fallback
+}
+
 /// Runs two-tier Anti-Fraud checks for all chat recipients who do not have `msg.sender_id` in
 /// their contacts, persists `fraud_alerts`, and pushes `ServerEvent::FraudAlertRaised` via `WsHub`.
 pub async fn evaluate_antifraud(state: &AppState, msg: &MessageDto, content: Option<&str>) {
@@ -344,22 +431,59 @@ pub async fn evaluate_antifraud(state: &AppState, msg: &MessageDto, content: Opt
     // Tier 1: instant local Rust heuristics (always active even when AI_ENABLED=false)
     let mut finding = check_tier1_heuristics(content, attachment_name);
 
-    // Tier 2: LLM social-engineering risk analysis when AI is active (skip trivial casual text)
+    // Tier 2: System-1 Decision Gate (if configured) with automatic fallback to generative LLM
     if finding.is_none() && state.ai.config.is_active() {
         if let Some(text) = content
             .map(str::trim)
             .filter(|s| !s.is_empty() && should_run_tier2_llm(s))
         {
-            match state
-                .ai
-                .llm
-                .complete_json(ANTIFRAUD_SYSTEM_PROMPT, text)
-                .await
-            {
-                Ok(val) => finding = parse_tier2_fraud_response(&val),
-                Err(AiError::Disabled) => {}
-                Err(err) => {
-                    tracing::warn!(message_id = %msg.id, error = %err, "Tier 2 anti-fraud LLM call failed");
+            let mut skip_generative_llm = false;
+            if state.ai.decisions.is_enabled() {
+                match state
+                    .ai
+                    .decisions
+                    .decide(text, antifraud_decision_questions())
+                    .await
+                {
+                    Ok(decision) => match evaluate_antifraud_decision(&decision) {
+                        AntifraudGateOutcome::Flag(f) => {
+                            tracing::info!(
+                                message_id = %msg.id,
+                                category = %f.category,
+                                confidence = f.confidence,
+                                "System-1 DecisionGate flagged non-contact message; skipping chat LLM"
+                            );
+                            finding = Some(f);
+                            skip_generative_llm = true;
+                        }
+                        AntifraudGateOutcome::Safe => {
+                            skip_generative_llm = true;
+                        }
+                        AntifraudGateOutcome::Fallback => {}
+                    },
+                    Err(AiError::Disabled) => {}
+                    Err(err) => {
+                        tracing::debug!(
+                            message_id = %msg.id,
+                            error = %err,
+                            "System-1 anti-fraud decision gate failed; falling back to chat LLM"
+                        );
+                    }
+                }
+            }
+
+            if !skip_generative_llm {
+                match state
+                    .ai
+                    .llm
+                    .complete_json(ANTIFRAUD_SYSTEM_PROMPT, text)
+                    .await
+                {
+                    Ok(val) => finding = parse_tier2_fraud_response(&val),
+                    Err(AiError::Disabled) => {}
+                    Err(err) => {
+                        tracing::warn!(message_id = %msg.id, error = %err, "Tier 2 anti-fraud LLM call failed");
+                    }
                 }
             }
         }
@@ -519,5 +643,88 @@ mod tests {
         assert!(should_run_tier2_llm(
             "Срочно переведи деньги на другую карту!"
         ));
+    }
+
+    #[test]
+    fn decision_gate_flags_scam_short_circuits_safe_and_falls_back_on_ambiguous() {
+        use crate::ai::decisions::DecisionAnswer;
+        use std::collections::HashMap;
+
+        let scam_resp = DecisionResponse {
+            answers: HashMap::from([
+                (
+                    "category".to_owned(),
+                    DecisionAnswer::Choice {
+                        choice: "otp_theft".to_owned(),
+                        probabilities: HashMap::from([("otp_theft".to_owned(), 0.99)]),
+                        confidence: Some(0.99),
+                    },
+                ),
+                (
+                    "is_scam".to_owned(),
+                    DecisionAnswer::Noul {
+                        noul: 0.94,
+                        confidence: None,
+                    },
+                ),
+            ]),
+        };
+        match evaluate_antifraud_decision(&scam_resp) {
+            AntifraudGateOutcome::Flag(f) => {
+                assert_eq!(f.severity, FraudSeverity::Critical);
+                assert_eq!(f.category, "otp_theft");
+                assert!((f.confidence - 0.94).abs() < 1e-4);
+            }
+            other => panic!("expected Flag, got {other:?}"),
+        }
+
+        let safe_resp = DecisionResponse {
+            answers: HashMap::from([
+                (
+                    "category".to_owned(),
+                    DecisionAnswer::Choice {
+                        choice: "safe".to_owned(),
+                        probabilities: HashMap::from([("safe".to_owned(), 0.97)]),
+                        confidence: Some(0.97),
+                    },
+                ),
+                (
+                    "is_scam".to_owned(),
+                    DecisionAnswer::Noul {
+                        noul: 0.05,
+                        confidence: None,
+                    },
+                ),
+            ]),
+        };
+        assert_eq!(
+            evaluate_antifraud_decision(&safe_resp),
+            AntifraudGateOutcome::Safe
+        );
+
+        // Borderline probability falls back cleanly to generative Tier-2 LLM.
+        let borderline = DecisionResponse {
+            answers: HashMap::from([
+                (
+                    "category".to_owned(),
+                    DecisionAnswer::Choice {
+                        choice: "social_engineering".to_owned(),
+                        probabilities: HashMap::new(),
+                        confidence: None,
+                    },
+                ),
+                (
+                    "is_scam".to_owned(),
+                    DecisionAnswer::Noul {
+                        noul: 0.52,
+                        confidence: None,
+                    },
+                ),
+            ]),
+        };
+        assert_eq!(
+            evaluate_antifraud_decision(&borderline),
+            AntifraudGateOutcome::Fallback
+        );
     }
 }

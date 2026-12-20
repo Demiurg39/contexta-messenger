@@ -2,7 +2,7 @@
 //! SQL-enforced cross-chat secret isolation, simultaneous Ghost-Text + Offline AutoReply,
 //! zero-hallucination owner handoff (`TwinNeedsOwner`), and implicit feedback style reflection.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::ai::decisions::{DecisionQuestion, DecisionResponse};
 use crate::ai::traits::AiError;
 use crate::chats;
 use crate::messages;
@@ -827,6 +828,70 @@ pub async fn fetch_cross_chat_shareable_memories(
         .collect())
 }
 
+/// Threshold for System-1 `is_conflict` noul score to immediately hand off to owner.
+pub const TWIN_CONFLICT_THRESHOLD: f64 = 0.65;
+
+/// Threshold below which System-1 `needs_reply` noul score treats a message as a trivial ack ("ок").
+pub const TWIN_NEEDS_REPLY_MIN: f64 = 0.30;
+
+/// Standard handoff reason emitted when the System-1 conflict guard short-circuits a reply.
+pub const TWIN_CONFLICT_HANDOFF_REASON: &str =
+    "Собеседник на эмоциях / конфликт — лучше ответить лично";
+
+/// Outcome of the optional System-1 Digital Twin pre-gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TwinPreGateOutcome {
+    /// Peer is angry, insulting, or frustrated — short-circuit with `TwinNeedsOwner` (no chat LLM).
+    ConflictHandoff { reason: String },
+    /// Incoming message is a trivial acknowledgment ("ок", "понял", emoji) — skip without chat LLM.
+    SkipTrivial,
+    /// Proceed to generative Digital Twin LLM.
+    Proceed,
+}
+
+/// Builds the 2-question System-1 pre-gate request (`is_conflict` + `needs_reply`).
+pub fn twin_pregate_questions() -> BTreeMap<String, DecisionQuestion> {
+    BTreeMap::from([
+        (
+            "is_conflict".to_owned(),
+            DecisionQuestion::Noul {
+                instructions: "Probability that the incoming message shows anger, insults, hostility, emotional frustration, or annoyance at a bot/previous reply.".to_owned(),
+                criteria: BTreeMap::from([
+                    ("0".to_owned(), "Calm, friendly, or neutral conversation".to_owned()),
+                    ("1".to_owned(), "Angry, insulting, hostile, frustrated, or arguing".to_owned()),
+                ]),
+            },
+        ),
+        (
+            "needs_reply".to_owned(),
+            DecisionQuestion::Noul {
+                instructions: "Probability that this incoming message genuinely expects a reply, rather than being a closing trivial acknowledgment like 'ок', 'понял', 'спасибо', 'ладно', or an emoji.".to_owned(),
+                criteria: BTreeMap::from([
+                    ("0".to_owned(), "Trivial closing acknowledgment that needs no reply".to_owned()),
+                    ("1".to_owned(), "Question, request, or substantive message expecting a response".to_owned()),
+                ]),
+            },
+        ),
+    ])
+}
+
+/// Evaluates the System-1 Digital Twin pre-gate response.
+pub fn evaluate_twin_pregate(response: &DecisionResponse) -> TwinPreGateOutcome {
+    if let Some(conflict) = response.noul("is_conflict") {
+        if conflict >= TWIN_CONFLICT_THRESHOLD {
+            return TwinPreGateOutcome::ConflictHandoff {
+                reason: TWIN_CONFLICT_HANDOFF_REASON.to_owned(),
+            };
+        }
+    }
+    if let Some(needs_reply) = response.noul("needs_reply") {
+        if needs_reply < TWIN_NEEDS_REPLY_MIN {
+            return TwinPreGateOutcome::SkipTrivial;
+        }
+    }
+    TwinPreGateOutcome::Proceed
+}
+
 /// Evaluates eligible Digital Twin recipients for `incoming` using presence-driven dual-mode
 /// routing, burst debouncing, Three-Layer Context, SQL secret isolation, and zero-hallucination
 /// owner handoff.
@@ -1008,6 +1073,56 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
                 "skipping AutoReply: twin already replied after the latest peer message"
             );
             continue;
+        }
+
+        // === Optional System-1 Pre-Gate (conflict handoff & trivial-ack filter) ===
+        if state.ai.decisions.is_enabled() {
+            match state
+                .ai
+                .decisions
+                .decide(text, twin_pregate_questions())
+                .await
+            {
+                Ok(pre_res) => match evaluate_twin_pregate(&pre_res) {
+                    TwinPreGateOutcome::ConflictHandoff { reason } => {
+                        tracing::info!(
+                            chat_id = %incoming.chat_id,
+                            user_id = %target_user_id,
+                            "System-1 DecisionGate detected conflict; handing off to owner without chat LLM"
+                        );
+                        state
+                            .ws
+                            .send_to_user(
+                                target_user_id,
+                                ServerEvent::TwinNeedsOwner {
+                                    chat_id: incoming.chat_id,
+                                    message_id: incoming.id,
+                                    reason,
+                                },
+                            )
+                            .await;
+                        continue;
+                    }
+                    TwinPreGateOutcome::SkipTrivial => {
+                        tracing::debug!(
+                            chat_id = %incoming.chat_id,
+                            user_id = %target_user_id,
+                            "System-1 DecisionGate classified incoming message as trivial ack; skipping chat LLM"
+                        );
+                        continue;
+                    }
+                    TwinPreGateOutcome::Proceed => {}
+                },
+                Err(AiError::Disabled) => {}
+                Err(err) => {
+                    tracing::debug!(
+                        chat_id = %incoming.chat_id,
+                        user_id = %target_user_id,
+                        error = %err,
+                        "System-1 twin pre-gate failed; falling back cleanly to chat LLM"
+                    );
+                }
+            }
         }
 
         // === Build Three-Layer Context & Generate Decision ===
@@ -2100,5 +2215,84 @@ mod tests {
         assert!(summary.contains("multi-message bursts"));
         assert!(summary.contains("2.5"));
         assert!(summary.contains("frequent markers"));
+    }
+
+    #[test]
+    fn twin_pregate_short_circuits_conflict_and_trivial_ack_and_allows_normal_messages() {
+        use crate::ai::decisions::DecisionAnswer;
+
+        let conflict = DecisionResponse {
+            answers: HashMap::from([
+                (
+                    "is_conflict".to_owned(),
+                    DecisionAnswer::Noul {
+                        noul: 0.85,
+                        confidence: None,
+                    },
+                ),
+                (
+                    "needs_reply".to_owned(),
+                    DecisionAnswer::Noul {
+                        noul: 0.90,
+                        confidence: None,
+                    },
+                ),
+            ]),
+        };
+        assert_eq!(
+            evaluate_twin_pregate(&conflict),
+            TwinPreGateOutcome::ConflictHandoff {
+                reason: TWIN_CONFLICT_HANDOFF_REASON.to_owned()
+            }
+        );
+
+        let trivial = DecisionResponse {
+            answers: HashMap::from([
+                (
+                    "is_conflict".to_owned(),
+                    DecisionAnswer::Noul {
+                        noul: 0.02,
+                        confidence: None,
+                    },
+                ),
+                (
+                    "needs_reply".to_owned(),
+                    DecisionAnswer::Noul {
+                        noul: 0.12,
+                        confidence: None,
+                    },
+                ),
+            ]),
+        };
+        assert_eq!(
+            evaluate_twin_pregate(&trivial),
+            TwinPreGateOutcome::SkipTrivial
+        );
+
+        let normal = DecisionResponse {
+            answers: HashMap::from([
+                (
+                    "is_conflict".to_owned(),
+                    DecisionAnswer::Noul {
+                        noul: 0.10,
+                        confidence: None,
+                    },
+                ),
+                (
+                    "needs_reply".to_owned(),
+                    DecisionAnswer::Noul {
+                        noul: 0.88,
+                        confidence: None,
+                    },
+                ),
+            ]),
+        };
+        assert_eq!(evaluate_twin_pregate(&normal), TwinPreGateOutcome::Proceed);
+
+        // Missing keys fail open to Proceed (never drops normal flow).
+        let empty = DecisionResponse {
+            answers: HashMap::new(),
+        };
+        assert_eq!(evaluate_twin_pregate(&empty), TwinPreGateOutcome::Proceed);
     }
 }

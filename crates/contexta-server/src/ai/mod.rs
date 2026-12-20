@@ -1,6 +1,7 @@
 //! Proactive AI engine traits, OpenAI-compatible client, and background worker pipeline.
 
 pub mod antifraud;
+pub mod decisions;
 pub mod memory;
 pub mod openai;
 pub mod providers;
@@ -13,6 +14,7 @@ pub mod worker;
 
 use std::sync::Arc;
 
+use crate::ai::decisions::{DecisionGate, NoopDecisionGate, OpenRouterDecisionClient};
 use crate::ai::openai::OpenAiCompatibleProvider;
 use crate::ai::providers::NoopAiProvider;
 use crate::ai::traits::{EmbeddingProvider, LlmProvider, TranscriptionProvider};
@@ -27,6 +29,7 @@ pub struct AiServices {
     pub embeddings: Arc<dyn EmbeddingProvider>,
     pub llm: Arc<dyn LlmProvider>,
     pub transcription: Arc<dyn TranscriptionProvider>,
+    pub decisions: Arc<dyn DecisionGate>,
     pub config: AiConfig,
 }
 
@@ -42,8 +45,15 @@ impl AiServices {
             embeddings,
             llm,
             transcription,
+            decisions: Arc::new(NoopDecisionGate),
             config,
         }
+    }
+
+    /// Attaches an explicit [`DecisionGate`] implementation (useful for tests or custom gates).
+    pub fn with_decision_gate(mut self, decisions: Arc<dyn DecisionGate>) -> Self {
+        self.decisions = decisions;
+        self
     }
 
     /// Returns a no-op AI bundle used when `AI_ENABLED=false` or `AI_API_KEY` is absent.
@@ -53,17 +63,35 @@ impl AiServices {
             embeddings: noop.clone(),
             llm: noop.clone(),
             transcription: noop,
+            decisions: Arc::new(NoopDecisionGate),
             config,
         }
     }
 
     /// Instantiates [`OpenAiCompatibleProvider`] when `config.is_active()`, otherwise falls back
-    /// cleanly to [`NoopAiProvider`].
+    /// cleanly to [`NoopAiProvider`]. Also wires [`OpenRouterDecisionClient`] when
+    /// `AI_DECISION_MODEL` is configured.
     pub fn from_config(config: AiConfig) -> Self {
         if !config.is_active() {
             tracing::info!("AI engine disabled or AI_API_KEY missing; using NoopAiProvider");
             return Self::noop(config);
         }
+
+        let decisions: Arc<dyn DecisionGate> = match OpenRouterDecisionClient::from_config(&config)
+        {
+            Ok(Some(client)) => {
+                tracing::info!(
+                    decision_model = ?config.decision_model,
+                    "System-1 DecisionGate initialized with OpenRouterDecisionClient"
+                );
+                Arc::new(client)
+            }
+            Ok(None) => Arc::new(NoopDecisionGate),
+            Err(err) => {
+                tracing::warn!(error = %err, "Failed to initialize OpenRouterDecisionClient; using NoopDecisionGate");
+                Arc::new(NoopDecisionGate)
+            }
+        };
 
         match OpenAiCompatibleProvider::new(&config) {
             Ok(provider) => {
@@ -71,6 +99,7 @@ impl AiServices {
                 tracing::info!(
                     base_url = %config.base_url,
                     chat_model = %config.chat_model,
+                    decision_model = ?config.decision_model,
                     embedding_model = %config.embedding_model,
                     transcription_model = %config.transcription_model,
                     "AI engine initialized with OpenAiCompatibleProvider"
@@ -79,6 +108,7 @@ impl AiServices {
                     embeddings: shared.clone(),
                     llm: shared.clone(),
                     transcription: shared,
+                    decisions,
                     config,
                 }
             }

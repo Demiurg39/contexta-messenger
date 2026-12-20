@@ -101,6 +101,7 @@ pub struct AiConfig {
     pub base_url: String,
     pub api_key: Option<String>,
     pub chat_model: String,
+    pub decision_model: Option<String>,
     pub embedding_model: String,
     pub embedding_fallback_model: Option<String>,
     pub transcription_model: String,
@@ -122,6 +123,7 @@ impl Default for AiConfig {
             base_url: DEFAULT_AI_BASE_URL.to_owned(),
             api_key: None,
             chat_model: DEFAULT_AI_CHAT_MODEL.to_owned(),
+            decision_model: None,
             embedding_model: DEFAULT_AI_EMBEDDING_MODEL.to_owned(),
             embedding_fallback_model: None,
             transcription_model: DEFAULT_AI_TRANSCRIPTION_MODEL.to_owned(),
@@ -176,6 +178,8 @@ impl AiConfig {
 
         let chat_model =
             non_empty(lookup("AI_CHAT_MODEL")).unwrap_or_else(|| DEFAULT_AI_CHAT_MODEL.to_owned());
+
+        let decision_model = non_empty(lookup("AI_DECISION_MODEL"));
 
         let embedding_model = non_empty(lookup("AI_EMBEDDING_MODEL"))
             .unwrap_or_else(|| DEFAULT_AI_EMBEDDING_MODEL.to_owned());
@@ -312,6 +316,7 @@ impl AiConfig {
             base_url,
             api_key,
             chat_model,
+            decision_model,
             embedding_model,
             embedding_fallback_model,
             transcription_model,
@@ -449,6 +454,7 @@ mod tests {
             ("AI_BASE_URL", "https://openrouter.ai/api/v1/"),
             ("AI_API_KEY", "sk-or-test-key"),
             ("AI_CHAT_MODEL", "custom/chat"),
+            ("AI_DECISION_MODEL", "perplexity/pplx-decider-v1.3:free"),
             ("AI_EMBEDDING_MODEL", "custom/embed"),
             ("AI_TRANSCRIPTION_MODEL", "custom/transcribe"),
             ("AI_THREAD_SIMILARITY_THRESHOLD", "0.82"),
@@ -462,6 +468,10 @@ mod tests {
         assert!(cfg.ai.is_active());
         assert_eq!(cfg.ai.base_url, "https://openrouter.ai/api/v1");
         assert_eq!(cfg.ai.chat_model, "custom/chat");
+        assert_eq!(
+            cfg.ai.decision_model.as_deref(),
+            Some("perplexity/pplx-decider-v1.3:free")
+        );
         assert_eq!(cfg.ai.embedding_model, "custom/embed");
         assert_eq!(cfg.ai.transcription_model, "custom/transcribe");
         assert!((cfg.ai.thread_similarity_threshold - 0.82).abs() < 1e-6);
