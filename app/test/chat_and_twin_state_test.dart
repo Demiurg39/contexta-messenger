@@ -89,6 +89,9 @@ void main() {
       isArchived: false,
       isOnline: false,
       lastSeenAt: null,
+      needsOwnerReason: null,
+      needsOwnerMessageId: null,
+      isBlocked: false,
     );
 
     mockApi.extraEvents.add(ServerEvent.chatCreated(chat: newChat));
@@ -137,6 +140,9 @@ void main() {
         isArchived: false,
         isOnline: false,
         lastSeenAt: null,
+        needsOwnerReason: null,
+        needsOwnerMessageId: null,
+        isBlocked: false,
       ),
     );
 

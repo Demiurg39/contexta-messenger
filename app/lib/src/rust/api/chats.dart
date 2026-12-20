@@ -65,3 +65,7 @@ Future<List<ThreadDto>> getChatThreads({required UuidValue chatId}) =>
 /// Generates an on-demand concise catch-up summary of recent unread/latest messages in a chat.
 Future<ChatCatchupDto> getChatCatchup({required UuidValue chatId}) =>
     RustLib.instance.api.crateApiChatsGetChatCatchup(chatId: chatId);
+
+/// Dismisses a persisted Digital Twin `TwinNeedsOwner` handoff banner for `chat_id`.
+Future<void> dismissChatHandoff({required UuidValue chatId}) =>
+    RustLib.instance.api.crateApiChatsDismissChatHandoff(chatId: chatId);

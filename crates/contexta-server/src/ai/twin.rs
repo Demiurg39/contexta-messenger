@@ -892,6 +892,85 @@ pub fn evaluate_twin_pregate(response: &DecisionResponse) -> TwinPreGateOutcome 
     TwinPreGateOutcome::Proceed
 }
 
+/// Returns `true` when `text` contains at least as many Cyrillic letters as Latin letters
+/// (used to keep fallback handoff messages strictly in the chat's language).
+pub fn is_cyrillic_dominant(text: &str) -> bool {
+    let mut cyrillic = 0usize;
+    let mut latin = 0usize;
+    for ch in text.chars() {
+        if ('\u{0400}'..='\u{04FF}').contains(&ch) {
+            cyrillic += 1;
+        } else if ch.is_ascii_alphabetic() {
+            latin += 1;
+        }
+    }
+    cyrillic > 0 && cyrillic >= latin
+}
+
+/// Returns a language-matched conflict handoff reason (Russian for Cyrillic chats, English otherwise).
+pub fn conflict_handoff_reason_for_text(text: &str) -> String {
+    if is_cyrillic_dominant(text) {
+        TWIN_CONFLICT_HANDOFF_REASON.to_owned()
+    } else {
+        "Peer seems upset or frustrated — better to reply personally".to_owned()
+    }
+}
+
+/// Returns a language-matched missing-context handoff reason.
+pub fn missing_context_handoff_reason_for_text(text: &str) -> String {
+    if is_cyrillic_dominant(text) {
+        "Требуется ответ владельца: факт отсутствует в контексте.".to_owned()
+    } else {
+        "Owner reply needed: missing details from conversation context.".to_owned()
+    }
+}
+
+/// Persists `TwinNeedsOwner` handoff state on `chat_members` so offline owners still see the
+/// badge and banner after reconnecting, and also emits the live WebSocket event.
+async fn persist_and_emit_twin_needs_owner(
+    state: &AppState,
+    chat_id: Uuid,
+    target_user_id: Uuid,
+    message_id: Uuid,
+    reason: String,
+) {
+    if let Err(err) = sqlx::query!(
+        r#"
+        UPDATE chat_members
+        SET needs_owner_message_id = $3,
+            needs_owner_reason = $4,
+            needs_owner_at = NOW()
+        WHERE chat_id = $1 AND user_id = $2
+        "#,
+        chat_id,
+        target_user_id,
+        message_id,
+        reason
+    )
+    .execute(&state.db)
+    .await
+    {
+        tracing::warn!(
+            %chat_id,
+            user_id = %target_user_id,
+            error = %err,
+            "failed persisting TwinNeedsOwner handoff on chat_members"
+        );
+    }
+
+    state
+        .ws
+        .send_to_user(
+            target_user_id,
+            ServerEvent::TwinNeedsOwner {
+                chat_id,
+                message_id,
+                reason,
+            },
+        )
+        .await;
+}
+
 /// Evaluates eligible Digital Twin recipients for `incoming` using presence-driven dual-mode
 /// routing, burst debouncing, Three-Layer Context, SQL secret isolation, and zero-hallucination
 /// owner handoff.
@@ -1084,23 +1163,21 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
                 .await
             {
                 Ok(pre_res) => match evaluate_twin_pregate(&pre_res) {
-                    TwinPreGateOutcome::ConflictHandoff { reason } => {
+                    TwinPreGateOutcome::ConflictHandoff { .. } => {
+                        let localized_reason = conflict_handoff_reason_for_text(text);
                         tracing::info!(
                             chat_id = %incoming.chat_id,
                             user_id = %target_user_id,
                             "System-1 DecisionGate detected conflict; handing off to owner without chat LLM"
                         );
-                        state
-                            .ws
-                            .send_to_user(
-                                target_user_id,
-                                ServerEvent::TwinNeedsOwner {
-                                    chat_id: incoming.chat_id,
-                                    message_id: incoming.id,
-                                    reason,
-                                },
-                            )
-                            .await;
+                        persist_and_emit_twin_needs_owner(
+                            state,
+                            incoming.chat_id,
+                            target_user_id,
+                            incoming.id,
+                            localized_reason,
+                        )
+                        .await;
                         continue;
                     }
                     TwinPreGateOutcome::SkipTrivial => {
@@ -1151,9 +1228,11 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
         };
 
         let emit_needs_owner = decision.needs_owner;
-        let handoff_reason = decision.handoff_reason.clone().unwrap_or_else(|| {
-            "Требуется ответ владельца: факт отсутствует в контексте.".to_owned()
-        });
+        let handoff_reason = decision
+            .handoff_reason
+            .clone()
+            .filter(|r| !r.trim().is_empty())
+            .unwrap_or_else(|| missing_context_handoff_reason_for_text(text));
 
         if !decision.replies.is_empty() {
             match route {
@@ -1298,19 +1377,16 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
             }
         }
 
-        // Emit TwinNeedsOwner both on complete abstention AND on partial answering + handoff.
+        // Persist + emit TwinNeedsOwner both on complete abstention AND on partial answering + handoff.
         if emit_needs_owner {
-            state
-                .ws
-                .send_to_user(
-                    target_user_id,
-                    ServerEvent::TwinNeedsOwner {
-                        chat_id: incoming.chat_id,
-                        message_id: incoming.id,
-                        reason: handoff_reason,
-                    },
-                )
-                .await;
+            persist_and_emit_twin_needs_owner(
+                state,
+                incoming.chat_id,
+                target_user_id,
+                incoming.id,
+                handoff_reason,
+            )
+            .await;
         }
     }
 }
@@ -2294,5 +2370,26 @@ mod tests {
             answers: HashMap::new(),
         };
         assert_eq!(evaluate_twin_pregate(&empty), TwinPreGateOutcome::Proceed);
+    }
+
+    #[test]
+    fn handoff_reasons_match_chat_language() {
+        assert!(!is_cyrillic_dominant("How did the dog even bite you?"));
+        assert!(is_cyrillic_dominant("Как тебя вообще собака укусила?"));
+        assert!(
+            conflict_handoff_reason_for_text("Stop talking nonsense!").is_ascii()
+                || !is_cyrillic_dominant(&conflict_handoff_reason_for_text(
+                    "Stop talking nonsense!"
+                ))
+        );
+        assert!(is_cyrillic_dominant(&conflict_handoff_reason_for_text(
+            "Ты вообще издеваешься?!"
+        )));
+        assert!(!is_cyrillic_dominant(
+            &missing_context_handoff_reason_for_text("Wait what happened?")
+        ));
+        assert!(is_cyrillic_dominant(
+            &missing_context_handoff_reason_for_text("А что случилось?")
+        ));
     }
 }

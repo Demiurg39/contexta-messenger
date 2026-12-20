@@ -485,6 +485,19 @@ impl ApiClient {
         self.send_json(req).await
     }
 
+    /// `POST /api/v1/chats/{id}/handoff/dismiss`
+    pub async fn dismiss_chat_handoff(&self, chat_id: Uuid) -> Result<(), ContextaError> {
+        let req = self
+            .build_request(
+                Method::POST,
+                &format!("/api/v1/chats/{chat_id}/handoff/dismiss"),
+                &[],
+            )
+            .await?;
+        let _ = self.send_and_check(req).await?;
+        Ok(())
+    }
+
     /// `GET /api/v1/contacts`
     pub async fn get_contacts(&self) -> Result<Vec<ContactDto>, ContextaError> {
         let req = self

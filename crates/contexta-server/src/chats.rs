@@ -52,6 +52,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/chats/{id}/info", get(get_chat_info))
         .route("/api/v1/chats/{id}/threads", get(list_chat_threads))
         .route("/api/v1/chats/{id}/catchup", post(catchup_chat))
+        .route(
+            "/api/v1/chats/{id}/handoff/dismiss",
+            post(dismiss_chat_handoff),
+        )
         .route("/api/v1/chats/{id}/history", delete(clear_chat_history))
 }
 
@@ -193,7 +197,9 @@ pub async fn build_chat_summary(
             cm.muted_until,
             cm.is_archived,
             cm.last_read_message_id,
-            cm.history_cleared_at
+            cm.history_cleared_at,
+            cm.needs_owner_message_id,
+            cm.needs_owner_reason
         FROM chats c
         INNER JOIN chat_members cm
             ON cm.chat_id = c.id AND cm.user_id = $1
@@ -207,7 +213,7 @@ pub async fn build_chat_summary(
     .ok_or_else(|| ApiError::not_found("chat not found"))?;
 
     let kind = parse_chat_kind(&row.kind)?;
-    let (title, avatar_url, is_online, last_seen_at) = if kind == ChatKind::Direct {
+    let (title, avatar_url, is_online, last_seen_at, is_blocked) = if kind == ChatKind::Direct {
         let peer = sqlx::query!(
             r#"
             SELECT u.id, u.display_name, u.first_name, u.username, u.phone, u.avatar_url, u.last_seen_at
@@ -230,13 +236,34 @@ pub async fn build_chat_summary(
                     .or(p.username)
                     .unwrap_or(p.phone);
                 let peer_online = ws.is_user_online(p.id).await;
-                (resolved_title, p.avatar_url, peer_online, p.last_seen_at)
+                let blocked = sqlx::query_scalar!(
+                    r#"
+                    SELECT EXISTS(
+                        SELECT 1
+                        FROM blocked_users
+                        WHERE (blocker_id = $1 AND blocked_id = $2)
+                           OR (blocker_id = $2 AND blocked_id = $1)
+                    ) AS "exists!"
+                    "#,
+                    user_id,
+                    p.id
+                )
+                .fetch_one(db)
+                .await?;
+                (
+                    resolved_title,
+                    p.avatar_url,
+                    peer_online,
+                    p.last_seen_at,
+                    blocked,
+                )
             }
             None => (
                 row.title.unwrap_or_else(|| "Direct Chat".to_owned()),
                 row.avatar_url,
                 false,
                 None,
+                false,
             ),
         }
     } else {
@@ -245,6 +272,7 @@ pub async fn build_chat_summary(
             row.avatar_url,
             false,
             None,
+            false,
         )
     };
 
@@ -322,7 +350,32 @@ pub async fn build_chat_summary(
         is_archived: row.is_archived,
         is_online,
         last_seen_at,
+        needs_owner_reason: row.needs_owner_reason,
+        needs_owner_message_id: row.needs_owner_message_id,
+        is_blocked,
     })
+}
+
+async fn dismiss_chat_handoff(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(chat_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let _ = ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
+    sqlx::query!(
+        r#"
+        UPDATE chat_members
+        SET needs_owner_message_id = NULL,
+            needs_owner_reason = NULL,
+            needs_owner_at = NULL
+        WHERE chat_id = $1 AND user_id = $2
+        "#,
+        chat_id,
+        auth.user_id
+    )
+    .execute(&state.db)
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list_chats(

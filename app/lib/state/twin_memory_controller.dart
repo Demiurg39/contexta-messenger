@@ -340,10 +340,22 @@ class TwinAndFraudNotifier extends Notifier<TwinAndFraudState> {
     final target = chatId.uuid.toLowerCase();
     final hasMatch =
         state.needsOwnerByChat.keys.any((k) => k.uuid.toLowerCase() == target);
-    if (!hasMatch) return;
-    final nextNeeds = Map<UuidValue, String>.from(state.needsOwnerByChat)
-      ..removeWhere((key, _) => key.uuid.toLowerCase() == target);
-    state = state.copyWith(needsOwnerByChat: nextNeeds);
+    if (hasMatch) {
+      final nextNeeds = Map<UuidValue, String>.from(state.needsOwnerByChat)
+        ..removeWhere((key, _) => key.uuid.toLowerCase() == target);
+      state = state.copyWith(needsOwnerByChat: nextNeeds);
+    }
+    ref.read(chatsProvider.notifier).clearNeedsOwnerLocal(chatId);
+  }
+
+  /// Explicitly dismisses a persisted `TwinNeedsOwner` handoff on both client and backend.
+  Future<void> dismissNeedsOwner(UuidValue chatId) async {
+    clearNeedsOwner(chatId);
+    try {
+      await ref.read(chatRepositoryProvider).dismissChatHandoff(chatId: chatId);
+    } catch (_) {
+      // Non-fatal: local dismissal already applied.
+    }
   }
 
   /// Fire-and-forget implicit preference feedback so sending/dismissing never blocks the UI.

@@ -1169,6 +1169,9 @@ mod tests {
             is_archived: false,
             is_online: false,
             last_seen_at: None,
+            needs_owner_reason: None,
+            needs_owner_message_id: None,
+            is_blocked: false,
         }
     }
 

@@ -181,6 +181,9 @@ mod tests {
             is_archived: false,
             is_online: true,
             last_seen_at: Some(sample_time()),
+            needs_owner_reason: None,
+            needs_owner_message_id: None,
+            is_blocked: false,
         };
 
         let client_event = ClientEvent::Typing {

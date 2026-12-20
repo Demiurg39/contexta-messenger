@@ -336,11 +336,16 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
     final ghostText = ref.watch(
       twinAndFraudProvider.select((s) => s.draftForChat(widget.chatId)),
     );
-    final twinNeedsOwnerReason = ref.watch(
+    final liveNeedsOwnerReason = ref.watch(
       twinAndFraudProvider.select(
         (s) => s.needsOwnerReasonForChat(widget.chatId),
       ),
     );
+    final persistedNeedsOwner =
+        chat?.needsOwnerReason?.trim().isNotEmpty == true
+            ? chat!.needsOwnerReason!.trim()
+            : null;
+    final twinNeedsOwnerReason = liveNeedsOwnerReason ?? persistedNeedsOwner;
     if (ghostText != null &&
         ghostText.trim().isNotEmpty &&
         _observedServerDraft != ghostText) {
@@ -496,9 +501,9 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
           _handleRequestServerSuggestion(prefix, silent: true),
       enablePredictiveGhostText: enablePredictiveGhostText,
       twinNeedsOwnerReason: twinNeedsOwnerReason,
-      onDismissNeedsOwner: () => ref
-          .read(twinAndFraudProvider.notifier)
-          .clearNeedsOwner(widget.chatId),
+      onDismissNeedsOwner: () => unawaited(
+        ref.read(twinAndFraudProvider.notifier).dismissNeedsOwner(widget.chatId),
+      ),
       contextWhisperText: contextWhisper?.content,
       onDismissContextWhisper: contextWhisper == null
           ? null

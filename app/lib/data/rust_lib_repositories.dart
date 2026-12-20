@@ -135,6 +135,10 @@ class RustLibRepositories
       _api.crateApiChatsGetChatCatchup(chatId: chatId);
 
   @override
+  Future<void> dismissChatHandoff({required UuidValue chatId}) =>
+      _api.crateApiChatsDismissChatHandoff(chatId: chatId);
+
+  @override
   Future<List<MessageDto>> getMessages({
     required UuidValue chatId,
     UuidValue? threadId,

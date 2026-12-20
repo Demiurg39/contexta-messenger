@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE chat_members\n        SET needs_owner_message_id = NULL,\n            needs_owner_reason = NULL,\n            needs_owner_at = NULL\n        WHERE chat_id = $1 AND user_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "afdd16af3ffd49c62c8efc21df5f3b0e5de8221ac86d851a6e7180f9e8a8074e"
+}

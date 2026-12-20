@@ -416,7 +416,10 @@ async fn send_message(
     sqlx::query!(
         r#"
         UPDATE chat_members
-        SET last_read_message_id = $1
+        SET last_read_message_id = $1,
+            needs_owner_message_id = NULL,
+            needs_owner_reason = NULL,
+            needs_owner_at = NULL
         WHERE chat_id = $2 AND user_id = $3
         "#,
         row.id,
@@ -672,7 +675,10 @@ async fn upload_attachment(
     sqlx::query!(
         r#"
         UPDATE chat_members
-        SET last_read_message_id = $1
+        SET last_read_message_id = $1,
+            needs_owner_message_id = NULL,
+            needs_owner_reason = NULL,
+            needs_owner_at = NULL
         WHERE chat_id = $2 AND user_id = $3
         "#,
         row.id,

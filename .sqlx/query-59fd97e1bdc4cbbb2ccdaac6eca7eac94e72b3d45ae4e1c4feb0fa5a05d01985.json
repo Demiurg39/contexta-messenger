@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            c.id,\n            c.kind,\n            c.title,\n            c.avatar_url,\n            cm.twin_enabled,\n            cm.muted_until,\n            cm.is_archived,\n            cm.last_read_message_id,\n            cm.history_cleared_at\n        FROM chats c\n        INNER JOIN chat_members cm\n            ON cm.chat_id = c.id AND cm.user_id = $1\n        WHERE c.id = $2\n        ",
+  "query": "\n        SELECT\n            c.id,\n            c.kind,\n            c.title,\n            c.avatar_url,\n            cm.twin_enabled,\n            cm.muted_until,\n            cm.is_archived,\n            cm.last_read_message_id,\n            cm.history_cleared_at,\n            cm.needs_owner_message_id,\n            cm.needs_owner_reason\n        FROM chats c\n        INNER JOIN chat_members cm\n            ON cm.chat_id = c.id AND cm.user_id = $1\n        WHERE c.id = $2\n        ",
   "describe": {
     "columns": [
       {
@@ -101,6 +101,28 @@
             "name": "history_cleared_at"
           }
         }
+      },
+      {
+        "ordinal": 9,
+        "name": "needs_owner_message_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "chat_members",
+            "name": "needs_owner_message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "needs_owner_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "chat_members",
+            "name": "needs_owner_reason"
+          }
+        }
       }
     ],
     "parameters": {
@@ -118,8 +140,10 @@
       true,
       false,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "d67b8a3337c7868fd3e0be9c7c437763b66d1d4486a965151eff5c0d3461ef31"
+  "hash": "59fd97e1bdc4cbbb2ccdaac6eca7eac94e72b3d45ae4e1c4feb0fa5a05d01985"
 }

@@ -599,6 +599,9 @@ mod tests {
             is_archived: false,
             is_online: false,
             last_seen_at: None,
+            needs_owner_reason: None,
+            needs_owner_message_id: None,
+            is_blocked: false,
         };
         let discovered_chat = ChatSummary {
             id: unknown_chat_id,
@@ -613,6 +616,9 @@ mod tests {
             is_archived: false,
             is_online: false,
             last_seen_at: None,
+            needs_owner_reason: None,
+            needs_owner_message_id: None,
+            is_blocked: false,
         };
         let msg_for_unknown = MessageDto {
             id: Uuid::new_v4(),

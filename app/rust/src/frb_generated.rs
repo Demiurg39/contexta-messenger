@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1314673639;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1417453806;
 
 // Section: executor
 
@@ -390,6 +390,43 @@ fn wire__crate__api__events__disconnect_events_impl(
                 transform_result_sse::<_, crate::api::ContextaError>(
                     (move || async move {
                         let output_ok = crate::api::events::disconnect_events().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__chats__dismiss_chat_handoff_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "dismiss_chat_handoff",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_chat_id = <uuid::Uuid>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::ContextaError>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::chats::dismiss_chat_handoff(api_chat_id).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2184,6 +2221,9 @@ const _: fn() = || {
         let _: bool = ChatSummary.is_archived;
         let _: bool = ChatSummary.is_online;
         let _: Option<chrono::DateTime<chrono::Utc>> = ChatSummary.last_seen_at;
+        let _: Option<String> = ChatSummary.needs_owner_reason;
+        let _: Option<uuid::Uuid> = ChatSummary.needs_owner_message_id;
+        let _: bool = ChatSummary.is_blocked;
     }
     {
         let ContactDto = None::<contexta_common::models::ContactDto>.unwrap();
@@ -2582,6 +2622,9 @@ impl SseDecode for contexta_common::models::ChatSummary {
         let mut var_isArchived = <bool>::sse_decode(deserializer);
         let mut var_isOnline = <bool>::sse_decode(deserializer);
         let mut var_lastSeenAt = <Option<chrono::DateTime<chrono::Utc>>>::sse_decode(deserializer);
+        let mut var_needsOwnerReason = <Option<String>>::sse_decode(deserializer);
+        let mut var_needsOwnerMessageId = <Option<uuid::Uuid>>::sse_decode(deserializer);
+        let mut var_isBlocked = <bool>::sse_decode(deserializer);
         return contexta_common::models::ChatSummary {
             id: var_id,
             kind: var_kind,
@@ -2595,6 +2638,9 @@ impl SseDecode for contexta_common::models::ChatSummary {
             is_archived: var_isArchived,
             is_online: var_isOnline,
             last_seen_at: var_lastSeenAt,
+            needs_owner_reason: var_needsOwnerReason,
+            needs_owner_message_id: var_needsOwnerMessageId,
+            is_blocked: var_isBlocked,
         };
     }
 }
@@ -3543,100 +3589,101 @@ fn pde_ffi_dispatcher_primary_impl(
         7 => wire__crate__api__chats__delete_chat_impl(port, ptr, rust_vec_len, data_len),
         8 => wire__crate__api__messages__delete_message_impl(port, ptr, rust_vec_len, data_len),
         9 => wire__crate__api__events__disconnect_events_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__twin__dismiss_fraud_alert_impl(port, ptr, rust_vec_len, data_len),
-        11 => {
+        10 => wire__crate__api__chats__dismiss_chat_handoff_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__twin__dismiss_fraud_alert_impl(port, ptr, rust_vec_len, data_len),
+        12 => {
             wire__crate__api__messages__download_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        12 => wire__crate__api__messages__edit_message_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__chats__get_chat_catchup_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__chats__get_chat_info_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__chats__get_chat_threads_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__chats__get_chats_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__chats__get_contacts_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__twin__get_fraud_alerts_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__messages__get_messages_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__auth__get_my_profile_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__twin__get_twin_settings_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__client__init_client_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__client__logout_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__auth__lookup_user_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__contexta_common__models__memory_visibility_as_str_impl(
+        13 => wire__crate__api__messages__edit_message_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__chats__get_chat_catchup_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__chats__get_chat_info_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__chats__get_chat_threads_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__chats__get_chats_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__chats__get_contacts_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__twin__get_fraud_alerts_impl(port, ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__messages__get_messages_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__auth__get_my_profile_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__twin__get_twin_settings_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__client__init_client_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__client__logout_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__auth__lookup_user_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__contexta_common__models__memory_visibility_as_str_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__contexta_common__models__memory_visibility_default_impl(
+        29 => wire__contexta_common__models__memory_visibility_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        29 => wire__contexta_common__models__memory_visibility_from_str_lossy_impl(
+        30 => wire__contexta_common__models__memory_visibility_from_str_lossy_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        30 => wire__crate__api__search__pin_memory_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__twin__register_device_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__auth__request_otp_impl(port, ptr, rust_vec_len, data_len),
-        33 => {
+        31 => wire__crate__api__search__pin_memory_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__twin__register_device_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__auth__request_otp_impl(port, ptr, rust_vec_len, data_len),
+        34 => {
             wire__crate__api__twin__request_twin_suggestion_impl(port, ptr, rust_vec_len, data_len)
         }
-        34 => wire__crate__api__search__search_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__contexta_common__models__search_query_mode_parse_impl(
+        35 => wire__crate__api__search__search_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__contexta_common__models__search_query_mode_parse_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        36 => wire__crate__api__messages__send_attachment_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__messages__send_message_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__events__send_typing_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__messages__send_voice_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__client__set_auth_token_impl(port, ptr, rust_vec_len, data_len),
-        41 => {
+        37 => wire__crate__api__messages__send_attachment_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__messages__send_message_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__events__send_typing_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__messages__send_voice_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__client__set_auth_token_impl(port, ptr, rust_vec_len, data_len),
+        42 => {
             wire__crate__api__messages__set_message_thread_impl(port, ptr, rust_vec_len, data_len)
         }
-        42 => wire__crate__api__chats__set_twin_for_chats_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__twin__submit_twin_feedback_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__events__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-        45 => {
+        43 => wire__crate__api__chats__set_twin_for_chats_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__twin__submit_twin_feedback_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__events__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+        46 => {
             wire__crate__api__twin__suggest_local_completion_impl(port, ptr, rust_vec_len, data_len)
         }
-        46 => wire__crate__api__search__toggle_memory_done_impl(port, ptr, rust_vec_len, data_len),
-        47 => {
+        47 => wire__crate__api__search__toggle_memory_done_impl(port, ptr, rust_vec_len, data_len),
+        48 => {
             wire__crate__api__messages__transcribe_message_impl(port, ptr, rust_vec_len, data_len)
         }
-        48 => wire__contexta_common__models__twin_feedback_outcome_as_str_impl(
+        49 => wire__contexta_common__models__twin_feedback_outcome_as_str_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        49 => wire__crate__api__auth__update_profile_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__twin__update_twin_settings_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__contexta_common__models__user_gender_as_str_impl(
+        50 => wire__crate__api__auth__update_profile_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__twin__update_twin_settings_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__contexta_common__models__user_gender_as_str_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        52 => wire__contexta_common__models__user_gender_default_impl(
+        53 => wire__contexta_common__models__user_gender_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        53 => wire__contexta_common__models__user_gender_from_str_lossy_impl(
+        54 => wire__contexta_common__models__user_gender_from_str_lossy_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => wire__crate__api__auth__verify_otp_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__auth__verify_otp_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3649,7 +3696,7 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        22 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3790,6 +3837,9 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::ChatS
             self.0.is_archived.into_into_dart().into_dart(),
             self.0.is_online.into_into_dart().into_dart(),
             self.0.last_seen_at.into_into_dart().into_dart(),
+            self.0.needs_owner_reason.into_into_dart().into_dart(),
+            self.0.needs_owner_message_id.into_into_dart().into_dart(),
+            self.0.is_blocked.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4632,6 +4682,9 @@ impl SseEncode for contexta_common::models::ChatSummary {
         <bool>::sse_encode(self.is_archived, serializer);
         <bool>::sse_encode(self.is_online, serializer);
         <Option<chrono::DateTime<chrono::Utc>>>::sse_encode(self.last_seen_at, serializer);
+        <Option<String>>::sse_encode(self.needs_owner_reason, serializer);
+        <Option<uuid::Uuid>>::sse_encode(self.needs_owner_message_id, serializer);
+        <bool>::sse_encode(self.is_blocked, serializer);
     }
 }
 

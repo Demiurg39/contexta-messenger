@@ -70,6 +70,8 @@ abstract class ChatRepository {
   Future<List<ThreadDto>> getChatThreads({required UuidValue chatId});
 
   Future<ChatCatchupDto> getChatCatchup({required UuidValue chatId});
+
+  Future<void> dismissChatHandoff({required UuidValue chatId});
 }
 
 abstract class MessageRepository {

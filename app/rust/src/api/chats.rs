@@ -129,6 +129,12 @@ pub async fn get_chat_catchup(chat_id: Uuid) -> Result<ChatCatchupDto, ContextaE
     ApiClient::new(ctx).get_chat_catchup(chat_id).await
 }
 
+/// Dismisses a persisted Digital Twin `TwinNeedsOwner` handoff banner for `chat_id`.
+pub async fn dismiss_chat_handoff(chat_id: Uuid) -> Result<(), ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx).dismiss_chat_handoff(chat_id).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

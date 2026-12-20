@@ -93,6 +93,12 @@ pub struct ChatSummary {
     pub is_online: bool,
     #[serde(default)]
     pub last_seen_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub needs_owner_reason: Option<String>,
+    #[serde(default)]
+    pub needs_owner_message_id: Option<Uuid>,
+    #[serde(default)]
+    pub is_blocked: bool,
 }
 
 /// Semantic topic thread grouped within a chat.
@@ -458,6 +464,9 @@ mod tests {
             is_archived: false,
             is_online: true,
             last_seen_at: Some(sample_time()),
+            needs_owner_reason: None,
+            needs_owner_message_id: None,
+            is_blocked: false,
         }
     }
 

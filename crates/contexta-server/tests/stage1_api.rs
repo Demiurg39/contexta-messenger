@@ -1168,3 +1168,116 @@ async fn auto_prunes_empty_threads_on_unlink_and_delete() {
         serde_json::from_value(threads_body2).expect("threads2");
     assert!(threads2.is_empty());
 }
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn persists_twin_needs_owner_handoff_and_clears_on_dismiss_or_reply() {
+    let h = TestHarness::new().await;
+    let (tok_a, user_a) = h.register_user("Amir", &random_username("amir_ho")).await;
+    let (_tok_b, user_b) = h
+        .register_user("Angelina", &random_username("ang_ho"))
+        .await;
+
+    let (status, body) = h
+        .send_json(
+            Method::POST,
+            "/api/v1/chats",
+            Some(&tok_a),
+            Some(json!({ "kind": "direct", "member_ids": [user_b.id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let chat: ChatSummary = serde_json::from_value(body).expect("chat");
+    let trigger_msg_id = Uuid::new_v4();
+
+    // Simulate offline Twin persisting handoff on owner's chat_members row.
+    sqlx::query!(
+        r#"
+        UPDATE chat_members
+        SET needs_owner_message_id = $3,
+            needs_owner_reason = $4,
+            needs_owner_at = NOW()
+        WHERE chat_id = $1 AND user_id = $2
+        "#,
+        chat.id,
+        user_a.id,
+        trigger_msg_id,
+        "Peer asked how the dog bite happened — missing from context"
+    )
+    .execute(&h.db)
+    .await
+    .expect("persist handoff");
+
+    // GET /api/v1/chats must immediately return the persisted handoff for offline owner.
+    let (s1, list_body) = h
+        .send_json(Method::GET, "/api/v1/chats", Some(&tok_a), None)
+        .await;
+    assert_eq!(s1, StatusCode::OK);
+    let list: Vec<ChatSummary> = serde_json::from_value(list_body).expect("chats");
+    let found = list.iter().find(|c| c.id == chat.id).expect("chat present");
+    assert_eq!(
+        found.needs_owner_reason.as_deref(),
+        Some("Peer asked how the dog bite happened — missing from context")
+    );
+    assert_eq!(found.needs_owner_message_id, Some(trigger_msg_id));
+
+    // Dismissing via POST /api/v1/chats/{id}/handoff/dismiss clears it.
+    let (sd, _) = h
+        .send_json(
+            Method::POST,
+            &format!("/api/v1/chats/{}/handoff/dismiss", chat.id),
+            Some(&tok_a),
+            None,
+        )
+        .await;
+    assert_eq!(sd, StatusCode::NO_CONTENT);
+
+    let (_, list_after_dismiss) = h
+        .send_json(Method::GET, "/api/v1/chats", Some(&tok_a), None)
+        .await;
+    let list2: Vec<ChatSummary> = serde_json::from_value(list_after_dismiss).expect("chats2");
+    assert!(list2
+        .iter()
+        .find(|c| c.id == chat.id)
+        .unwrap()
+        .needs_owner_reason
+        .is_none());
+
+    // Persist again and verify sending a reply clears it automatically.
+    sqlx::query!(
+        r#"
+        UPDATE chat_members
+        SET needs_owner_message_id = $3,
+            needs_owner_reason = 'Needs personal reply',
+            needs_owner_at = NOW()
+        WHERE chat_id = $1 AND user_id = $2
+        "#,
+        chat.id,
+        user_a.id,
+        trigger_msg_id
+    )
+    .execute(&h.db)
+    .await
+    .expect("re-persist handoff");
+
+    let (sm, _) = h
+        .send_json(
+            Method::POST,
+            &format!("/api/v1/chats/{}/messages", chat.id),
+            Some(&tok_a),
+            Some(json!({ "text": "Here is the story!" })),
+        )
+        .await;
+    assert_eq!(sm, StatusCode::CREATED);
+
+    let (_, list_after_reply) = h
+        .send_json(Method::GET, "/api/v1/chats", Some(&tok_a), None)
+        .await;
+    let list3: Vec<ChatSummary> = serde_json::from_value(list_after_reply).expect("chats3");
+    assert!(list3
+        .iter()
+        .find(|c| c.id == chat.id)
+        .unwrap()
+        .needs_owner_reason
+        .is_none());
+}

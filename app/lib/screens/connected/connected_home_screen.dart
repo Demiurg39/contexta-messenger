@@ -217,7 +217,9 @@ class _ConnectedHomeScreenState extends ConsumerState<ConnectedHomeScreen> {
               excludeUserId: currentUserId,
             ),
             needsOwnerAttention:
-                twinState.needsOwnerReasonForChat(c.id) != null,
+                (c.needsOwnerReason != null &&
+                        c.needsOwnerReason!.trim().isNotEmpty) ||
+                    twinState.needsOwnerReasonForChat(c.id) != null,
           ),
         )
         .toList();

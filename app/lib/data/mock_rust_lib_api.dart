@@ -106,6 +106,9 @@ class MockRustLibApi implements RustLibApi {
       isArchived: false,
       isOnline: false,
       lastSeenAt: null,
+      needsOwnerReason: null,
+      needsOwnerMessageId: null,
+      isBlocked: false,
     ),
     ChatSummary(
       id: supportChatId,
@@ -120,6 +123,9 @@ class MockRustLibApi implements RustLibApi {
       isArchived: false,
       isOnline: false,
       lastSeenAt: null,
+      needsOwnerReason: null,
+      needsOwnerMessageId: null,
+      isBlocked: false,
     ),
   ];
 
@@ -360,6 +366,9 @@ class MockRustLibApi implements RustLibApi {
       isArchived: false,
       isOnline: false,
       lastSeenAt: null,
+      needsOwnerReason: null,
+      needsOwnerMessageId: null,
+      isBlocked: false,
     );
     _chats.insert(0, chat);
     _eventsController.add(ServerEvent.chatCreated(chat: chat));
@@ -451,6 +460,9 @@ class MockRustLibApi implements RustLibApi {
           isArchived: item.isArchived,
           isOnline: item.isOnline,
           lastSeenAt: item.lastSeenAt,
+          needsOwnerReason: item.needsOwnerReason,
+          needsOwnerMessageId: item.needsOwnerMessageId,
+          isBlocked: item.isBlocked,
         );
       }
     }
@@ -779,6 +791,34 @@ class MockRustLibApi implements RustLibApi {
         lastMessageAt: DateTime.now().subtract(const Duration(minutes: 5)),
       ),
     ];
+  }
+
+  @override
+  Future<void> crateApiChatsDismissChatHandoff({
+    required UuidValue chatId,
+  }) async {
+    for (var i = 0; i < _chats.length; i++) {
+      final item = _chats[i];
+      if (item.id == chatId) {
+        _chats[i] = ChatSummary(
+          id: item.id,
+          kind: item.kind,
+          title: item.title,
+          avatarUrl: item.avatarUrl,
+          lastMessagePreview: item.lastMessagePreview,
+          lastMessageAt: item.lastMessageAt,
+          unreadCount: item.unreadCount,
+          twinEnabled: item.twinEnabled,
+          isMuted: item.isMuted,
+          isArchived: item.isArchived,
+          isOnline: item.isOnline,
+          lastSeenAt: item.lastSeenAt,
+          needsOwnerReason: null,
+          needsOwnerMessageId: null,
+          isBlocked: item.isBlocked,
+        );
+      }
+    }
   }
 
   @override

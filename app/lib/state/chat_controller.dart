@@ -151,6 +151,9 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
           isArchived: chat.isArchived,
           isOnline: chat.isOnline,
           lastSeenAt: chat.lastSeenAt,
+          needsOwnerReason: isIncoming ? chat.needsOwnerReason : null,
+          needsOwnerMessageId: isIncoming ? chat.needsOwnerMessageId : null,
+          isBlocked: chat.isBlocked,
         );
       }
       if (updatedChat != null) {
@@ -176,6 +179,37 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
           isArchived: chat.isArchived,
           isOnline: chat.isOnline,
           lastSeenAt: chat.lastSeenAt,
+          needsOwnerReason: chat.needsOwnerReason,
+          needsOwnerMessageId: chat.needsOwnerMessageId,
+          isBlocked: chat.isBlocked,
+        );
+      }).toList();
+      state = AsyncData(updated);
+    } else if (event case ServerEvent_TwinNeedsOwner(
+      :final chatId,
+      :final messageId,
+      :final reason,
+    )) {
+      final cleaned = reason.trim();
+      final updated = current.map((chat) {
+        if (chat.id != chatId) return chat;
+        return ChatSummary(
+          id: chat.id,
+          kind: chat.kind,
+          title: chat.title,
+          avatarUrl: chat.avatarUrl,
+          lastMessagePreview: chat.lastMessagePreview,
+          lastMessageAt: chat.lastMessageAt,
+          unreadCount: chat.unreadCount,
+          twinEnabled: chat.twinEnabled,
+          isMuted: chat.isMuted,
+          isArchived: chat.isArchived,
+          isOnline: chat.isOnline,
+          lastSeenAt: chat.lastSeenAt,
+          needsOwnerReason:
+              cleaned.isEmpty ? 'Owner reply needed' : cleaned,
+          needsOwnerMessageId: messageId,
+          isBlocked: chat.isBlocked,
         );
       }).toList();
       state = AsyncData(updated);
@@ -253,6 +287,71 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
                     isArchived: chat.isArchived,
                     isOnline: chat.isOnline,
                     lastSeenAt: chat.lastSeenAt,
+                    needsOwnerReason: chat.needsOwnerReason,
+                    needsOwnerMessageId: chat.needsOwnerMessageId,
+                    isBlocked: chat.isBlocked,
+                  )
+                : chat,
+          )
+          .toList(),
+    );
+  }
+
+  void clearNeedsOwnerLocal(UuidValue chatId) {
+    final current = state.asData?.value;
+    if (current == null) return;
+    final target = chatId.uuid.toLowerCase();
+    state = AsyncData(
+      current
+          .map(
+            (chat) => chat.id.uuid.toLowerCase() == target
+                ? ChatSummary(
+                    id: chat.id,
+                    kind: chat.kind,
+                    title: chat.title,
+                    avatarUrl: chat.avatarUrl,
+                    lastMessagePreview: chat.lastMessagePreview,
+                    lastMessageAt: chat.lastMessageAt,
+                    unreadCount: chat.unreadCount,
+                    twinEnabled: chat.twinEnabled,
+                    isMuted: chat.isMuted,
+                    isArchived: chat.isArchived,
+                    isOnline: chat.isOnline,
+                    lastSeenAt: chat.lastSeenAt,
+                    needsOwnerReason: null,
+                    needsOwnerMessageId: null,
+                    isBlocked: chat.isBlocked,
+                  )
+                : chat,
+          )
+          .toList(),
+    );
+  }
+
+  void setChatBlockedLocal(UuidValue chatId, bool isBlocked) {
+    final current = state.asData?.value;
+    if (current == null) return;
+    final target = chatId.uuid.toLowerCase();
+    state = AsyncData(
+      current
+          .map(
+            (chat) => chat.id.uuid.toLowerCase() == target
+                ? ChatSummary(
+                    id: chat.id,
+                    kind: chat.kind,
+                    title: chat.title,
+                    avatarUrl: chat.avatarUrl,
+                    lastMessagePreview: chat.lastMessagePreview,
+                    lastMessageAt: chat.lastMessageAt,
+                    unreadCount: chat.unreadCount,
+                    twinEnabled: chat.twinEnabled,
+                    isMuted: chat.isMuted,
+                    isArchived: chat.isArchived,
+                    isOnline: chat.isOnline,
+                    lastSeenAt: chat.lastSeenAt,
+                    needsOwnerReason: chat.needsOwnerReason,
+                    needsOwnerMessageId: chat.needsOwnerMessageId,
+                    isBlocked: isBlocked,
                   )
                 : chat,
           )
@@ -284,6 +383,9 @@ class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
                       isArchived: chat.isArchived,
                       isOnline: chat.isOnline,
                       lastSeenAt: chat.lastSeenAt,
+                      needsOwnerReason: chat.needsOwnerReason,
+                      needsOwnerMessageId: chat.needsOwnerMessageId,
+                      isBlocked: chat.isBlocked,
                     )
                   : chat,
             )

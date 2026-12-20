@@ -169,6 +169,9 @@ class ChatSummary {
   final bool isArchived;
   final bool isOnline;
   final DateTime? lastSeenAt;
+  final String? needsOwnerReason;
+  final UuidValue? needsOwnerMessageId;
+  final bool isBlocked;
 
   const ChatSummary({
     required this.id,
@@ -183,6 +186,9 @@ class ChatSummary {
     required this.isArchived,
     required this.isOnline,
     this.lastSeenAt,
+    this.needsOwnerReason,
+    this.needsOwnerMessageId,
+    required this.isBlocked,
   });
 
   @override
@@ -198,7 +204,10 @@ class ChatSummary {
       isMuted.hashCode ^
       isArchived.hashCode ^
       isOnline.hashCode ^
-      lastSeenAt.hashCode;
+      lastSeenAt.hashCode ^
+      needsOwnerReason.hashCode ^
+      needsOwnerMessageId.hashCode ^
+      isBlocked.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -216,7 +225,10 @@ class ChatSummary {
           isMuted == other.isMuted &&
           isArchived == other.isArchived &&
           isOnline == other.isOnline &&
-          lastSeenAt == other.lastSeenAt;
+          lastSeenAt == other.lastSeenAt &&
+          needsOwnerReason == other.needsOwnerReason &&
+          needsOwnerMessageId == other.needsOwnerMessageId &&
+          isBlocked == other.isBlocked;
 }
 
 /// Contact entry linking a user's address-book contact to their live profile.
