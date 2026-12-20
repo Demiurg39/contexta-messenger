@@ -8,8 +8,9 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use contexta_common::{
-    AttachmentDto, ChatCatchupDto, ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MemoryKind,
-    MemoryVisibility, ServerEvent, SharedLinkDto, ThreadDto, VoiceMessageInfoDto,
+    AttachmentDto, ChatCatchupDto, ChatInfoDto, ChatKind, ChatMemberInfoDto, ChatSummary,
+    MemoryItemDto, MemoryKind, MemoryVisibility, ServerEvent, SharedLinkDto, ThreadDto,
+    VoiceMessageInfoDto,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -622,17 +623,41 @@ async fn get_chat_info(
     .fetch_one(&state.db)
     .await?;
 
-    let member_count_row = sqlx::query!(
+    let member_rows = sqlx::query!(
         r#"
-        SELECT COUNT(*)::bigint AS "count!"
-        FROM chat_members
-        WHERE chat_id = $1
+        SELECT
+            cm.user_id,
+            cm.role,
+            COALESCE(u.display_name, u.first_name, u.username, u.phone) AS "display_name!",
+            u.username,
+            u.avatar_url,
+            u.last_seen_at
+        FROM chat_members cm
+        INNER JOIN users u ON u.id = cm.user_id
+        WHERE cm.chat_id = $1
+        ORDER BY
+            CASE cm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
+            COALESCE(u.display_name, u.first_name, u.phone) ASC
         "#,
         chat_id
     )
-    .fetch_one(&state.db)
+    .fetch_all(&state.db)
     .await?;
-    let member_count = u32::try_from(member_count_row.count).unwrap_or(u32::MAX);
+
+    let mut members = Vec::with_capacity(member_rows.len());
+    for m in member_rows {
+        let is_online = state.ws.is_user_online(m.user_id).await;
+        members.push(ChatMemberInfoDto {
+            user_id: m.user_id,
+            display_name: m.display_name,
+            username: m.username,
+            avatar_url: m.avatar_url,
+            role: m.role,
+            is_online,
+            last_seen_at: m.last_seen_at,
+        });
+    }
+    let member_count = u32::try_from(members.len()).unwrap_or(u32::MAX);
 
     let (peer_profile, shared_groups) = if chat.kind == ChatKind::Direct {
         fetch_peer_and_shared_groups(&state.db, &state.ws, chat_id, auth.user_id).await?
@@ -781,6 +806,7 @@ async fn get_chat_info(
         peer_profile,
         description: meta.description,
         member_count,
+        members,
         memories,
         media,
         voices,

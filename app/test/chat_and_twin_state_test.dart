@@ -1547,6 +1547,47 @@ void main() {
     await tester.pump();
     expect(deletedId, 'mem-secret');
   });
+
+  testWidgets('ChatProfileScreen shows group Участники (N) tab and opens direct chat on member tap', (tester) async {
+    GroupMemberEntryModel? tappedMember;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ChatProfileScreen(
+          title: 'Contexta Team',
+          initials: 'CT',
+          subtitle: '3 участн.',
+          members: const [
+            GroupMemberEntryModel(
+              userId: 'u-1',
+              displayName: 'Amir',
+              username: 'amir',
+              role: 'owner',
+              isOnline: true,
+            ),
+            GroupMemberEntryModel(
+              userId: 'u-2',
+              displayName: 'Angelina',
+              username: 'angelina',
+              role: 'member',
+              isOnline: false,
+              statusLabel: 'был(а) в 12:15',
+            ),
+          ],
+          onTapMember: (m) => tappedMember = m,
+        ),
+      ),
+    );
+
+    expect(find.text('Участники (2)'), findsOneWidget);
+    expect(find.text('Amir'), findsOneWidget);
+    expect(find.text('Angelina'), findsOneWidget);
+    expect(find.text('создатель'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('group_member_u-2')));
+    await tester.pump();
+    expect(tappedMember?.userId, 'u-2');
+  });
 }
 
 class _DelayedSendMockApi extends MockRustLibApi {

@@ -406,11 +406,37 @@ class MockRustLibApi implements RustLibApi {
           ),
         )
         .toList();
+    final groupMembers = chat.kind == ChatKind.group
+        ? <ChatMemberInfoDto>[
+            ChatMemberInfoDto(
+              userId: _me.id,
+              displayName: _me.displayName ?? _me.firstName ?? 'Вы',
+              username: _me.username,
+              avatarUrl: _me.avatarUrl,
+              role: 'owner',
+              isOnline: true,
+              lastSeenAt: DateTime.now(),
+            ),
+            for (final c in _contacts)
+              ChatMemberInfoDto(
+                userId: c.profile.id,
+                displayName:
+                    c.profile.displayName ?? c.profile.firstName ?? c.profile.phone,
+                username: c.profile.username,
+                avatarUrl: c.profile.avatarUrl,
+                role: 'member',
+                isOnline: c.profile.isOnline,
+                lastSeenAt: c.profile.lastSeenAt,
+              ),
+          ]
+        : const <ChatMemberInfoDto>[];
     return ChatInfoDto(
       chat: chat,
       peerProfile: chat.kind == ChatKind.direct ? _me : null,
       description: 'Мок-описание чата',
-      memberCount: chat.kind == ChatKind.group ? 4 : 2,
+      memberCount:
+          chat.kind == ChatKind.group ? groupMembers.length : 2,
+      members: groupMembers,
       memories: _memories.where((m) => m.chatId == chat.id).toList(),
       media: const [],
       voices: voiceItems,

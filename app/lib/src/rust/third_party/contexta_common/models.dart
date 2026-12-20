@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Metadata describing a media, voice, or file attachment.
 class AttachmentDto {
@@ -96,12 +96,13 @@ class ChatCatchupDto {
           messageCount == other.messageCount;
 }
 
-/// Detailed chat profile and dynamic tab collections (memories, media, voices, files, links, shared groups).
+/// Detailed chat profile and dynamic tab collections (members, memories, media, voices, files, links, shared groups).
 class ChatInfoDto {
   final ChatSummary chat;
   final UserProfile? peerProfile;
   final String? description;
   final int memberCount;
+  final List<ChatMemberInfoDto> members;
   final List<MemoryItemDto> memories;
   final List<AttachmentDto> media;
   final List<VoiceMessageInfoDto> voices;
@@ -114,6 +115,7 @@ class ChatInfoDto {
     this.peerProfile,
     this.description,
     required this.memberCount,
+    required this.members,
     required this.memories,
     required this.media,
     required this.voices,
@@ -128,6 +130,7 @@ class ChatInfoDto {
       peerProfile.hashCode ^
       description.hashCode ^
       memberCount.hashCode ^
+      members.hashCode ^
       memories.hashCode ^
       media.hashCode ^
       voices.hashCode ^
@@ -144,6 +147,7 @@ class ChatInfoDto {
           peerProfile == other.peerProfile &&
           description == other.description &&
           memberCount == other.memberCount &&
+          members == other.members &&
           memories == other.memories &&
           media == other.media &&
           voices == other.voices &&
@@ -154,6 +158,50 @@ class ChatInfoDto {
 
 /// Type of conversation.
 enum ChatKind { direct, group }
+
+/// Member profile summary included in [`ChatInfoDto::members`] for group chats.
+class ChatMemberInfoDto {
+  final UuidValue userId;
+  final String displayName;
+  final String? username;
+  final String? avatarUrl;
+  final String role;
+  final bool isOnline;
+  final DateTime? lastSeenAt;
+
+  const ChatMemberInfoDto({
+    required this.userId,
+    required this.displayName,
+    this.username,
+    this.avatarUrl,
+    required this.role,
+    required this.isOnline,
+    this.lastSeenAt,
+  });
+
+  @override
+  int get hashCode =>
+      userId.hashCode ^
+      displayName.hashCode ^
+      username.hashCode ^
+      avatarUrl.hashCode ^
+      role.hashCode ^
+      isOnline.hashCode ^
+      lastSeenAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChatMemberInfoDto &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          displayName == other.displayName &&
+          username == other.username &&
+          avatarUrl == other.avatarUrl &&
+          role == other.role &&
+          isOnline == other.isOnline &&
+          lastSeenAt == other.lastSeenAt;
+}
 
 /// Summary representation of a chat for the chat list screen.
 class ChatSummary {

@@ -104,6 +104,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChatKind dco_decode_chat_kind(dynamic raw);
 
   @protected
+  ChatMemberInfoDto dco_decode_chat_member_info_dto(dynamic raw);
+
+  @protected
   ChatSummary dco_decode_chat_summary(dynamic raw);
 
   @protected
@@ -141,6 +144,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AttachmentDto> dco_decode_list_attachment_dto(dynamic raw);
+
+  @protected
+  List<ChatMemberInfoDto> dco_decode_list_chat_member_info_dto(dynamic raw);
 
   @protected
   List<ChatSummary> dco_decode_list_chat_summary(dynamic raw);
@@ -354,6 +360,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChatKind sse_decode_chat_kind(SseDeserializer deserializer);
 
   @protected
+  ChatMemberInfoDto sse_decode_chat_member_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ChatSummary sse_decode_chat_summary(SseDeserializer deserializer);
 
   @protected
@@ -391,6 +402,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AttachmentDto> sse_decode_list_attachment_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ChatMemberInfoDto> sse_decode_list_chat_member_info_dto(
     SseDeserializer deserializer,
   );
 
@@ -666,6 +682,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_chat_kind(ChatKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_chat_member_info_dto(
+    ChatMemberInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_chat_summary(ChatSummary self, SseSerializer serializer);
 
   @protected
@@ -710,6 +732,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_attachment_dto(
     List<AttachmentDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_chat_member_info_dto(
+    List<ChatMemberInfoDto> self,
     SseSerializer serializer,
   );
 

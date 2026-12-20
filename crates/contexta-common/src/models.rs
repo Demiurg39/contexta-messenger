@@ -389,13 +389,27 @@ pub struct VoiceMessageInfoDto {
     pub created_at: DateTime<Utc>,
 }
 
-/// Detailed chat profile and dynamic tab collections (memories, media, voices, files, links, shared groups).
+/// Member profile summary included in [`ChatInfoDto::members`] for group chats.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatMemberInfoDto {
+    pub user_id: Uuid,
+    pub display_name: String,
+    pub username: Option<String>,
+    pub avatar_url: Option<String>,
+    pub role: String,
+    pub is_online: bool,
+    pub last_seen_at: Option<DateTime<Utc>>,
+}
+
+/// Detailed chat profile and dynamic tab collections (members, memories, media, voices, files, links, shared groups).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatInfoDto {
     pub chat: ChatSummary,
     pub peer_profile: Option<UserProfile>,
     pub description: Option<String>,
     pub member_count: u32,
+    #[serde(default)]
+    pub members: Vec<ChatMemberInfoDto>,
     pub memories: Vec<MemoryItemDto>,
     pub media: Vec<AttachmentDto>,
     #[serde(default)]
@@ -711,6 +725,15 @@ mod tests {
             peer_profile: Some(sample_user()),
             description: Some("Direct conversation".to_owned()),
             member_count: 2,
+            members: vec![ChatMemberInfoDto {
+                user_id: Uuid::new_v4(),
+                display_name: "Alice Mercer".to_owned(),
+                username: Some("alice".to_owned()),
+                avatar_url: None,
+                role: "owner".to_owned(),
+                is_online: true,
+                last_seen_at: Some(sample_time()),
+            }],
             memories: vec![memory],
             media: vec![AttachmentDto {
                 url: "https://cdn.contexta.app/media/photo.jpg".to_owned(),

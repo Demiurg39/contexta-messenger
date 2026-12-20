@@ -115,7 +115,29 @@ class SharedGroupEntryModel {
   final int membersCount;
 }
 
+@immutable
+class GroupMemberEntryModel {
+  const GroupMemberEntryModel({
+    required this.userId,
+    required this.displayName,
+    this.username,
+    this.avatarUrl,
+    this.role = 'member',
+    this.isOnline = false,
+    this.statusLabel,
+  });
+
+  final String userId;
+  final String displayName;
+  final String? username;
+  final String? avatarUrl;
+  final String role;
+  final bool isOnline;
+  final String? statusLabel;
+}
+
 enum _ProfileSectionTab {
+  members('Участники'),
   memory('Память'),
   media('Медиа'),
   voices('Голосовые'),
@@ -138,12 +160,14 @@ class ChatProfileScreen extends StatefulWidget {
     this.username,
     this.bio,
     this.birthDate,
+    this.members = const [],
     this.memories = const [],
     this.media = const [],
     this.voices = const [],
     this.files = const [],
     this.links = const [],
     this.groups = const [],
+    this.onTapMember,
     this.onToggleMemoryDone,
     this.onDeleteMemory,
     this.onJumpToMessage,
@@ -164,6 +188,7 @@ class ChatProfileScreen extends StatefulWidget {
   final String? bio;
   final String? birthDate;
 
+  final List<GroupMemberEntryModel> members;
   final List<MemoryEntryModel> memories;
   final List<MediaEntryModel> media;
   final List<VoiceEntryModel> voices;
@@ -171,6 +196,7 @@ class ChatProfileScreen extends StatefulWidget {
   final List<LinkEntryModel> links;
   final List<SharedGroupEntryModel> groups;
 
+  final ValueChanged<GroupMemberEntryModel>? onTapMember;
   final void Function(String memoryId, bool done)? onToggleMemoryDone;
   final ValueChanged<String>? onDeleteMemory;
   final ValueChanged<String>? onJumpToMessage;
@@ -190,6 +216,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
 
   List<_ProfileSectionTab> get _availableTabs {
     final tabs = <_ProfileSectionTab>[];
+    if (widget.members.isNotEmpty) tabs.add(_ProfileSectionTab.members);
     if (widget.memories.isNotEmpty) tabs.add(_ProfileSectionTab.memory);
     if (widget.media.isNotEmpty) tabs.add(_ProfileSectionTab.media);
     if (widget.voices.isNotEmpty) tabs.add(_ProfileSectionTab.voices);
@@ -317,8 +344,11 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                 itemBuilder: (context, index) {
                   final tab = tabs[index];
                   final selected = index == safeIndex;
+                  final chipLabel = tab == _ProfileSectionTab.members
+                      ? 'Участники (${widget.members.length})'
+                      : tab.label;
                   return ChoiceChip(
-                    label: Text(tab.label),
+                    label: Text(chipLabel),
                     selected: selected,
                     onSelected: (_) => setState(() => _selectedIndex = index),
                   );
@@ -345,6 +375,24 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final textTheme = Theme.of(context).textTheme;
 
     switch (tab) {
+      case _ProfileSectionTab.members:
+        return Card(
+          child: Column(
+            children: [
+              for (var i = 0; i < widget.members.length; i++) ...[
+                if (i > 0)
+                  Divider(indent: AppSpacing.md, endIndent: AppSpacing.md),
+                _MemberRow(
+                  member: widget.members[i],
+                  onTap: widget.onTapMember == null
+                      ? null
+                      : () => widget.onTapMember!(widget.members[i]),
+                ),
+              ],
+            ],
+          ),
+        );
+
       case _ProfileSectionTab.memory:
         return Card(
           child: Column(
@@ -697,6 +745,112 @@ class _MemoryRow extends StatelessWidget {
               ],
             )
           : null,
+    );
+  }
+}
+
+class _MemberRow extends StatelessWidget {
+  const _MemberRow({
+    required this.member,
+    this.onTap,
+  });
+
+  final GroupMemberEntryModel member;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final initials = member.displayName.trim().isEmpty
+        ? '?'
+        : member.displayName.trim().characters.take(2).toString().toUpperCase();
+    final handle = member.username != null && member.username!.isNotEmpty
+        ? (member.username!.startsWith('@')
+            ? member.username!
+            : '@${member.username!}')
+        : null;
+    final status = member.isOnline
+        ? 'в сети'
+        : (member.statusLabel ?? 'не в сети');
+    final subtitleParts = <String>[
+      ?handle,
+      status,
+    ];
+
+    return ListTile(
+      key: Key('group_member_${member.userId}'),
+      onTap: onTap,
+      leading: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: scheme.secondaryContainer,
+            foregroundColor: scheme.onSecondaryContainer,
+            backgroundImage: member.avatarUrl != null &&
+                    member.avatarUrl!.isNotEmpty
+                ? NetworkImage(member.avatarUrl!)
+                : null,
+            child: member.avatarUrl == null || member.avatarUrl!.isEmpty
+                ? Text(
+                    initials,
+                    style: textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  )
+                : null,
+          ),
+          if (member.isOnline)
+            Positioned(
+              right: -1,
+              bottom: -1,
+              child: Container(
+                width: 11,
+                height: 11,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF22C55E),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: scheme.surface, width: 2),
+                ),
+              ),
+            ),
+        ],
+      ),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              member.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.titleSmall,
+            ),
+          ),
+          if (member.role == 'owner' || member.role == 'admin')
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                member.role == 'owner' ? 'создатель' : 'админ',
+                style: textTheme.labelSmall?.copyWith(
+                  color: scheme.onSecondaryContainer,
+                ),
+              ),
+            ),
+        ],
+      ),
+      subtitle: Text(
+        subtitleParts.join(' · '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: textTheme.bodySmall?.copyWith(
+          color: member.isOnline ? const Color(0xFF16A34A) : null,
+        ),
+      ),
     );
   }
 }

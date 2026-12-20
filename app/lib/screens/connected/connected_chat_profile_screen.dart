@@ -5,9 +5,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../router/app_router.dart';
 import '../../services/platform_services.dart';
 import '../../services/voice_media_service.dart';
+import '../../src/rust/third_party/contexta_common/models.dart' as rust;
 import '../../state/app_providers.dart';
+import '../../state/auth_controller.dart';
 import '../../state/chat_controller.dart';
 import '../../state/twin_memory_controller.dart';
 import '../../utils/formatters.dart';
@@ -68,6 +71,9 @@ class ConnectedChatProfileScreen extends ConsumerWidget {
             : null;
 
         final presenceState = ref.watch(presenceAndTypingProvider);
+        final currentUserId = ref.watch(
+          authControllerProvider.select((s) => s.profile?.id),
+        );
         final livePresence = presenceState.presenceForUser(peer?.id);
         final isOnline = livePresence?.isOnline ?? peer?.isOnline ?? false;
         final lastSeenAt = latestTimestamp([
@@ -75,6 +81,30 @@ class ConnectedChatProfileScreen extends ConsumerWidget {
           info.chat.lastSeenAt,
           peer?.lastSeenAt,
         ]);
+        final members = info.chat.kind == rust.ChatKind.group
+            ? [
+                for (final m in info.members)
+                  () {
+                    final memberLive = presenceState.presenceForUser(m.userId);
+                    final memberOnline = memberLive?.isOnline ?? m.isOnline;
+                    final memberLastSeen = latestTimestamp([
+                      memberLive?.lastSeenAt,
+                      m.lastSeenAt,
+                    ]);
+                    return GroupMemberEntryModel(
+                      userId: m.userId.uuid,
+                      displayName: m.displayName,
+                      username: m.username,
+                      avatarUrl: m.avatarUrl,
+                      role: m.role,
+                      isOnline: memberOnline,
+                      statusLabel: memberLastSeen != null
+                          ? 'был(а) в ${formatShortTime(memberLastSeen)}'
+                          : 'не в сети',
+                    );
+                  }(),
+              ]
+            : const <GroupMemberEntryModel>[];
         final subtitle = peer != null
             ? (isOnline
                 ? 'в сети'
@@ -94,12 +124,44 @@ class ConnectedChatProfileScreen extends ConsumerWidget {
           birthDate: peer?.birthday == null || peer!.birthday!.trim().isEmpty
               ? null
               : formatBirthdayForDisplay(peer.birthday),
+          members: members,
           memories: memories,
           media: media,
           voices: voices,
           files: files,
           links: links,
           groups: groups,
+          onTapMember: (member) async {
+            final targetId = UuidValue.fromString(member.userId);
+            if (currentUserId != null &&
+                targetId.uuid.toLowerCase() ==
+                    currentUserId.uuid.toLowerCase()) {
+              return;
+            }
+            try {
+              final created = await ref
+                  .read(chatsProvider.notifier)
+                  .createChat(
+                    kind: rust.ChatKind.direct,
+                    memberIds: [targetId],
+                  );
+              if (context.mounted) {
+                context.push(AppRoutes.chatDetailPath(created.id.uuid));
+              }
+            } catch (e) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Не удалось открыть чат: ${formatUserError(e)}',
+                      ),
+                    ),
+                  );
+              }
+            }
+          },
           onTogglePlayVoice: (entry) async {
             final voiceNotifier = ref.read(voiceMediaProvider.notifier);
             final currentVoice = ref.read(voiceMediaProvider);

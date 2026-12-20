@@ -2272,12 +2272,23 @@ const _: fn() = || {
         let _: Option<contexta_common::models::UserProfile> = ChatInfoDto.peer_profile;
         let _: Option<String> = ChatInfoDto.description;
         let _: u32 = ChatInfoDto.member_count;
+        let _: Vec<contexta_common::models::ChatMemberInfoDto> = ChatInfoDto.members;
         let _: Vec<contexta_common::models::MemoryItemDto> = ChatInfoDto.memories;
         let _: Vec<contexta_common::models::AttachmentDto> = ChatInfoDto.media;
         let _: Vec<contexta_common::models::VoiceMessageInfoDto> = ChatInfoDto.voices;
         let _: Vec<contexta_common::models::AttachmentDto> = ChatInfoDto.files;
         let _: Vec<contexta_common::models::SharedLinkDto> = ChatInfoDto.links;
         let _: Vec<contexta_common::models::ChatSummary> = ChatInfoDto.shared_groups;
+    }
+    {
+        let ChatMemberInfoDto = None::<contexta_common::models::ChatMemberInfoDto>.unwrap();
+        let _: uuid::Uuid = ChatMemberInfoDto.user_id;
+        let _: String = ChatMemberInfoDto.display_name;
+        let _: Option<String> = ChatMemberInfoDto.username;
+        let _: Option<String> = ChatMemberInfoDto.avatar_url;
+        let _: String = ChatMemberInfoDto.role;
+        let _: bool = ChatMemberInfoDto.is_online;
+        let _: Option<chrono::DateTime<chrono::Utc>> = ChatMemberInfoDto.last_seen_at;
     }
     {
         let ChatSummary = None::<contexta_common::models::ChatSummary>.unwrap();
@@ -2642,6 +2653,8 @@ impl SseDecode for contexta_common::models::ChatInfoDto {
             <Option<contexta_common::models::UserProfile>>::sse_decode(deserializer);
         let mut var_description = <Option<String>>::sse_decode(deserializer);
         let mut var_memberCount = <u32>::sse_decode(deserializer);
+        let mut var_members =
+            <Vec<contexta_common::models::ChatMemberInfoDto>>::sse_decode(deserializer);
         let mut var_memories =
             <Vec<contexta_common::models::MemoryItemDto>>::sse_decode(deserializer);
         let mut var_media = <Vec<contexta_common::models::AttachmentDto>>::sse_decode(deserializer);
@@ -2656,6 +2669,7 @@ impl SseDecode for contexta_common::models::ChatInfoDto {
             peer_profile: var_peerProfile,
             description: var_description,
             member_count: var_memberCount,
+            members: var_members,
             memories: var_memories,
             media: var_media,
             voices: var_voices,
@@ -2674,6 +2688,28 @@ impl SseDecode for contexta_common::models::ChatKind {
             0 => contexta_common::models::ChatKind::Direct,
             1 => contexta_common::models::ChatKind::Group,
             _ => unreachable!("Invalid variant for ChatKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for contexta_common::models::ChatMemberInfoDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_userId = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_displayName = <String>::sse_decode(deserializer);
+        let mut var_username = <Option<String>>::sse_decode(deserializer);
+        let mut var_avatarUrl = <Option<String>>::sse_decode(deserializer);
+        let mut var_role = <String>::sse_decode(deserializer);
+        let mut var_isOnline = <bool>::sse_decode(deserializer);
+        let mut var_lastSeenAt = <Option<chrono::DateTime<chrono::Utc>>>::sse_decode(deserializer);
+        return contexta_common::models::ChatMemberInfoDto {
+            user_id: var_userId,
+            display_name: var_displayName,
+            username: var_username,
+            avatar_url: var_avatarUrl,
+            role: var_role,
+            is_online: var_isOnline,
+            last_seen_at: var_lastSeenAt,
         };
     }
 }
@@ -2894,6 +2930,20 @@ impl SseDecode for Vec<contexta_common::models::AttachmentDto> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<contexta_common::models::AttachmentDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<contexta_common::models::ChatMemberInfoDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<contexta_common::models::ChatMemberInfoDto>::sse_decode(
                 deserializer,
             ));
         }
@@ -3853,6 +3903,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::ChatI
             self.0.peer_profile.into_into_dart().into_dart(),
             self.0.description.into_into_dart().into_dart(),
             self.0.member_count.into_into_dart().into_dart(),
+            self.0.members.into_into_dart().into_dart(),
             self.0.memories.into_into_dart().into_dart(),
             self.0.media.into_into_dart().into_dart(),
             self.0.voices.into_into_dart().into_dart(),
@@ -3892,6 +3943,32 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::ChatK
     for contexta_common::models::ChatKind
 {
     fn into_into_dart(self) -> FrbWrapper<contexta_common::models::ChatKind> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::ChatMemberInfoDto> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.user_id.into_into_dart().into_dart(),
+            self.0.display_name.into_into_dart().into_dart(),
+            self.0.username.into_into_dart().into_dart(),
+            self.0.avatar_url.into_into_dart().into_dart(),
+            self.0.role.into_into_dart().into_dart(),
+            self.0.is_online.into_into_dart().into_dart(),
+            self.0.last_seen_at.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<contexta_common::models::ChatMemberInfoDto>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::ChatMemberInfoDto>>
+    for contexta_common::models::ChatMemberInfoDto
+{
+    fn into_into_dart(self) -> FrbWrapper<contexta_common::models::ChatMemberInfoDto> {
         self.into()
     }
 }
@@ -4716,6 +4793,7 @@ impl SseEncode for contexta_common::models::ChatInfoDto {
         <Option<contexta_common::models::UserProfile>>::sse_encode(self.peer_profile, serializer);
         <Option<String>>::sse_encode(self.description, serializer);
         <u32>::sse_encode(self.member_count, serializer);
+        <Vec<contexta_common::models::ChatMemberInfoDto>>::sse_encode(self.members, serializer);
         <Vec<contexta_common::models::MemoryItemDto>>::sse_encode(self.memories, serializer);
         <Vec<contexta_common::models::AttachmentDto>>::sse_encode(self.media, serializer);
         <Vec<contexta_common::models::VoiceMessageInfoDto>>::sse_encode(self.voices, serializer);
@@ -4738,6 +4816,19 @@ impl SseEncode for contexta_common::models::ChatKind {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for contexta_common::models::ChatMemberInfoDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <uuid::Uuid>::sse_encode(self.user_id, serializer);
+        <String>::sse_encode(self.display_name, serializer);
+        <Option<String>>::sse_encode(self.username, serializer);
+        <Option<String>>::sse_encode(self.avatar_url, serializer);
+        <String>::sse_encode(self.role, serializer);
+        <bool>::sse_encode(self.is_online, serializer);
+        <Option<chrono::DateTime<chrono::Utc>>>::sse_encode(self.last_seen_at, serializer);
     }
 }
 
@@ -4928,6 +5019,16 @@ impl SseEncode for Vec<contexta_common::models::AttachmentDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <contexta_common::models::AttachmentDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<contexta_common::models::ChatMemberInfoDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <contexta_common::models::ChatMemberInfoDto>::sse_encode(item, serializer);
         }
     }
 }
