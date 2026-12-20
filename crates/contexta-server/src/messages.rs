@@ -343,6 +343,39 @@ async fn list_messages(
     Ok(Json(messages))
 }
 
+/// Rejects sending messages in a direct chat if either participant has blocked the other.
+async fn ensure_not_blocked_in_direct_chat(
+    db: &sqlx::PgPool,
+    chat_id: Uuid,
+    sender_id: Uuid,
+) -> Result<(), ApiError> {
+    let is_blocked = sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS(
+            SELECT 1
+            FROM chats c
+            INNER JOIN chat_members cm ON cm.chat_id = c.id AND cm.user_id <> $2
+            INNER JOIN blocked_users b
+                ON (b.blocker_id = $2 AND b.blocked_id = cm.user_id)
+                OR (b.blocker_id = cm.user_id AND b.blocked_id = $2)
+            WHERE c.id = $1
+              AND c.kind = 'direct'
+        ) AS "exists!"
+        "#,
+        chat_id,
+        sender_id
+    )
+    .fetch_one(db)
+    .await?;
+
+    if is_blocked {
+        return Err(ApiError::forbidden(
+            "messaging is disabled because a user is blocked in this chat",
+        ));
+    }
+    Ok(())
+}
+
 async fn send_message(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -350,6 +383,7 @@ async fn send_message(
     Json(payload): Json<SendMessageRequest>,
 ) -> Result<(StatusCode, Json<MessageDto>), ApiError> {
     let _ = chats::ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
+    ensure_not_blocked_in_direct_chat(&state.db, chat_id, auth.user_id).await?;
 
     let text = payload.text.trim().to_owned();
     if text.is_empty() {
@@ -486,6 +520,7 @@ async fn upload_attachment(
     mut multipart: Multipart,
 ) -> Result<(StatusCode, Json<MessageDto>), ApiError> {
     let _ = chats::ensure_chat_member(&state.db, chat_id, auth.user_id).await?;
+    ensure_not_blocked_in_direct_chat(&state.db, chat_id, auth.user_id).await?;
 
     let mut file_bytes: Option<Vec<u8>> = None;
     let mut file_name: Option<String> = None;

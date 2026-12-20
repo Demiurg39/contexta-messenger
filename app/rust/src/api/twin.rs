@@ -124,6 +124,12 @@ pub async fn block_user(user_id: Uuid) -> Result<(), ContextaError> {
     ApiClient::new(ctx).block_user(user_id).await
 }
 
+/// Unblocks a previously blocked user.
+pub async fn unblock_user(user_id: Uuid) -> Result<(), ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx).unblock_user(user_id).await
+}
+
 /// Registers a push notification device token (FCM / APNs) with the backend.
 pub async fn register_device(platform: String, token: String) -> Result<(), ContextaError> {
     let trimmed_platform = platform.trim().to_owned();

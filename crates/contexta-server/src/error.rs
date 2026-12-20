@@ -10,48 +10,69 @@ use crate::storage::StorageError;
 
 /// Axum-compatible API error wrapping [`ContextaError`].
 #[derive(Debug)]
-pub struct ApiError(pub ContextaError);
+pub struct ApiError {
+    pub error: ContextaError,
+    status_override: Option<StatusCode>,
+}
 
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
+        write!(f, "{}", self.error)
     }
 }
 
 impl ApiError {
+    fn new(error: ContextaError) -> Self {
+        Self {
+            error,
+            status_override: None,
+        }
+    }
+
     /// Creates a `400 Bad Request` validation error.
     pub fn validation(msg: impl Into<String>) -> Self {
-        Self(ContextaError::Validation(msg.into()))
+        Self::new(ContextaError::Validation(msg.into()))
     }
 
     /// Creates a `401 Unauthorized` error.
     pub fn unauthorized(msg: impl Into<String>) -> Self {
-        Self(ContextaError::Unauthorized(msg.into()))
+        Self::new(ContextaError::Unauthorized(msg.into()))
+    }
+
+    /// Creates a `403 Forbidden` error (serialized using `ContextaError::Unauthorized`).
+    pub fn forbidden(msg: impl Into<String>) -> Self {
+        Self {
+            error: ContextaError::Unauthorized(msg.into()),
+            status_override: Some(StatusCode::FORBIDDEN),
+        }
     }
 
     /// Creates a `404 Not Found` error.
     pub fn not_found(msg: impl Into<String>) -> Self {
-        Self(ContextaError::NotFound(msg.into()))
+        Self::new(ContextaError::NotFound(msg.into()))
     }
 
     /// Creates a `409 Conflict` error.
     pub fn conflict(msg: impl Into<String>) -> Self {
-        Self(ContextaError::Conflict(msg.into()))
+        Self::new(ContextaError::Conflict(msg.into()))
     }
 
     /// Creates a `429 Too Many Requests` error.
     pub fn rate_limited(msg: impl Into<String>) -> Self {
-        Self(ContextaError::RateLimited(msg.into()))
+        Self::new(ContextaError::RateLimited(msg.into()))
     }
 
     /// Creates a `500 Internal Server Error`.
     pub fn internal(msg: impl Into<String>) -> Self {
-        Self(ContextaError::Internal(msg.into()))
+        Self::new(ContextaError::Internal(msg.into()))
     }
 
     /// Maps the underlying [`ContextaError`] variant to an HTTP [`StatusCode`].
     pub fn status_code(&self) -> StatusCode {
-        match &self.0 {
+        if let Some(code) = self.status_override {
+            return code;
+        }
+        match &self.error {
             ContextaError::Validation(_) => StatusCode::BAD_REQUEST,
             ContextaError::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             ContextaError::NotFound(_) => StatusCode::NOT_FOUND,
@@ -65,7 +86,7 @@ impl ApiError {
 
 impl From<ContextaError> for ApiError {
     fn from(value: ContextaError) -> Self {
-        Self(value)
+        Self::new(value)
     }
 }
 
@@ -89,7 +110,7 @@ impl From<SmsError> for ApiError {
         match err {
             SmsError::InvalidPhone(phone) => Self::validation(format!("invalid phone: {phone}")),
             SmsError::InvalidCode => Self::validation("invalid OTP code format"),
-            SmsError::DeliveryFailed(reason) => Self(ContextaError::Network(reason)),
+            SmsError::DeliveryFailed(reason) => Self::new(ContextaError::Network(reason)),
         }
     }
 }
@@ -111,7 +132,7 @@ impl From<StorageError> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status_code(), Json(self.0)).into_response()
+        (self.status_code(), Json(self.error)).into_response()
     }
 }
 
@@ -142,8 +163,12 @@ mod tests {
             StatusCode::TOO_MANY_REQUESTS
         );
         assert_eq!(
-            ApiError(ContextaError::Network("upstream".to_owned())).status_code(),
+            ApiError::from(ContextaError::Network("upstream".to_owned())).status_code(),
             StatusCode::BAD_GATEWAY
+        );
+        assert_eq!(
+            ApiError::forbidden("blocked").status_code(),
+            StatusCode::FORBIDDEN
         );
         assert_eq!(
             ApiError::internal("boom").status_code(),

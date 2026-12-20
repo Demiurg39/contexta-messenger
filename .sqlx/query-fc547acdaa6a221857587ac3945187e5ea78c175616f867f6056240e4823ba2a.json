@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE contacts\n        SET is_blocked = FALSE\n        WHERE owner_id = $1 AND contact_user_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fc547acdaa6a221857587ac3945187e5ea78c175616f867f6056240e4823ba2a"
+}

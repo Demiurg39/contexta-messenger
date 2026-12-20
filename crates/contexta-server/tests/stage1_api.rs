@@ -1281,3 +1281,122 @@ async fn persists_twin_needs_owner_handoff_and_clears_on_dismiss_or_reply() {
         .needs_owner_reason
         .is_none());
 }
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn block_user_rejects_direct_messages_dismisses_fraud_alerts_and_unblocks_cleanly() {
+    let h = TestHarness::new().await;
+    let (tok_a, user_a) = h.register_user("Amir", &random_username("amir_blk")).await;
+    let (tok_b, user_b) = h
+        .register_user("Scammer", &random_username("scam_blk"))
+        .await;
+
+    let (status, body) = h
+        .send_json(
+            Method::POST,
+            "/api/v1/chats",
+            Some(&tok_a),
+            Some(json!({ "kind": "direct", "member_ids": [user_b.id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let chat: ChatSummary = serde_json::from_value(body).expect("chat");
+
+    // Seed an active fraud alert for Amir in this direct chat.
+    sqlx::query!(
+        r#"
+        INSERT INTO fraud_alerts (user_id, chat_id, severity, category, reason, confidence, is_dismissed)
+        VALUES ($1, $2, 'critical', 'otp_theft', 'SMS OTP theft', 0.95, FALSE)
+        "#,
+        user_a.id,
+        chat.id
+    )
+    .execute(&h.db)
+    .await
+    .expect("insert fraud alert");
+
+    // Amir blocks Scammer.
+    let (sb, blk_body) = h
+        .send_json(
+            Method::POST,
+            &format!("/api/v1/users/{}/block", user_b.id),
+            Some(&tok_a),
+            None,
+        )
+        .await;
+    assert_eq!(sb, StatusCode::OK);
+    assert_eq!(blk_body["blocked"], true);
+
+    // Active fraud alerts in that chat must be automatically dismissed.
+    let (sf, alerts_body) = h
+        .send_json(
+            Method::GET,
+            &format!("/api/v1/chats/{}/fraud-alerts", chat.id),
+            Some(&tok_a),
+            None,
+        )
+        .await;
+    assert_eq!(sf, StatusCode::OK);
+    let alerts: Vec<contexta_common::FraudAlertDto> =
+        serde_json::from_value(alerts_body).expect("alerts");
+    assert!(
+        alerts.is_empty(),
+        "blocking user must dismiss chat fraud alerts"
+    );
+
+    // ChatSummary must reflect is_blocked == true.
+    let (_, chats_body) = h
+        .send_json(Method::GET, "/api/v1/chats", Some(&tok_a), None)
+        .await;
+    let chats_list: Vec<ChatSummary> = serde_json::from_value(chats_body).expect("chats");
+    assert!(
+        chats_list
+            .iter()
+            .find(|c| c.id == chat.id)
+            .unwrap()
+            .is_blocked
+    );
+
+    // Both Amir and Scammer receive 403 Forbidden when trying to message in the blocked direct chat.
+    let (sm_a, _) = h
+        .send_json(
+            Method::POST,
+            &format!("/api/v1/chats/{}/messages", chat.id),
+            Some(&tok_a),
+            Some(json!({ "text": "Hello?" })),
+        )
+        .await;
+    assert_eq!(sm_a, StatusCode::FORBIDDEN);
+
+    let (sm_b, _) = h
+        .send_json(
+            Method::POST,
+            &format!("/api/v1/chats/{}/messages", chat.id),
+            Some(&tok_b),
+            Some(json!({ "text": "Send OTP!" })),
+        )
+        .await;
+    assert_eq!(sm_b, StatusCode::FORBIDDEN);
+
+    // Unblocking via DELETE /api/v1/users/{id}/block restores messaging.
+    let (su, unblk_body) = h
+        .send_json(
+            Method::DELETE,
+            &format!("/api/v1/users/{}/block", user_b.id),
+            Some(&tok_a),
+            None,
+        )
+        .await;
+    assert_eq!(su, StatusCode::OK);
+    assert_eq!(unblk_body["blocked"], false);
+
+    let (sm_after, _) = h
+        .send_json(
+            Method::POST,
+            &format!("/api/v1/chats/{}/messages", chat.id),
+            Some(&tok_a),
+            Some(json!({ "text": "Unblocked now" })),
+        )
+        .await;
+    assert_eq!(sm_after, StatusCode::CREATED);
+}

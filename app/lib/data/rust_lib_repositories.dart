@@ -337,6 +337,10 @@ class RustLibRepositories
       _api.crateApiTwinBlockUser(userId: userId);
 
   @override
+  Future<void> unblockUser({required UuidValue userId}) =>
+      _api.crateApiTwinUnblockUser(userId: userId);
+
+  @override
   Future<void> registerDevice({
     required String platform,
     required String token,

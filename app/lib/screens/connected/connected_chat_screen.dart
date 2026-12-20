@@ -465,15 +465,50 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       onBlockFraud: activeAlert == null
           ? null
           : () async {
-              final info =
-                  await ref.read(chatInfoProvider(widget.chatId).future);
-              final peerId = info.peerProfile?.id;
-              if (peerId != null) {
-                await ref.read(twinAndFraudProvider.notifier).blockUser(peerId);
+              try {
+                final info =
+                    await ref.read(chatInfoProvider(widget.chatId).future);
+                final peerId = info.peerProfile?.id;
+                if (peerId != null) {
+                  await ref
+                      .read(twinAndFraudProvider.notifier)
+                      .blockUser(peerId, chatId: widget.chatId);
+                } else {
+                  await ref
+                      .read(twinAndFraudProvider.notifier)
+                      .dismissAlert(activeAlert.id);
+                }
+                _showErrorSnackBar('Пользователь заблокирован');
+              } catch (e) {
+                _showErrorSnackBar(
+                  'Не удалось заблокировать пользователя: ${formatUserError(e)}',
+                );
               }
-              await ref
-                  .read(twinAndFraudProvider.notifier)
-                  .dismissAlert(activeAlert.id);
+            },
+      isBlocked: (chat?.isBlocked ?? false) ||
+          (peerProfile != null &&
+              ref.watch(
+                twinAndFraudProvider.select(
+                  (s) => s.blockedUserIds.any(
+                    (id) =>
+                        id.uuid.toLowerCase() ==
+                        peerProfile.id.uuid.toLowerCase(),
+                  ),
+                ),
+              )),
+      onUnblockUser: peerProfile == null
+          ? null
+          : () async {
+              try {
+                await ref
+                    .read(twinAndFraudProvider.notifier)
+                    .unblockUser(peerProfile.id, chatId: widget.chatId);
+                _showErrorSnackBar('Пользователь разблокирован');
+              } catch (e) {
+                _showErrorSnackBar(
+                  'Не удалось разблокировать пользователя: ${formatUserError(e)}',
+                );
+              }
             },
       ghostText: ghostText,
       onGhostTextAccepted: (accepted) {

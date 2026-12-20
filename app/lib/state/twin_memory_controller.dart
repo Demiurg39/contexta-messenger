@@ -389,11 +389,32 @@ class TwinAndFraudNotifier extends Notifier<TwinAndFraudState> {
     );
   }
 
-  Future<void> blockUser(UuidValue userId) async {
+  Future<void> blockUser(UuidValue userId, {UuidValue? chatId}) async {
     await ref.read(twinAndEventsRepositoryProvider).blockUser(userId: userId);
+    final nextAlerts = chatId == null
+        ? state.fraudAlerts
+        : state.fraudAlerts
+            .where(
+              (a) => a.chatId.uuid.toLowerCase() != chatId.uuid.toLowerCase(),
+            )
+            .toList();
     state = state.copyWith(
       blockedUserIds: {...state.blockedUserIds, userId},
+      fraudAlerts: nextAlerts,
     );
+    if (chatId != null) {
+      ref.read(chatsProvider.notifier).setChatBlockedLocal(chatId, true);
+    }
+  }
+
+  Future<void> unblockUser(UuidValue userId, {UuidValue? chatId}) async {
+    await ref.read(twinAndEventsRepositoryProvider).unblockUser(userId: userId);
+    final nextBlocked = Set<UuidValue>.from(state.blockedUserIds)
+      ..removeWhere((id) => id.uuid.toLowerCase() == userId.uuid.toLowerCase());
+    state = state.copyWith(blockedUserIds: nextBlocked);
+    if (chatId != null) {
+      ref.read(chatsProvider.notifier).setChatBlockedLocal(chatId, false);
+    }
   }
 }
 

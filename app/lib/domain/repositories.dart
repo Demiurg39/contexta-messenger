@@ -184,6 +184,8 @@ abstract class TwinAndEventsRepository {
 
   Future<void> blockUser({required UuidValue userId});
 
+  Future<void> unblockUser({required UuidValue userId});
+
   Future<void> registerDevice({
     required String platform,
     required String token,

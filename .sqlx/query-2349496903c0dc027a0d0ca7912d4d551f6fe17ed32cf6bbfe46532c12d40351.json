@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE fraud_alerts fa\n        SET is_dismissed = TRUE\n        WHERE fa.user_id = $1\n          AND fa.is_dismissed = FALSE\n          AND fa.chat_id IN (\n              SELECT c.id\n              FROM chats c\n              INNER JOIN chat_members cm1 ON cm1.chat_id = c.id AND cm1.user_id = $1\n              INNER JOIN chat_members cm2 ON cm2.chat_id = c.id AND cm2.user_id = $2\n              WHERE c.kind = 'direct'\n          )\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2349496903c0dc027a0d0ca7912d4d551f6fe17ed32cf6bbfe46532c12d40351"
+}

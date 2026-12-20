@@ -385,6 +385,19 @@ impl ApiClient {
         Ok(())
     }
 
+    /// `DELETE /api/v1/users/{id}/block`
+    pub async fn unblock_user(&self, user_id: Uuid) -> Result<(), ContextaError> {
+        let req = self
+            .build_request(
+                Method::DELETE,
+                &format!("/api/v1/users/{user_id}/block"),
+                &[],
+            )
+            .await?;
+        let _ = self.send_and_check(req).await?;
+        Ok(())
+    }
+
     // -------------------------------------------------------------------------
     // Chats & Contacts
     // -------------------------------------------------------------------------

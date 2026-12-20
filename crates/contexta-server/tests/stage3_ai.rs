@@ -828,12 +828,19 @@ async fn antifraud_tier1_without_ai_and_tier2_llm_alert_delivery() {
         }
     }
     let alert1 = victim_tier1_alert.expect("victim should receive Tier 1 APK alert");
-    assert_eq!(alert1.severity, FraudSeverity::High);
-    assert_eq!(alert1.category, "dangerous_attachment");
+    assert_eq!(alert1.severity, FraudSeverity::Critical);
+    assert_eq!(alert1.category, "malware");
 
+    // Even existing contacts are protected against dangerous executable/APK malware attachments.
+    let mut friend_tier1_alert = None;
+    while let Ok(ev) = rx_friend.try_recv() {
+        if let ServerEvent::FraudAlertRaised { alert } = ev {
+            friend_tier1_alert = Some(alert);
+        }
+    }
     assert!(
-        rx_friend.try_recv().is_err(),
-        "known contact should not receive anti-fraud alert"
+        friend_tier1_alert.is_some(),
+        "known contact should also be shielded from dangerous .apk malware attachments"
     );
 
     // 2. Tier 2 with MockAiProvider (AI enabled): catches LLM-detected OTP social engineering

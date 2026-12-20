@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT EXISTS(\n            SELECT 1\n            FROM chats c\n            INNER JOIN chat_members cm ON cm.chat_id = c.id AND cm.user_id <> $2\n            INNER JOIN blocked_users b\n                ON (b.blocker_id = $2 AND b.blocked_id = cm.user_id)\n                OR (b.blocker_id = cm.user_id AND b.blocked_id = $2)\n            WHERE c.id = $1\n              AND c.kind = 'direct'\n        ) AS \"exists!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6244277630676e715a5ad4c2eaa90da2283042ca4879068c7cf416102a6468ff"
+}

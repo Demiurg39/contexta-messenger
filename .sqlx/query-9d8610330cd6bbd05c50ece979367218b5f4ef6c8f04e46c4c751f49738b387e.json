@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            cm.user_id,\n            EXISTS(\n                SELECT 1\n                FROM contacts c\n                WHERE c.owner_id = cm.user_id\n                  AND c.contact_user_id = $2\n            ) AS \"is_contact!\"\n        FROM chat_members cm\n        WHERE cm.chat_id = $1\n          AND cm.user_id <> $2\n          AND NOT EXISTS (\n              SELECT 1\n              FROM blocked_users b\n              WHERE b.blocker_id = cm.user_id\n                AND b.blocked_id = $2\n          )\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "chat_members",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_contact!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "9d8610330cd6bbd05c50ece979367218b5f4ef6c8f04e46c4c751f49738b387e"
+}

@@ -86,6 +86,8 @@ class ChatScreen extends StatefulWidget {
     this.onDeleteMessages,
     this.onPinMessageToMemory,
     this.onClearMessageThread,
+    this.isBlocked = false,
+    this.onUnblockUser,
     this.showBackButton = true,
   });
 
@@ -149,6 +151,8 @@ class ChatScreen extends StatefulWidget {
   final void Function(List<String> messageIds)? onDeleteMessages;
   final void Function(String messageId, String content)? onPinMessageToMemory;
   final ValueChanged<String>? onClearMessageThread;
+  final bool isBlocked;
+  final VoidCallback? onUnblockUser;
   final bool showBackButton;
 
   @override
@@ -1073,7 +1077,45 @@ class _ChatScreenState extends State<ChatScreen> {
                 top: BorderSide(color: ext.hairlineBorder),
               ),
             ),
-            child: ChatInputBar(
+            child: widget.isBlocked
+                ? SafeArea(
+                    top: false,
+                    child: Container(
+                      key: const Key('blocked_user_bar'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.sm,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.block_rounded,
+                            size: 18,
+                            color: scheme.error,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Text(
+                            'Пользователь заблокирован',
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          if (widget.onUnblockUser != null) ...[
+                            const SizedBox(width: AppSpacing.sm),
+                            TextButton(
+                              key: const Key('unblock_user_button'),
+                              onPressed: widget.onUnblockUser,
+                              child: const Text('Разблокировать'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  )
+                : ChatInputBar(
               onSendText: (text) {
                 final replyId = _replyingTo?.messageId;
                 if (_replyingTo != null) {

@@ -45,7 +45,10 @@ pub struct ListFraudAlertsQuery {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/contacts", get(list_contacts).post(add_contact))
-        .route("/api/v1/users/{id}/block", post(block_user))
+        .route(
+            "/api/v1/users/{id}/block",
+            post(block_user).delete(unblock_user),
+        )
         .route("/api/v1/fraud-alerts", get(list_fraud_alerts))
         .route(
             "/api/v1/chats/{id}/fraud-alerts",
@@ -149,22 +152,98 @@ async fn block_user(
         return Err(ApiError::not_found("user not found"));
     }
 
+    let mut tx = state.db.begin().await?;
     sqlx::query!(
         r#"
-        INSERT INTO contacts (owner_id, contact_user_id, is_blocked)
-        VALUES ($1, $2, TRUE)
-        ON CONFLICT (owner_id, contact_user_id)
-        DO UPDATE SET is_blocked = TRUE
+        INSERT INTO blocked_users (blocker_id, blocked_id)
+        VALUES ($1, $2)
+        ON CONFLICT (blocker_id, blocked_id) DO NOTHING
         "#,
         auth.user_id,
         target_user_id
     )
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+
+    sqlx::query!(
+        r#"
+        UPDATE contacts
+        SET is_blocked = TRUE
+        WHERE owner_id = $1 AND contact_user_id = $2
+        "#,
+        auth.user_id,
+        target_user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    // Automatically dismiss active fraud alerts in direct chats with the blocked user.
+    sqlx::query!(
+        r#"
+        UPDATE fraud_alerts fa
+        SET is_dismissed = TRUE
+        WHERE fa.user_id = $1
+          AND fa.is_dismissed = FALSE
+          AND fa.chat_id IN (
+              SELECT c.id
+              FROM chats c
+              INNER JOIN chat_members cm1 ON cm1.chat_id = c.id AND cm1.user_id = $1
+              INNER JOIN chat_members cm2 ON cm2.chat_id = c.id AND cm2.user_id = $2
+              WHERE c.kind = 'direct'
+          )
+        "#,
+        auth.user_id,
+        target_user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(BlockUserResponse {
         user_id: target_user_id,
         blocked: true,
+    }))
+}
+
+async fn unblock_user(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(target_user_id): Path<Uuid>,
+) -> Result<Json<BlockUserResponse>, ApiError> {
+    if target_user_id == auth.user_id {
+        return Err(ApiError::validation("cannot unblock yourself"));
+    }
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query!(
+        r#"
+        DELETE FROM blocked_users
+        WHERE blocker_id = $1 AND blocked_id = $2
+        "#,
+        auth.user_id,
+        target_user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query!(
+        r#"
+        UPDATE contacts
+        SET is_blocked = FALSE
+        WHERE owner_id = $1 AND contact_user_id = $2
+        "#,
+        auth.user_id,
+        target_user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(Json(BlockUserResponse {
+        user_id: target_user_id,
+        blocked: false,
     }))
 }
 

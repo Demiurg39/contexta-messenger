@@ -989,6 +989,11 @@ class MockRustLibApi implements RustLibApi {
   }
 
   @override
+  Future<void> crateApiTwinUnblockUser({required UuidValue userId}) async {
+    _blockedUserIds.remove(userId);
+  }
+
+  @override
   Future<void> crateApiTwinRegisterDevice({
     required String platform,
     required String token,

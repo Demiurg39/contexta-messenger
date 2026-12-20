@@ -1480,6 +1480,31 @@ void main() {
       isNull,
     );
   });
+
+  testWidgets('ChatScreen replaces composer with blocked-user bar and unblock button when isBlocked is true', (tester) async {
+    var unblocked = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ChatScreen(
+          chatTitle: 'Bank Security',
+          initials: 'BS',
+          messages: const [],
+          threads: const [],
+          isBlocked: true,
+          onUnblockUser: () => unblocked = true,
+          onSendText: (_) {},
+          onVoiceRecorded: (_) {},
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('blocked_user_bar')), findsOneWidget);
+    expect(find.byType(ChatInputBar), findsNothing);
+    await tester.tap(find.byKey(const Key('unblock_user_button')));
+    await tester.pump();
+    expect(unblocked, isTrue);
+  });
 }
 
 class _DelayedSendMockApi extends MockRustLibApi {
