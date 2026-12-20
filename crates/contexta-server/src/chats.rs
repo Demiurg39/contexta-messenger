@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use contexta_common::{
     AttachmentDto, ChatCatchupDto, ChatInfoDto, ChatKind, ChatSummary, MemoryItemDto, MemoryKind,
-    MemoryVisibility, ServerEvent, SharedLinkDto, ThreadDto,
+    MemoryVisibility, ServerEvent, SharedLinkDto, ThreadDto, VoiceMessageInfoDto,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -617,18 +617,29 @@ async fn get_chat_info(
     let attachment_rows = sqlx::query!(
         r#"
         SELECT
-            kind,
-            attachment_url,
-            attachment_mime,
-            attachment_name,
-            attachment_size,
-            attachment_duration_ms
-        FROM messages
-        WHERE chat_id = $1
-          AND deleted_at IS NULL
-          AND attachment_url IS NOT NULL
-          AND ($2::timestamptz IS NULL OR created_at > $2)
-        ORDER BY created_at DESC
+            m.id,
+            m.sender_id,
+            COALESCE(
+                NULLIF(TRIM(u.display_name), ''),
+                NULLIF(TRIM(u.first_name), ''),
+                CASE WHEN NULLIF(TRIM(u.username), '') IS NOT NULL THEN '@' || TRIM(u.username) END,
+                u.phone
+            ) AS "sender_name!",
+            m.kind,
+            m.transcript,
+            m.attachment_url,
+            m.attachment_mime,
+            m.attachment_name,
+            m.attachment_size,
+            m.attachment_duration_ms,
+            m.created_at
+        FROM messages m
+        INNER JOIN users u ON u.id = m.sender_id
+        WHERE m.chat_id = $1
+          AND m.deleted_at IS NULL
+          AND m.attachment_url IS NOT NULL
+          AND ($2::timestamptz IS NULL OR m.created_at > $2)
+        ORDER BY m.created_at DESC
         "#,
         chat_id,
         cleared_at
@@ -637,25 +648,46 @@ async fn get_chat_info(
     .await?;
 
     let mut media = Vec::new();
+    let mut voices = Vec::new();
     let mut files = Vec::new();
     for row in attachment_rows {
         let Some(url) = row.attachment_url else {
             continue;
         };
-        let dto = AttachmentDto {
-            url,
-            mime_type: row
-                .attachment_mime
-                .unwrap_or_else(|| "application/octet-stream".to_owned()),
-            file_name: row.attachment_name,
-            size_bytes: u64::try_from(row.attachment_size.unwrap_or(0)).unwrap_or(0),
-            duration_ms: row
-                .attachment_duration_ms
-                .and_then(|d| u32::try_from(d).ok()),
-        };
+        let mime_type = row
+            .attachment_mime
+            .unwrap_or_else(|| "application/octet-stream".to_owned());
+        let size_bytes = u64::try_from(row.attachment_size.unwrap_or(0)).unwrap_or(0);
+        let duration_ms = row
+            .attachment_duration_ms
+            .and_then(|d| u32::try_from(d).ok());
+
         match row.kind.as_str() {
-            "image" | "video" => media.push(dto),
-            _ => files.push(dto),
+            "image" | "video" => media.push(AttachmentDto {
+                url,
+                mime_type,
+                file_name: row.attachment_name,
+                size_bytes,
+                duration_ms,
+            }),
+            "voice" => voices.push(VoiceMessageInfoDto {
+                message_id: row.id,
+                sender_id: row.sender_id,
+                sender_name: row.sender_name,
+                url,
+                mime_type,
+                duration_ms,
+                size_bytes,
+                transcript: row.transcript,
+                created_at: row.created_at,
+            }),
+            _ => files.push(AttachmentDto {
+                url,
+                mime_type,
+                file_name: row.attachment_name,
+                size_bytes,
+                duration_ms,
+            }),
         }
     }
 
@@ -698,6 +730,7 @@ async fn get_chat_info(
         member_count,
         memories,
         media,
+        voices,
         files,
         links,
         shared_groups,

@@ -313,6 +313,56 @@ FileEntryModel mapFileAttachment(rust.AttachmentDto att, int index) {
   );
 }
 
+VoiceEntryModel mapVoiceMessageInfo(
+  rust.VoiceMessageInfoDto info, {
+  String? playingMessageId,
+  bool isAudioPlaying = false,
+  Duration playbackPosition = Duration.zero,
+  Duration playbackDuration = Duration.zero,
+}) {
+  final local = info.createdAt.toLocal();
+  final dateLabel =
+      '${local.day.toString().padLeft(2, '0')}.${local.month.toString().padLeft(2, '0')}.${local.year} ${formatShortTime(local)}';
+  final messageId = info.messageId.uuid;
+  final isThisMessage = playingMessageId == messageId;
+  final durationMs = info.durationMs ?? 5000;
+  final effectiveDuration = isThisMessage && playbackDuration > Duration.zero
+      ? playbackDuration
+      : Duration(milliseconds: durationMs > 0 ? durationMs : 5000);
+
+  return VoiceEntryModel(
+    messageId: messageId,
+    senderName: info.senderName,
+    dateLabel: dateLabel,
+    url: info.url,
+    mimeType: info.mimeType,
+    voice: ui.VoiceAttachmentModel(
+      duration: effectiveDuration,
+      position: isThisMessage ? playbackPosition : Duration.zero,
+      waveform: const [
+        0.25,
+        0.55,
+        0.85,
+        0.45,
+        0.70,
+        0.95,
+        0.60,
+        0.40,
+        0.80,
+        0.50,
+        0.65,
+        0.35,
+        0.75,
+        0.90,
+        0.50,
+        0.30,
+      ],
+      isPlaying: isAudioPlaying && isThisMessage,
+      transcript: info.transcript,
+    ),
+  );
+}
+
 LinkEntryModel mapSharedLink(rust.SharedLinkDto link, int index) {
   final uri = Uri.tryParse(link.url);
   return LinkEntryModel(

@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Metadata describing a media, voice, or file attachment.
 class AttachmentDto {
@@ -96,7 +96,7 @@ class ChatCatchupDto {
           messageCount == other.messageCount;
 }
 
-/// Detailed chat profile and dynamic tab collections (memories, media, files, links, shared groups).
+/// Detailed chat profile and dynamic tab collections (memories, media, voices, files, links, shared groups).
 class ChatInfoDto {
   final ChatSummary chat;
   final UserProfile? peerProfile;
@@ -104,6 +104,7 @@ class ChatInfoDto {
   final int memberCount;
   final List<MemoryItemDto> memories;
   final List<AttachmentDto> media;
+  final List<VoiceMessageInfoDto> voices;
   final List<AttachmentDto> files;
   final List<SharedLinkDto> links;
   final List<ChatSummary> sharedGroups;
@@ -115,6 +116,7 @@ class ChatInfoDto {
     required this.memberCount,
     required this.memories,
     required this.media,
+    required this.voices,
     required this.files,
     required this.links,
     required this.sharedGroups,
@@ -128,6 +130,7 @@ class ChatInfoDto {
       memberCount.hashCode ^
       memories.hashCode ^
       media.hashCode ^
+      voices.hashCode ^
       files.hashCode ^
       links.hashCode ^
       sharedGroups.hashCode;
@@ -143,6 +146,7 @@ class ChatInfoDto {
           memberCount == other.memberCount &&
           memories == other.memories &&
           media == other.media &&
+          voices == other.voices &&
           files == other.files &&
           links == other.links &&
           sharedGroups == other.sharedGroups;
@@ -781,4 +785,56 @@ class UserProfile {
           isProfileComplete == other.isProfileComplete &&
           isOnline == other.isOnline &&
           lastSeenAt == other.lastSeenAt;
+}
+
+/// Voice message item displayed in the dedicated "Voice" tab of chat info.
+class VoiceMessageInfoDto {
+  final UuidValue messageId;
+  final UuidValue senderId;
+  final String senderName;
+  final String url;
+  final String mimeType;
+  final int? durationMs;
+  final BigInt sizeBytes;
+  final String? transcript;
+  final DateTime createdAt;
+
+  const VoiceMessageInfoDto({
+    required this.messageId,
+    required this.senderId,
+    required this.senderName,
+    required this.url,
+    required this.mimeType,
+    this.durationMs,
+    required this.sizeBytes,
+    this.transcript,
+    required this.createdAt,
+  });
+
+  @override
+  int get hashCode =>
+      messageId.hashCode ^
+      senderId.hashCode ^
+      senderName.hashCode ^
+      url.hashCode ^
+      mimeType.hashCode ^
+      durationMs.hashCode ^
+      sizeBytes.hashCode ^
+      transcript.hashCode ^
+      createdAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceMessageInfoDto &&
+          runtimeType == other.runtimeType &&
+          messageId == other.messageId &&
+          senderId == other.senderId &&
+          senderName == other.senderName &&
+          url == other.url &&
+          mimeType == other.mimeType &&
+          durationMs == other.durationMs &&
+          sizeBytes == other.sizeBytes &&
+          transcript == other.transcript &&
+          createdAt == other.createdAt;
 }

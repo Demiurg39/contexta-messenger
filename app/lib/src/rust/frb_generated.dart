@@ -2270,8 +2270,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ChatInfoDto dco_decode_chat_info_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return ChatInfoDto(
       chat: dco_decode_chat_summary(arr[0]),
       peerProfile: dco_decode_opt_box_autoadd_user_profile(arr[1]),
@@ -2279,9 +2279,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       memberCount: dco_decode_u_32(arr[3]),
       memories: dco_decode_list_memory_item_dto(arr[4]),
       media: dco_decode_list_attachment_dto(arr[5]),
-      files: dco_decode_list_attachment_dto(arr[6]),
-      links: dco_decode_list_shared_link_dto(arr[7]),
-      sharedGroups: dco_decode_list_chat_summary(arr[8]),
+      voices: dco_decode_list_voice_message_info_dto(arr[6]),
+      files: dco_decode_list_attachment_dto(arr[7]),
+      links: dco_decode_list_shared_link_dto(arr[8]),
+      sharedGroups: dco_decode_list_chat_summary(arr[9]),
     );
   }
 
@@ -2483,6 +2484,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<ThreadDto> dco_decode_list_thread_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_thread_dto).toList();
+  }
+
+  @protected
+  List<VoiceMessageInfoDto> dco_decode_list_voice_message_info_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_voice_message_info_dto)
+        .toList();
   }
 
   @protected
@@ -2850,6 +2861,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VoiceMessageInfoDto dco_decode_voice_message_info_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return VoiceMessageInfoDto(
+      messageId: dco_decode_Uuid(arr[0]),
+      senderId: dco_decode_Uuid(arr[1]),
+      senderName: dco_decode_String(arr[2]),
+      url: dco_decode_String(arr[3]),
+      mimeType: dco_decode_String(arr[4]),
+      durationMs: dco_decode_opt_box_autoadd_u_32(arr[5]),
+      sizeBytes: dco_decode_u_64(arr[6]),
+      transcript: dco_decode_opt_String(arr[7]),
+      createdAt: dco_decode_Chrono_Utc(arr[8]),
+    );
+  }
+
+  @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_String(deserializer);
@@ -3033,6 +3063,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_memberCount = sse_decode_u_32(deserializer);
     var var_memories = sse_decode_list_memory_item_dto(deserializer);
     var var_media = sse_decode_list_attachment_dto(deserializer);
+    var var_voices = sse_decode_list_voice_message_info_dto(deserializer);
     var var_files = sse_decode_list_attachment_dto(deserializer);
     var var_links = sse_decode_list_shared_link_dto(deserializer);
     var var_sharedGroups = sse_decode_list_chat_summary(deserializer);
@@ -3043,6 +3074,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       memberCount: var_memberCount,
       memories: var_memories,
       media: var_media,
+      voices: var_voices,
       files: var_files,
       links: var_links,
       sharedGroups: var_sharedGroups,
@@ -3336,6 +3368,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <ThreadDto>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_thread_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<VoiceMessageInfoDto> sse_decode_list_voice_message_info_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <VoiceMessageInfoDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_voice_message_info_dto(deserializer));
     }
     return ans_;
   }
@@ -3833,6 +3879,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VoiceMessageInfoDto sse_decode_voice_message_info_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_messageId = sse_decode_Uuid(deserializer);
+    var var_senderId = sse_decode_Uuid(deserializer);
+    var var_senderName = sse_decode_String(deserializer);
+    var var_url = sse_decode_String(deserializer);
+    var var_mimeType = sse_decode_String(deserializer);
+    var var_durationMs = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_sizeBytes = sse_decode_u_64(deserializer);
+    var var_transcript = sse_decode_opt_String(deserializer);
+    var var_createdAt = sse_decode_Chrono_Utc(deserializer);
+    return VoiceMessageInfoDto(
+      messageId: var_messageId,
+      senderId: var_senderId,
+      senderName: var_senderName,
+      url: var_url,
+      mimeType: var_mimeType,
+      durationMs: var_durationMs,
+      sizeBytes: var_sizeBytes,
+      transcript: var_transcript,
+      createdAt: var_createdAt,
+    );
+  }
+
+  @protected
   void sse_encode_AnyhowException(
     AnyhowException self,
     SseSerializer serializer,
@@ -4037,6 +4110,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.memberCount, serializer);
     sse_encode_list_memory_item_dto(self.memories, serializer);
     sse_encode_list_attachment_dto(self.media, serializer);
+    sse_encode_list_voice_message_info_dto(self.voices, serializer);
     sse_encode_list_attachment_dto(self.files, serializer);
     sse_encode_list_shared_link_dto(self.links, serializer);
     sse_encode_list_chat_summary(self.sharedGroups, serializer);
@@ -4294,6 +4368,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_thread_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_voice_message_info_dto(
+    List<VoiceMessageInfoDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_voice_message_info_dto(item, serializer);
     }
   }
 
@@ -4707,5 +4793,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.isProfileComplete, serializer);
     sse_encode_bool(self.isOnline, serializer);
     sse_encode_opt_box_autoadd_Chrono_Utc(self.lastSeenAt, serializer);
+  }
+
+  @protected
+  void sse_encode_voice_message_info_dto(
+    VoiceMessageInfoDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Uuid(self.messageId, serializer);
+    sse_encode_Uuid(self.senderId, serializer);
+    sse_encode_String(self.senderName, serializer);
+    sse_encode_String(self.url, serializer);
+    sse_encode_String(self.mimeType, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.durationMs, serializer);
+    sse_encode_u_64(self.sizeBytes, serializer);
+    sse_encode_opt_String(self.transcript, serializer);
+    sse_encode_Chrono_Utc(self.createdAt, serializer);
   }
 }

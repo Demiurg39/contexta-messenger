@@ -2094,6 +2094,7 @@ const _: fn() = || {
         let _: u32 = ChatInfoDto.member_count;
         let _: Vec<contexta_common::models::MemoryItemDto> = ChatInfoDto.memories;
         let _: Vec<contexta_common::models::AttachmentDto> = ChatInfoDto.media;
+        let _: Vec<contexta_common::models::VoiceMessageInfoDto> = ChatInfoDto.voices;
         let _: Vec<contexta_common::models::AttachmentDto> = ChatInfoDto.files;
         let _: Vec<contexta_common::models::SharedLinkDto> = ChatInfoDto.links;
         let _: Vec<contexta_common::models::ChatSummary> = ChatInfoDto.shared_groups;
@@ -2334,6 +2335,18 @@ const _: fn() = || {
         let _: bool = UserProfile.is_online;
         let _: Option<chrono::DateTime<chrono::Utc>> = UserProfile.last_seen_at;
     }
+    {
+        let VoiceMessageInfoDto = None::<contexta_common::models::VoiceMessageInfoDto>.unwrap();
+        let _: uuid::Uuid = VoiceMessageInfoDto.message_id;
+        let _: uuid::Uuid = VoiceMessageInfoDto.sender_id;
+        let _: String = VoiceMessageInfoDto.sender_name;
+        let _: String = VoiceMessageInfoDto.url;
+        let _: String = VoiceMessageInfoDto.mime_type;
+        let _: Option<u32> = VoiceMessageInfoDto.duration_ms;
+        let _: u64 = VoiceMessageInfoDto.size_bytes;
+        let _: Option<String> = VoiceMessageInfoDto.transcript;
+        let _: chrono::DateTime<chrono::Utc> = VoiceMessageInfoDto.created_at;
+    }
 };
 
 // Section: dart2rust
@@ -2449,6 +2462,8 @@ impl SseDecode for contexta_common::models::ChatInfoDto {
         let mut var_memories =
             <Vec<contexta_common::models::MemoryItemDto>>::sse_decode(deserializer);
         let mut var_media = <Vec<contexta_common::models::AttachmentDto>>::sse_decode(deserializer);
+        let mut var_voices =
+            <Vec<contexta_common::models::VoiceMessageInfoDto>>::sse_decode(deserializer);
         let mut var_files = <Vec<contexta_common::models::AttachmentDto>>::sse_decode(deserializer);
         let mut var_links = <Vec<contexta_common::models::SharedLinkDto>>::sse_decode(deserializer);
         let mut var_sharedGroups =
@@ -2460,6 +2475,7 @@ impl SseDecode for contexta_common::models::ChatInfoDto {
             member_count: var_memberCount,
             memories: var_memories,
             media: var_media,
+            voices: var_voices,
             files: var_files,
             links: var_links,
             shared_groups: var_sharedGroups,
@@ -2799,6 +2815,20 @@ impl SseDecode for Vec<contexta_common::models::ThreadDto> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<contexta_common::models::ThreadDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<contexta_common::models::VoiceMessageInfoDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<contexta_common::models::VoiceMessageInfoDto>::sse_decode(
                 deserializer,
             ));
         }
@@ -3384,6 +3414,32 @@ impl SseDecode for contexta_common::models::UserProfile {
     }
 }
 
+impl SseDecode for contexta_common::models::VoiceMessageInfoDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_messageId = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_senderId = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_senderName = <String>::sse_decode(deserializer);
+        let mut var_url = <String>::sse_decode(deserializer);
+        let mut var_mimeType = <String>::sse_decode(deserializer);
+        let mut var_durationMs = <Option<u32>>::sse_decode(deserializer);
+        let mut var_sizeBytes = <u64>::sse_decode(deserializer);
+        let mut var_transcript = <Option<String>>::sse_decode(deserializer);
+        let mut var_createdAt = <chrono::DateTime<chrono::Utc>>::sse_decode(deserializer);
+        return contexta_common::models::VoiceMessageInfoDto {
+            message_id: var_messageId,
+            sender_id: var_senderId,
+            sender_name: var_senderName,
+            url: var_url,
+            mime_type: var_mimeType,
+            duration_ms: var_durationMs,
+            size_bytes: var_sizeBytes,
+            transcript: var_transcript,
+            created_at: var_createdAt,
+        };
+    }
+}
+
 fn pde_ffi_dispatcher_primary_impl(
     func_id: i32,
     port: flutter_rust_bridge::for_generated::MessagePort,
@@ -3591,6 +3647,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::ChatI
             self.0.member_count.into_into_dart().into_dart(),
             self.0.memories.into_into_dart().into_dart(),
             self.0.media.into_into_dart().into_dart(),
+            self.0.voices.into_into_dart().into_dart(),
             self.0.files.into_into_dart().into_dart(),
             self.0.links.into_into_dart().into_dart(),
             self.0.shared_groups.into_into_dart().into_dart(),
@@ -4339,6 +4396,34 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::UserP
         self.into()
     }
 }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<contexta_common::models::VoiceMessageInfoDto> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.message_id.into_into_dart().into_dart(),
+            self.0.sender_id.into_into_dart().into_dart(),
+            self.0.sender_name.into_into_dart().into_dart(),
+            self.0.url.into_into_dart().into_dart(),
+            self.0.mime_type.into_into_dart().into_dart(),
+            self.0.duration_ms.into_into_dart().into_dart(),
+            self.0.size_bytes.into_into_dart().into_dart(),
+            self.0.transcript.into_into_dart().into_dart(),
+            self.0.created_at.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<contexta_common::models::VoiceMessageInfoDto>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<contexta_common::models::VoiceMessageInfoDto>>
+    for contexta_common::models::VoiceMessageInfoDto
+{
+    fn into_into_dart(self) -> FrbWrapper<contexta_common::models::VoiceMessageInfoDto> {
+        self.into()
+    }
+}
 
 impl SseEncode for flutter_rust_bridge::for_generated::anyhow::Error {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -4422,6 +4507,7 @@ impl SseEncode for contexta_common::models::ChatInfoDto {
         <u32>::sse_encode(self.member_count, serializer);
         <Vec<contexta_common::models::MemoryItemDto>>::sse_encode(self.memories, serializer);
         <Vec<contexta_common::models::AttachmentDto>>::sse_encode(self.media, serializer);
+        <Vec<contexta_common::models::VoiceMessageInfoDto>>::sse_encode(self.voices, serializer);
         <Vec<contexta_common::models::AttachmentDto>>::sse_encode(self.files, serializer);
         <Vec<contexta_common::models::SharedLinkDto>>::sse_encode(self.links, serializer);
         <Vec<contexta_common::models::ChatSummary>>::sse_encode(self.shared_groups, serializer);
@@ -4708,6 +4794,16 @@ impl SseEncode for Vec<contexta_common::models::ThreadDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <contexta_common::models::ThreadDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<contexta_common::models::VoiceMessageInfoDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <contexta_common::models::VoiceMessageInfoDto>::sse_encode(item, serializer);
         }
     }
 }
@@ -5189,6 +5285,21 @@ impl SseEncode for contexta_common::models::UserProfile {
         <bool>::sse_encode(self.is_profile_complete, serializer);
         <bool>::sse_encode(self.is_online, serializer);
         <Option<chrono::DateTime<chrono::Utc>>>::sse_encode(self.last_seen_at, serializer);
+    }
+}
+
+impl SseEncode for contexta_common::models::VoiceMessageInfoDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <uuid::Uuid>::sse_encode(self.message_id, serializer);
+        <uuid::Uuid>::sse_encode(self.sender_id, serializer);
+        <String>::sse_encode(self.sender_name, serializer);
+        <String>::sse_encode(self.url, serializer);
+        <String>::sse_encode(self.mime_type, serializer);
+        <Option<u32>>::sse_encode(self.duration_ms, serializer);
+        <u64>::sse_encode(self.size_bytes, serializer);
+        <Option<String>>::sse_encode(self.transcript, serializer);
+        <chrono::DateTime<chrono::Utc>>::sse_encode(self.created_at, serializer);
     }
 }
 

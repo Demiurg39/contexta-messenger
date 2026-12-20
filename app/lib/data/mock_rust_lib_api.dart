@@ -371,6 +371,29 @@ class MockRustLibApi implements RustLibApi {
       (c) => c.id == chatId,
       orElse: () => _chats.first,
     );
+    final voiceItems = _messages
+        .where(
+          (m) =>
+              m.chatId == chat.id &&
+              m.kind == MessageKind.voice &&
+              m.attachment != null,
+        )
+        .map(
+          (m) => VoiceMessageInfoDto(
+            messageId: m.id,
+            senderId: m.senderId,
+            senderName: m.senderId == _me.id
+                ? (_me.displayName ?? 'Вы')
+                : chat.title,
+            url: m.attachment!.url,
+            mimeType: m.attachment!.mimeType,
+            durationMs: m.attachment!.durationMs,
+            sizeBytes: m.attachment!.sizeBytes,
+            transcript: m.transcript,
+            createdAt: m.createdAt,
+          ),
+        )
+        .toList();
     return ChatInfoDto(
       chat: chat,
       peerProfile: chat.kind == ChatKind.direct ? _me : null,
@@ -378,6 +401,7 @@ class MockRustLibApi implements RustLibApi {
       memberCount: chat.kind == ChatKind.group ? 4 : 2,
       memories: _memories.where((m) => m.chatId == chat.id).toList(),
       media: const [],
+      voices: voiceItems,
       files: const [],
       links: const [],
       sharedGroups: const [],

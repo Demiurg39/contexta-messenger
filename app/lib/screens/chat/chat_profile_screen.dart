@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/ui_models.dart';
 import '../../theme/app_tokens.dart';
 import '../../theme/messenger_theme_ext.dart';
+import '../../widgets/voice_message_player.dart';
 
 enum MemoryEntryKind {
   task,
@@ -41,6 +43,25 @@ class MediaEntryModel {
   final String label;
   final bool isVideo;
   final String? previewUrl;
+}
+
+@immutable
+class VoiceEntryModel {
+  const VoiceEntryModel({
+    required this.messageId,
+    required this.senderName,
+    required this.dateLabel,
+    required this.url,
+    required this.mimeType,
+    required this.voice,
+  });
+
+  final String messageId;
+  final String senderName;
+  final String dateLabel;
+  final String url;
+  final String mimeType;
+  final VoiceAttachmentModel voice;
 }
 
 @immutable
@@ -89,6 +110,7 @@ class SharedGroupEntryModel {
 enum _ProfileSectionTab {
   memory('Память'),
   media('Медиа'),
+  voices('Голосовые'),
   files('Файлы'),
   links('Ссылки'),
   groups('Группы');
@@ -110,12 +132,14 @@ class ChatProfileScreen extends StatefulWidget {
     this.birthDate,
     this.memories = const [],
     this.media = const [],
+    this.voices = const [],
     this.files = const [],
     this.links = const [],
     this.groups = const [],
     this.onToggleMemoryDone,
     this.onJumpToMessage,
     this.onOpenMedia,
+    this.onTogglePlayVoice,
     this.onOpenFile,
     this.onOpenLink,
     this.onOpenGroup,
@@ -133,6 +157,7 @@ class ChatProfileScreen extends StatefulWidget {
 
   final List<MemoryEntryModel> memories;
   final List<MediaEntryModel> media;
+  final List<VoiceEntryModel> voices;
   final List<FileEntryModel> files;
   final List<LinkEntryModel> links;
   final List<SharedGroupEntryModel> groups;
@@ -140,6 +165,7 @@ class ChatProfileScreen extends StatefulWidget {
   final void Function(String memoryId, bool done)? onToggleMemoryDone;
   final ValueChanged<String>? onJumpToMessage;
   final ValueChanged<MediaEntryModel>? onOpenMedia;
+  final ValueChanged<VoiceEntryModel>? onTogglePlayVoice;
   final ValueChanged<FileEntryModel>? onOpenFile;
   final ValueChanged<LinkEntryModel>? onOpenLink;
   final ValueChanged<SharedGroupEntryModel>? onOpenGroup;
@@ -156,6 +182,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final tabs = <_ProfileSectionTab>[];
     if (widget.memories.isNotEmpty) tabs.add(_ProfileSectionTab.memory);
     if (widget.media.isNotEmpty) tabs.add(_ProfileSectionTab.media);
+    if (widget.voices.isNotEmpty) tabs.add(_ProfileSectionTab.voices);
     if (widget.files.isNotEmpty) tabs.add(_ProfileSectionTab.files);
     if (widget.links.isNotEmpty) tabs.add(_ProfileSectionTab.links);
     if (widget.groups.isNotEmpty) tabs.add(_ProfileSectionTab.groups);
@@ -378,6 +405,73 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               ),
             );
           },
+        );
+
+      case _ProfileSectionTab.voices:
+        return Card(
+          child: Column(
+            children: [
+              for (var i = 0; i < widget.voices.length; i++) ...[
+                if (i > 0)
+                  Divider(indent: AppSpacing.md, endIndent: AppSpacing.md),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.mic_none_rounded,
+                            size: 16,
+                            color: scheme.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${widget.voices[i].senderName} · ${widget.voices[i].dateLabel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelMedium?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          if (widget.onJumpToMessage != null)
+                            IconButton(
+                              onPressed: () => widget.onJumpToMessage!(
+                                widget.voices[i].messageId,
+                              ),
+                              icon: const Icon(
+                                Icons.north_east_rounded,
+                                size: 18,
+                              ),
+                              tooltip: 'Перейти к сообщению',
+                              visualDensity: VisualDensity.compact,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 340),
+                        child: VoiceMessagePlayer(
+                          voice: widget.voices[i].voice,
+                          accentColor: scheme.primary,
+                          onAccentColor: scheme.onPrimary,
+                          secondaryColor: scheme.onSurface,
+                          onTogglePlay: () =>
+                              widget.onTogglePlayVoice?.call(widget.voices[i]),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         );
 
       case _ProfileSectionTab.files:

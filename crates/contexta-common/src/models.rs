@@ -369,7 +369,21 @@ pub struct SharedLinkDto {
     pub created_at: DateTime<Utc>,
 }
 
-/// Detailed chat profile and dynamic tab collections (memories, media, files, links, shared groups).
+/// Voice message item displayed in the dedicated "Voice" tab of chat info.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceMessageInfoDto {
+    pub message_id: Uuid,
+    pub sender_id: Uuid,
+    pub sender_name: String,
+    pub url: String,
+    pub mime_type: String,
+    pub duration_ms: Option<u32>,
+    pub size_bytes: u64,
+    pub transcript: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Detailed chat profile and dynamic tab collections (memories, media, voices, files, links, shared groups).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatInfoDto {
     pub chat: ChatSummary,
@@ -378,6 +392,8 @@ pub struct ChatInfoDto {
     pub member_count: u32,
     pub memories: Vec<MemoryItemDto>,
     pub media: Vec<AttachmentDto>,
+    #[serde(default)]
+    pub voices: Vec<VoiceMessageInfoDto>,
     pub files: Vec<AttachmentDto>,
     pub links: Vec<SharedLinkDto>,
     pub shared_groups: Vec<ChatSummary>,
@@ -693,6 +709,17 @@ mod tests {
                 file_name: Some("photo.jpg".to_owned()),
                 size_bytes: 512_000,
                 duration_ms: None,
+            }],
+            voices: vec![VoiceMessageInfoDto {
+                message_id: Uuid::new_v4(),
+                sender_id: Uuid::new_v4(),
+                sender_name: "Alice Mercer".to_owned(),
+                url: "/api/v1/attachments/voice-1".to_owned(),
+                mime_type: "audio/wav".to_owned(),
+                duration_ms: Some(4200),
+                size_bytes: 134_400,
+                transcript: Some("Привет, созвонимся в 18:00".to_owned()),
+                created_at: sample_time(),
             }],
             files: vec![sample_attachment()],
             links: vec![SharedLinkDto {

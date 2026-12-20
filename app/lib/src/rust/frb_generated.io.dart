@@ -170,6 +170,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ThreadDto> dco_decode_list_thread_dto(dynamic raw);
 
   @protected
+  List<VoiceMessageInfoDto> dco_decode_list_voice_message_info_dto(dynamic raw);
+
+  @protected
   MemoryItemDto dco_decode_memory_item_dto(dynamic raw);
 
   @protected
@@ -261,6 +264,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UserProfile dco_decode_user_profile(dynamic raw);
+
+  @protected
+  VoiceMessageInfoDto dco_decode_voice_message_info_dto(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -419,6 +425,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ThreadDto> sse_decode_list_thread_dto(SseDeserializer deserializer);
 
   @protected
+  List<VoiceMessageInfoDto> sse_decode_list_voice_message_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MemoryItemDto sse_decode_memory_item_dto(SseDeserializer deserializer);
 
   @protected
@@ -526,6 +537,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UserProfile sse_decode_user_profile(SseDeserializer deserializer);
+
+  @protected
+  VoiceMessageInfoDto sse_decode_voice_message_info_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   void sse_encode_AnyhowException(
@@ -741,6 +757,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_voice_message_info_dto(
+    List<VoiceMessageInfoDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_memory_item_dto(MemoryItemDto self, SseSerializer serializer);
 
   @protected
@@ -871,6 +893,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_user_profile(UserProfile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_voice_message_info_dto(
+    VoiceMessageInfoDto self,
+    SseSerializer serializer,
+  );
 }
 
 // Section: wire_class

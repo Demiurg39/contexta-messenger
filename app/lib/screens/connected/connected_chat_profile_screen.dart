@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../services/platform_services.dart';
+import '../../services/voice_media_service.dart';
 import '../../state/chat_controller.dart';
 import '../../state/twin_memory_controller.dart';
 import '../../utils/formatters.dart';
@@ -31,10 +35,21 @@ class ConnectedChatProfileScreen extends ConsumerWidget {
       ),
       data: (info) {
         final peer = info.peerProfile;
+        final voiceState = ref.watch(voiceMediaProvider);
         final memories = info.memories.map(mapMemoryItem).toList();
         final media = [
           for (var i = 0; i < info.media.length; i++)
             mapMediaAttachment(info.media[i], i),
+        ];
+        final voices = [
+          for (final v in info.voices)
+            mapVoiceMessageInfo(
+              v,
+              playingMessageId: voiceState.playingMessageId,
+              isAudioPlaying: voiceState.isPlaying,
+              playbackPosition: voiceState.playbackPosition,
+              playbackDuration: voiceState.playbackDuration,
+            ),
         ];
         final files = [
           for (var i = 0; i < info.files.length; i++)
@@ -80,9 +95,66 @@ class ConnectedChatProfileScreen extends ConsumerWidget {
               : formatBirthdayForDisplay(peer.birthday),
           memories: memories,
           media: media,
+          voices: voices,
           files: files,
           links: links,
           groups: groups,
+          onTogglePlayVoice: (entry) async {
+            final voiceNotifier = ref.read(voiceMediaProvider.notifier);
+            final currentVoice = ref.read(voiceMediaProvider);
+            if (currentVoice.isPlaying &&
+                currentVoice.playingMessageId == entry.messageId) {
+              await voiceNotifier.stopPlayback();
+              return;
+            }
+            Uint8List bytes = Uint8List(0);
+            final segments =
+                entry.url.split('/').where((s) => s.isNotEmpty).toList();
+            if (segments.isNotEmpty) {
+              try {
+                final attUuid = UuidValue.fromString(segments.last);
+                bytes = await ref
+                    .read(platformServicesProvider)
+                    .downloadAttachment(attUuid);
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Не удалось загрузить голосовое: ${formatUserError(e)}',
+                        ),
+                      ),
+                    );
+                }
+                return;
+              }
+            }
+            if (bytes.isEmpty) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    const SnackBar(
+                      content: Text('Голосовое сообщение пустое или недоступно.'),
+                    ),
+                  );
+              }
+              return;
+            }
+            final playErr = await voiceNotifier.togglePlayVoice(
+              messageId: entry.messageId,
+              audioBytes: bytes,
+              mimeType: entry.mimeType,
+              estimatedDurationMs: entry.voice.duration.inMilliseconds,
+            );
+            if (playErr != null && context.mounted) {
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(content: Text(playErr)));
+            }
+          },
           onToggleMemoryDone: (memoryId, isDone) async {
             final toggle = ref.read(memoryToggleProvider);
             await toggle(

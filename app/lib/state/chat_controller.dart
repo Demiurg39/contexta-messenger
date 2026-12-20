@@ -762,6 +762,7 @@ class ChatInfoNotifier extends AsyncNotifier<ChatInfoDto> {
               memberCount: current.memberCount,
               memories: [memory, ...current.memories],
               media: current.media,
+              voices: current.voices,
               files: current.files,
               links: current.links,
               sharedGroups: current.sharedGroups,
@@ -780,6 +781,7 @@ class ChatInfoNotifier extends AsyncNotifier<ChatInfoDto> {
               memberCount: current.memberCount,
               memories: updatedMemories,
               media: current.media,
+              voices: current.voices,
               files: current.files,
               links: current.links,
               sharedGroups: current.sharedGroups,
@@ -814,7 +816,7 @@ final chatInfoProvider =
 );
 
 
-enum ChatInfoTab { memories, media, files, links, sharedGroups }
+enum ChatInfoTab { memories, media, voices, files, links, sharedGroups }
 
 extension ChatInfoDtoTabs on ChatInfoDto {
   // Вычисляет только непустые вкладки карточки чата
@@ -822,6 +824,7 @@ extension ChatInfoDtoTabs on ChatInfoDto {
     return [
       if (memories.isNotEmpty) ChatInfoTab.memories,
       if (media.isNotEmpty) ChatInfoTab.media,
+      if (voices.isNotEmpty) ChatInfoTab.voices,
       if (files.isNotEmpty) ChatInfoTab.files,
       if (links.isNotEmpty) ChatInfoTab.links,
       if (sharedGroups.isNotEmpty) ChatInfoTab.sharedGroups,
