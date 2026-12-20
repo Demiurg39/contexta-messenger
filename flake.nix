@@ -5,6 +5,11 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     crane.url = "github:ipetkov/crane";
     flake-utils.url = "github:numtide/flake-utils";
+    android.url = "github:tadfisher/android-nixpkgs";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     advisory-db = {
       url = "github:rustsec/advisory-db";
       flake = false;
@@ -15,6 +20,8 @@
     self,
     nixpkgs,
     crane,
+    android,
+    rust-overlay,
     flake-utils,
     advisory-db,
     ...
@@ -91,6 +98,66 @@
             src = fileSetForCrate ./crates/contexta-server;
           }
         );
+
+        rustupShim = pkgs.writeShellScriptBin "rustup" ''
+          set -euo pipefail
+          host="$(rustc -vV | awk '/^host:/ { print $2 }')"
+          sysroot="$(rustc --print sysroot)"
+          case "''${1:-}" in
+            toolchain)
+              echo "stable-''${host} (default)"
+              ;;
+            target)
+              if [ -d "''${sysroot}/lib/rustlib" ]; then
+                for dir in "''${sysroot}/lib/rustlib/"*; do
+                  if [ -d "''${dir}/lib" ]; then
+                    basename "''${dir}"
+                  fi
+                done
+              else
+                echo "''${host}"
+              fi
+              ;;
+            run)
+              shift 2
+              exec "$@"
+              ;;
+            *)
+              exit 0
+              ;;
+          esac
+        '';
+
+        hasAndroidSdk = builtins.hasAttr system android.sdk;
+
+        androidPkgs = import nixpkgs {
+          inherit system;
+          config.allowUnfree = true;
+          overlays = [(import rust-overlay)];
+        };
+
+        androidNdkVersion = "28.2.13676358";
+
+        androidSdk = android.sdk.${system} (
+          sdkPkgs:
+            with sdkPkgs; [
+              build-tools-35-0-0
+              build-tools-36-0-0
+              cmdline-tools-latest
+              cmake-3-22-1
+              platform-tools
+              platforms-android-34
+              platforms-android-35
+              platforms-android-36
+              ndk-28-2-13676358
+            ]
+        );
+
+        androidRustToolchain = androidPkgs.rust-bin.stable.latest.default.override {
+          targets = ["aarch64-linux-android"];
+        };
+
+        androidJdk = androidPkgs.jdk17;
       in {
         checks = {
           # Build the crates as part of `nix flake check` for convenience
@@ -172,9 +239,13 @@
           };
         };
 
-        packages = {
-          inherit contexta-server;
-        };
+        packages =
+          {
+            inherit contexta-server;
+          }
+          // lib.optionalAttrs hasAndroidSdk {
+            android-sdk = androidSdk;
+          };
 
         apps = {
           contexta-server = flake-utils.lib.mkApp {
@@ -182,54 +253,67 @@
           };
         };
 
-        devShells.default = craneLib.devShell {
-          # Inherit inputs from checks.
-          checks = self.checks.${system};
+        devShells =
+          {
+            default = craneLib.devShell {
+              # Inherit inputs from checks.
+              checks = self.checks.${system};
 
-          # Additional dev-shell environment variables can be set directly
-          # MY_CUSTOM_DEVELOPMENT_VAR = "something else";
+              # Extra inputs can be added here; cargo and rustc are provided by default.
+              packages =
+                [
+                  pkgs.cargo-hakari
+                  pkgs.cargo-ndk
+                  pkgs.sqlx-cli
+                  pkgs.flutter
+                  pkgs.flutter_rust_bridge_codegen
+                  pkgs.jq
+                  pkgs.curl
+                  rustupShim
+                ]
+                ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                  pkgs.pkg-config
+                  pkgs.libsecret
+                  pkgs.jsoncpp
+                  pkgs.gst_all_1.gstreamer
+                  pkgs.gst_all_1.gst-plugins-base
+                  pkgs.gst_all_1.gst-plugins-good
+                  pkgs.gst_all_1.gst-plugins-bad
+                  pkgs.gst_all_1.gst-plugins-ugly
+                  pkgs.pulseaudio
+                  pkgs.ffmpeg
+                ];
+            };
+          }
+          // lib.optionalAttrs hasAndroidSdk {
+            android = androidPkgs.mkShell {
+              name = "contexta-android";
 
-          # Extra inputs can be added here; cargo and rustc are provided by default.
-          packages = [
-            pkgs.cargo-hakari
-            pkgs.cargo-ndk
-            pkgs.sqlx-cli
-            pkgs.flutter
-            pkgs.flutter_rust_bridge_codegen
-            pkgs.jq
-            pkgs.curl
-            (pkgs.writeShellScriptBin "rustup" ''
-              set -euo pipefail
-              host="$(rustc -vV | awk '/^host:/ { print $2 }')"
-              case "''${1:-}" in
-                toolchain)
-                  echo "stable-''${host} (default)"
-                  ;;
-                target)
-                  echo "''${host}"
-                  ;;
-                run)
-                  shift 2
-                  exec "$@"
-                  ;;
-                *)
-                  exit 0
-                  ;;
-              esac
-            '')
-          ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-            pkgs.pkg-config
-            pkgs.libsecret
-            pkgs.jsoncpp
-            pkgs.gst_all_1.gstreamer
-            pkgs.gst_all_1.gst-plugins-base
-            pkgs.gst_all_1.gst-plugins-good
-            pkgs.gst_all_1.gst-plugins-bad
-            pkgs.gst_all_1.gst-plugins-ugly
-            pkgs.pulseaudio
-            pkgs.ffmpeg
-          ];
-        };
+              packages = [
+                androidSdk
+                androidJdk
+                androidRustToolchain
+                androidPkgs.flutter
+                androidPkgs.gradle
+                androidPkgs.cargo-ndk
+                androidPkgs.scrcpy
+                androidPkgs.jq
+                androidPkgs.curl
+                androidPkgs.unzip
+                rustupShim
+              ];
+
+              ANDROID_HOME = "${androidSdk}/share/android-sdk";
+              ANDROID_SDK_ROOT = "${androidSdk}/share/android-sdk";
+              ANDROID_NDK_ROOT = "${androidSdk}/share/android-sdk/ndk/${androidNdkVersion}";
+              ANDROID_NDK_HOME = "${androidSdk}/share/android-sdk/ndk/${androidNdkVersion}";
+              JAVA_HOME = "${androidJdk.home}";
+
+              shellHook = ''
+                export PATH="${androidSdk}/share/android-sdk/platform-tools:${androidSdk}/share/android-sdk/cmdline-tools/latest/bin:$PATH"
+              '';
+            };
+          };
       }
     );
 }
