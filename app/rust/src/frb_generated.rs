@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 514249562;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1018172408;
 
 // Section: executor
 
@@ -901,6 +901,41 @@ fn wire__crate__api__client__init_client_impl(
                             api_auth_token,
                         )
                         .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__logout_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "logout",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::ContextaError>(
+                    (move || async move {
+                        let output_ok = crate::api::client::logout().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3473,83 +3508,84 @@ fn pde_ffi_dispatcher_primary_impl(
         20 => wire__crate__api__twin__get_twin_settings_impl(port, ptr, rust_vec_len, data_len),
         22 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
         23 => wire__crate__api__client__init_client_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__auth__lookup_user_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__contexta_common__models__memory_visibility_as_str_impl(
+        24 => wire__crate__api__client__logout_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__auth__lookup_user_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__contexta_common__models__memory_visibility_as_str_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => wire__contexta_common__models__memory_visibility_default_impl(
+        27 => wire__contexta_common__models__memory_visibility_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => wire__contexta_common__models__memory_visibility_from_str_lossy_impl(
+        28 => wire__contexta_common__models__memory_visibility_from_str_lossy_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__crate__api__search__pin_memory_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__twin__register_device_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__auth__request_otp_impl(port, ptr, rust_vec_len, data_len),
-        31 => {
+        29 => wire__crate__api__search__pin_memory_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__twin__register_device_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__auth__request_otp_impl(port, ptr, rust_vec_len, data_len),
+        32 => {
             wire__crate__api__twin__request_twin_suggestion_impl(port, ptr, rust_vec_len, data_len)
         }
-        32 => wire__crate__api__search__search_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__contexta_common__models__search_query_mode_parse_impl(
+        33 => wire__crate__api__search__search_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__contexta_common__models__search_query_mode_parse_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        34 => wire__crate__api__messages__send_attachment_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__messages__send_message_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__events__send_typing_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__messages__send_voice_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__client__set_auth_token_impl(port, ptr, rust_vec_len, data_len),
-        39 => {
+        35 => wire__crate__api__messages__send_attachment_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__messages__send_message_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__events__send_typing_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__messages__send_voice_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__client__set_auth_token_impl(port, ptr, rust_vec_len, data_len),
+        40 => {
             wire__crate__api__messages__set_message_thread_impl(port, ptr, rust_vec_len, data_len)
         }
-        40 => wire__crate__api__chats__set_twin_for_chats_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__twin__submit_twin_feedback_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__events__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-        43 => {
+        41 => wire__crate__api__chats__set_twin_for_chats_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__twin__submit_twin_feedback_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__events__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+        44 => {
             wire__crate__api__twin__suggest_local_completion_impl(port, ptr, rust_vec_len, data_len)
         }
-        44 => wire__crate__api__search__toggle_memory_done_impl(port, ptr, rust_vec_len, data_len),
-        45 => {
+        45 => wire__crate__api__search__toggle_memory_done_impl(port, ptr, rust_vec_len, data_len),
+        46 => {
             wire__crate__api__messages__transcribe_message_impl(port, ptr, rust_vec_len, data_len)
         }
-        46 => wire__contexta_common__models__twin_feedback_outcome_as_str_impl(
+        47 => wire__contexta_common__models__twin_feedback_outcome_as_str_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        47 => wire__crate__api__auth__update_profile_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__twin__update_twin_settings_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__contexta_common__models__user_gender_as_str_impl(
+        48 => wire__crate__api__auth__update_profile_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__twin__update_twin_settings_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__contexta_common__models__user_gender_as_str_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        50 => wire__contexta_common__models__user_gender_default_impl(
+        51 => wire__contexta_common__models__user_gender_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        51 => wire__contexta_common__models__user_gender_from_str_lossy_impl(
+        52 => wire__contexta_common__models__user_gender_from_str_lossy_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        52 => wire__crate__api__auth__verify_otp_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__auth__verify_otp_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

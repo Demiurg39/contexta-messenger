@@ -39,6 +39,12 @@ pub async fn verify_otp(phone: String, code: String) -> Result<AuthResultDto, Co
         .verify_otp(&normalized_phone, trimmed_code)
         .await?;
 
+    let prev_user_id = ctx.db.load_profile().await?.map(|p| p.id);
+    if prev_user_id != Some(result.user.id) {
+        ctx.cancel_ws().await;
+        ctx.db.clear_all().await?;
+    }
+
     ctx.set_auth_token(Some(result.access_token.clone())).await;
     ctx.db.save_profile(result.user.clone()).await?;
     Ok(result)
@@ -110,6 +116,10 @@ pub async fn get_my_profile() -> Result<UserProfile, ContextaError> {
     let ctx = ClientRuntime::global().context().await?;
     match ApiClient::new(ctx.clone()).get_me().await {
         Ok(profile) => {
+            let prev_user_id = ctx.db.load_profile().await?.map(|p| p.id);
+            if prev_user_id.is_some() && prev_user_id != Some(profile.id) {
+                ctx.db.clear_all().await?;
+            }
             ctx.db.save_profile(profile.clone()).await?;
             Ok(profile)
         }

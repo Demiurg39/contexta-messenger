@@ -87,7 +87,10 @@ class SearchControllerNotifier extends Notifier<SearchState> {
   int _requestSeq = 0;
 
   @override
-  SearchState build() => const SearchState();
+  SearchState build() {
+    ref.watch(authSessionKeyProvider);
+    return const SearchState();
+  }
 
   static bool isQuotedExactQuery(String raw) {
     final trimmed = raw.trim();
@@ -214,6 +217,10 @@ class TwinAndFraudState {
 class TwinAndFraudNotifier extends Notifier<TwinAndFraudState> {
   @override
   TwinAndFraudState build() {
+    final (isAuthenticated, _, _) = ref.watch(authSessionKeyProvider);
+    if (!isAuthenticated) {
+      return const TwinAndFraudState();
+    }
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData(_onEvent);
     });
@@ -332,8 +339,8 @@ final twinAndFraudProvider =
 class TwinSettingsNotifier extends AsyncNotifier<TwinSettingsDto> {
   @override
   Future<TwinSettingsDto> build() {
-    // Re-fetch real Twin settings whenever the authenticated user changes.
-    ref.watch(authControllerProvider.select((s) => s.profile?.id));
+    // Re-fetch real Twin settings whenever the authenticated session changes.
+    ref.watch(authSessionKeyProvider);
     return ref.read(twinAndEventsRepositoryProvider).getTwinSettings();
   }
 

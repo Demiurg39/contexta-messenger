@@ -11,6 +11,10 @@ import 'app_providers.dart';
 import 'auth_controller.dart';
 
 final serverEventsStreamProvider = StreamProvider<ServerEvent>((ref) {
+  final (isAuthenticated, _, _) = ref.watch(authSessionKeyProvider);
+  if (!isAuthenticated) {
+    return const Stream.empty();
+  }
   if (!AppConfig.useMock) {
     final authToken = ref.watch(
       authControllerProvider.select(
@@ -72,10 +76,11 @@ String formatMessagePreview(MessageDto message) {
 class ChatsNotifier extends AsyncNotifier<List<ChatSummary>> {
   @override
   Future<List<ChatSummary>> build() async {
+    final (isAuthenticated, _, _) = ref.watch(authSessionKeyProvider);
     ref.onDispose(() {
       _presenceRefreshDebounce?.cancel();
     });
-    if (!AppConfig.useMock && !ref.read(authControllerProvider).isAuthenticated) {
+    if (!isAuthenticated) {
       return const <ChatSummary>[];
     }
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
@@ -307,7 +312,8 @@ final chatsProvider = AsyncNotifierProvider<ChatsNotifier, List<ChatSummary>>(
 class ContactsNotifier extends AsyncNotifier<List<ContactDto>> {
   @override
   Future<List<ContactDto>> build() async {
-    if (!AppConfig.useMock && !ref.read(authControllerProvider).isAuthenticated) {
+    final (isAuthenticated, _, _) = ref.watch(authSessionKeyProvider);
+    if (!isAuthenticated) {
       return const <ContactDto>[];
     }
     final contacts = await ref.read(chatRepositoryProvider).getContacts();
@@ -398,7 +404,8 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
 
   @override
   Future<List<MessageDto>> build() async {
-    if (!AppConfig.useMock && !ref.read(authControllerProvider).isAuthenticated) {
+    final (isAuthenticated, _, _) = ref.watch(authSessionKeyProvider);
+    if (!isAuthenticated) {
       return const <MessageDto>[];
     }
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
@@ -699,6 +706,10 @@ final chatMessagesProvider = AsyncNotifierProvider.family<
 class ChatThreadsNotifier extends Notifier<Map<UuidValue, List<ThreadDto>>> {
   @override
   Map<UuidValue, List<ThreadDto>> build() {
+    final (isAuthenticated, _, _) = ref.watch(authSessionKeyProvider);
+    if (!isAuthenticated) {
+      return const <UuidValue, List<ThreadDto>>{};
+    }
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData((event) {
         if (event case ServerEvent_ThreadUpdated(:final thread)) {
@@ -746,6 +757,7 @@ class ChatInfoNotifier extends AsyncNotifier<ChatInfoDto> {
 
   @override
   Future<ChatInfoDto> build() async {
+    ref.watch(authSessionKeyProvider);
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData((event) {
         final current = state.asData?.value;
@@ -834,7 +846,10 @@ extension ChatInfoDtoTabs on ChatInfoDto {
 
 class ChatSelectionNotifier extends Notifier<Set<UuidValue>> {
   @override
-  Set<UuidValue> build() => const <UuidValue>{};
+  Set<UuidValue> build() {
+    ref.watch(authSessionKeyProvider);
+    return const <UuidValue>{};
+  }
 
   void toggle(UuidValue chatId) {
     final next = Set<UuidValue>.from(state);
@@ -952,12 +967,16 @@ class PresenceAndTypingNotifier extends Notifier<PresenceAndTypingState> {
 
   @override
   PresenceAndTypingState build() {
+    final (isAuthenticated, _, _) = ref.watch(authSessionKeyProvider);
     ref.onDispose(() {
       for (final timer in _typingExpiryTimers.values) {
         timer.cancel();
       }
       _typingExpiryTimers.clear();
     });
+    if (!isAuthenticated) {
+      return const PresenceAndTypingState();
+    }
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData(_onEvent);
     });
@@ -1077,12 +1096,16 @@ class VoiceTranscriptionNotifier extends Notifier<VoiceTranscriptionState> {
 
   @override
   VoiceTranscriptionState build() {
+    final (isAuthenticated, _, _) = ref.watch(authSessionKeyProvider);
     ref.onDispose(() {
       for (final timer in _timeouts.values) {
         timer.cancel();
       }
       _timeouts.clear();
     });
+    if (!isAuthenticated) {
+      return const VoiceTranscriptionState();
+    }
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData(_onEvent);
     });

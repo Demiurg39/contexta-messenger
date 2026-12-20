@@ -16,10 +16,33 @@ pub async fn init_client(
 }
 
 /// Updates or clears the current JWT access token in the client runtime.
+///
+/// When clearing the token (`None` / logout) or switching to a different token, actively cancels
+/// the WebSocket connection and wipes all user-scoped tables in the local SQLite cache so no
+/// previous account's data can leak across sessions.
 pub async fn set_auth_token(token: Option<String>) -> Result<(), ContextaError> {
     let ctx = ClientRuntime::global().context().await?;
-    ctx.set_auth_token(token).await;
+    let prev = ctx.auth_token().await;
+    let next = token.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+
+    if next.is_none() {
+        ctx.cancel_ws().await;
+        ctx.set_auth_token(None).await;
+        ctx.db.clear_all().await?;
+    } else if prev != next {
+        if prev.is_some() {
+            ctx.cancel_ws().await;
+            ctx.db.clear_all().await?;
+        }
+        ctx.set_auth_token(next).await;
+    }
     Ok(())
+}
+
+/// Logs out the current session: disconnects WebSocket, clears JWT token, and wipes all
+/// user-scoped tables in local SQLite.
+pub async fn logout() -> Result<(), ContextaError> {
+    set_auth_token(None).await
 }
 
 /// Clears all locally cached SQLite records (chats, messages, threads, memories, profile, sync state).
@@ -195,10 +218,17 @@ mod tests {
         assert_eq!(offline_chats.len(), 1);
         assert_eq!(offline_chats[0].id, chat_id);
 
-        // 6. Token update & clear_local_cache
+        // 6. Logout / set_auth_token(None) automatically wipes SQLite cache so no account data leaks
         set_auth_token(None).await.expect("clear token");
         assert_eq!(ctx.auth_token().await, None);
-        clear_local_cache().await.expect("clear cache");
-        assert!(ctx.db.list_chats().await.unwrap().is_empty());
+        assert!(
+            ctx.db.list_chats().await.unwrap().is_empty(),
+            "set_auth_token(None) must clear local_chats"
+        );
+        assert!(
+            ctx.db.load_profile().await.unwrap().is_none(),
+            "set_auth_token(None) must clear local_profile"
+        );
+        clear_local_cache().await.expect("clear cache idempotent");
     }
 }

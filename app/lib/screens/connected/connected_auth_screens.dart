@@ -63,16 +63,34 @@ class ConnectedOtpScreen extends ConsumerWidget {
           ref.read(authControllerProvider.notifier).requestOtp(phone);
         }
       },
-      onChangePhone: () => context.go(AppRoutes.authPhone),
+      onChangePhone: () {
+        ref.read(authControllerProvider.notifier).clearError();
+        context.go(AppRoutes.authPhone);
+      },
     );
   }
 }
 
-class ConnectedCreateProfileScreen extends ConsumerWidget {
+class ConnectedCreateProfileScreen extends ConsumerStatefulWidget {
   const ConnectedCreateProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ConnectedCreateProfileScreen> createState() =>
+      _ConnectedCreateProfileScreenState();
+}
+
+class _ConnectedCreateProfileScreenState
+    extends ConsumerState<ConnectedCreateProfileScreen> {
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref.read(authControllerProvider.notifier).clearError(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
 
     return CreateProfileScreen(

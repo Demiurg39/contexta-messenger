@@ -1360,6 +1360,62 @@ void main() {
     expect(find.text('quarterly_report.pdf'), findsOneWidget);
     expect(find.byType(VoiceMessagePlayer), findsNothing);
   });
+
+  test('logout and account switch reset chats/contacts without CircularDependencyError', () async {
+    final mockApi = _TestMockRustLibApi();
+    final container = ProviderContainer(
+      overrides: [rustLibApiProvider.overrideWithValue(mockApi)],
+    );
+    addTearDown(() async {
+      await mockApi.extraEvents.close();
+      container.dispose();
+    });
+
+    // Actively listen to all account-scoped providers simultaneously (the exact topology
+    // that previously triggered Riverpod CircularDependencyError during logout).
+    final chatsSub = container.listen(chatsProvider, (_, _) {});
+    final contactsSub = container.listen(contactsProvider, (_, _) {});
+    final presenceSub = container.listen(presenceAndTypingProvider, (_, _) {});
+    final twinSub = container.listen(twinAndFraudProvider, (_, _) {});
+    final settingsSub = container.listen(twinSettingsProvider, (_, _) {});
+    final eventsSub = container.listen(serverEventsStreamProvider, (_, _) {});
+    addTearDown(() {
+      chatsSub.close();
+      contactsSub.close();
+      presenceSub.close();
+      twinSub.close();
+      settingsSub.close();
+      eventsSub.close();
+    });
+
+    final initialChats = await container.read(chatsProvider.future);
+    final initialContacts = await container.read(contactsProvider.future);
+    expect(initialChats, isNotEmpty);
+    expect(initialContacts, isNotEmpty);
+
+    // Logout must NOT throw CircularDependencyError and must reset chats/contacts/presence cleanly.
+    expect(
+      () => container.read(authControllerProvider.notifier).logout(),
+      returnsNormally,
+    );
+    expect(container.read(authControllerProvider).isAuthenticated, isFalse);
+    expect(container.read(authControllerProvider).error, isNull);
+
+    final afterLogoutChats = await container.read(chatsProvider.future);
+    final afterLogoutContacts = await container.read(contactsProvider.future);
+    expect(afterLogoutChats, isEmpty);
+    expect(afterLogoutContacts, isEmpty);
+
+    // Logging back in reloads chats cleanly for the new session.
+    final authRes = await container
+        .read(authControllerProvider.notifier)
+        .verifyOtp(phone: '+996700000001', code: '123456');
+    expect(authRes, isNotNull);
+    expect(container.read(authControllerProvider).isAuthenticated, isTrue);
+
+    final reloadedChats = await container.read(chatsProvider.future);
+    expect(reloadedChats, isNotEmpty);
+  });
 }
 
 class _DelayedSendMockApi extends MockRustLibApi {

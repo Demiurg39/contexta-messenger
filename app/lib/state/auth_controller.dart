@@ -8,8 +8,6 @@ import '../data/app_config.dart';
 import '../src/rust/frb_generated.dart';
 import '../src/rust/third_party/contexta_common/models.dart';
 import 'app_providers.dart';
-import 'chat_controller.dart';
-import 'twin_memory_controller.dart';
 
 const Object _authSentinel = Object();
 
@@ -17,6 +15,7 @@ class AuthSessionState {
   const AuthSessionState({
     this.isAuthenticated = true,
     this.isProfileComplete = true,
+    this.sessionEpoch = 0,
     this.pendingPhone,
     this.accessToken,
     this.profile,
@@ -26,6 +25,10 @@ class AuthSessionState {
 
   final bool isAuthenticated;
   final bool isProfileComplete;
+
+  /// Monotonically incremented whenever the authenticated account changes (login, logout, restore)
+  /// so downstream providers react cleanly without circular `ref.invalidate(...)` calls.
+  final int sessionEpoch;
   final String? pendingPhone;
   final String? accessToken;
   final UserProfile? profile;
@@ -35,6 +38,7 @@ class AuthSessionState {
   AuthSessionState copyWith({
     bool? isAuthenticated,
     bool? isProfileComplete,
+    int? sessionEpoch,
     Object? pendingPhone = _authSentinel,
     Object? accessToken = _authSentinel,
     Object? profile = _authSentinel,
@@ -44,6 +48,7 @@ class AuthSessionState {
     return AuthSessionState(
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
       isProfileComplete: isProfileComplete ?? this.isProfileComplete,
+      sessionEpoch: sessionEpoch ?? this.sessionEpoch,
       pendingPhone: identical(pendingPhone, _authSentinel)
           ? this.pendingPhone
           : pendingPhone as String?,
@@ -115,17 +120,18 @@ class AuthController extends Notifier<AuthSessionState> {
       state = state.copyWith(
         isAuthenticated: true,
         isProfileComplete: me.isProfileComplete,
+        sessionEpoch: state.sessionEpoch + 1,
         accessToken: savedToken,
         profile: me,
         isLoading: false,
         error: null,
       );
-      _invalidateAccountProviders();
     } catch (_) {
       await ref.read(secureTokenStorageProvider).clearAccessToken();
-      state = const AuthSessionState(
+      state = AuthSessionState(
         isAuthenticated: false,
         isProfileComplete: false,
+        sessionEpoch: state.sessionEpoch + 1,
       );
     }
   }
@@ -149,28 +155,10 @@ class AuthController extends Notifier<AuthSessionState> {
     unawaited(RustLib.instance.api.crateApiClientSetAuthToken(token: token));
   }
 
-  void _clearLocalCache() {
-    if (AppConfig.useMock) return;
-    // ignore: invalid_use_of_internal_member
-    unawaited(RustLib.instance.api.crateApiClientClearLocalCache());
-  }
-
-  /// Invalidates all account-scoped in-memory Riverpod providers so logging out
-  /// or switching accounts never leaks the previous user's chats, contacts, or presence.
-  void _invalidateAccountProviders() {
-    ref.invalidate(chatsProvider);
-    ref.invalidate(contactsProvider);
-    ref.invalidate(presenceAndTypingProvider);
-    ref.invalidate(chatThreadsProvider);
-    ref.invalidate(twinAndFraudProvider);
-    ref.invalidate(twinSettingsProvider);
-    ref.invalidate(voiceTranscriptionProvider);
-    ref.invalidate(chatSelectionProvider);
-    ref.invalidate(searchControllerProvider);
-    ref.invalidate(chatMessagesProvider);
-    ref.invalidate(chatInfoProvider);
-    ref.invalidate(serverEventsStreamProvider);
-    ref.invalidate(wsConnectionStateProvider);
+  void clearError() {
+    if (state.error != null) {
+      state = state.copyWith(error: null);
+    }
   }
 
   Future<void> requestOtp(String phone) async {
@@ -180,7 +168,7 @@ class AuthController extends Notifier<AuthSessionState> {
     state = state.copyWith(isLoading: true, error: null, pendingPhone: trimmed);
     try {
       await ref.read(authRepositoryProvider).requestOtp(phone: trimmed);
-      state = state.copyWith(isLoading: false, pendingPhone: trimmed);
+      state = state.copyWith(isLoading: false, pendingPhone: trimmed, error: null);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e);
     }
@@ -196,23 +184,22 @@ class AuthController extends Notifier<AuthSessionState> {
       final result = await ref
           .read(authRepositoryProvider)
           .verifyOtp(phone: phone.trim(), code: code.trim());
-      if (previousUserId == null || previousUserId != result.user.id) {
-        if (!AppConfig.useMock) {
-          // ignore: invalid_use_of_internal_member
-          await RustLib.instance.api.crateApiClientClearLocalCache();
-        }
+      final accountChanged = previousUserId != result.user.id;
+      if (accountChanged && !AppConfig.useMock) {
+        // ignore: invalid_use_of_internal_member
+        await RustLib.instance.api.crateApiClientClearLocalCache();
       }
       _syncAuthToken(result.accessToken);
       state = state.copyWith(
         isAuthenticated: true,
         isProfileComplete: result.user.isProfileComplete,
+        sessionEpoch: accountChanged ? state.sessionEpoch + 1 : state.sessionEpoch,
         pendingPhone: null,
         accessToken: result.accessToken,
         profile: result.user,
         isLoading: false,
         error: null,
       );
-      _invalidateAccountProviders();
       return result;
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e);
@@ -304,24 +291,45 @@ class AuthController extends Notifier<AuthSessionState> {
   }
 
   void setAuthenticated(bool value) {
-    state = state.copyWith(isAuthenticated: value);
+    state = state.copyWith(isAuthenticated: value, error: null);
   }
 
+  /// Logs out cleanly without circular `ref.invalidate` calls: disconnects WS, clears secure token
+  /// and local SQLite cache (via `setAuthToken(null)`), and bumps `sessionEpoch` so all downstream
+  /// account-scoped providers reset reactively.
   void logout() {
     unawaited(ref.read(twinAndEventsRepositoryProvider).disconnectEvents());
-    _syncAuthToken(null);
     unawaited(ref.read(secureTokenStorageProvider).clearAccessToken());
-    _clearLocalCache();
-    state = const AuthSessionState(
+    if (!AppConfig.useMock) {
+      // ignore: invalid_use_of_internal_member
+      unawaited(RustLib.instance.api.crateApiClientLogout());
+    }
+    state = AuthSessionState(
       isAuthenticated: false,
       isProfileComplete: false,
+      sessionEpoch: state.sessionEpoch + 1,
+      error: null,
     );
-    _invalidateAccountProviders();
   }
 }
 
 final authControllerProvider =
     NotifierProvider<AuthController, AuthSessionState>(AuthController.new);
+
+/// Acyclic session identity watched by all account-scoped providers (`ChatsNotifier`,
+/// `ContactsNotifier`, `PresenceAndTypingNotifier`, `TwinAndFraudNotifier`, etc.).
+/// Changes strictly on login, logout, session restore, or account switch — never on profile edits.
+final authSessionKeyProvider = Provider<(bool, int, String?)>((ref) {
+  return ref.watch(
+    authControllerProvider.select(
+      (s) => (
+        s.isAuthenticated,
+        s.sessionEpoch,
+        AppConfig.useMock ? null : s.profile?.id.uuid,
+      ),
+    ),
+  );
+});
 
 final isAuthenticatedProvider = Provider<bool>(
   (ref) => ref.watch(authControllerProvider).isAuthenticated,

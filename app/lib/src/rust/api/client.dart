@@ -20,8 +20,16 @@ Future<void> initClient({
 );
 
 /// Updates or clears the current JWT access token in the client runtime.
+///
+/// When clearing the token (`None` / logout) or switching to a different token, actively cancels
+/// the WebSocket connection and wipes all user-scoped tables in the local SQLite cache so no
+/// previous account's data can leak across sessions.
 Future<void> setAuthToken({String? token}) =>
     RustLib.instance.api.crateApiClientSetAuthToken(token: token);
+
+/// Logs out the current session: disconnects WebSocket, clears JWT token, and wipes all
+/// user-scoped tables in local SQLite.
+Future<void> logout() => RustLib.instance.api.crateApiClientLogout();
 
 /// Clears all locally cached SQLite records (chats, messages, threads, memories, profile, sync state).
 Future<void> clearLocalCache() =>

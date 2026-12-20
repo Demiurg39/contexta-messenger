@@ -238,6 +238,9 @@ class MockRustLibApi implements RustLibApi {
   Future<void> crateApiClientClearLocalCache() async {}
 
   @override
+  Future<void> crateApiClientLogout() async {}
+
+  @override
   Future<void> crateApiClientSetAuthToken({String? token}) async {}
 
   @override
