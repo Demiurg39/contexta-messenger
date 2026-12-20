@@ -369,6 +369,22 @@ mod tests {
             "ws://127.0.0.1:3000/ws"
         );
 
+        let http_default_port = Url::parse("http://contexta.local").unwrap();
+        let ws_default = build_ws_url(&http_default_port).unwrap();
+        assert_eq!(ws_default.as_str(), "ws://contexta.local/ws");
+        assert_eq!(ws_default.port(), None);
+
+        let tailscale_https = Url::parse("https://contexta.example.ts.net").unwrap();
+        let tailscale_wss = build_ws_url(&tailscale_https).unwrap();
+        assert_eq!(tailscale_wss.as_str(), "wss://contexta.example.ts.net/ws");
+        assert_eq!(tailscale_wss.port(), None);
+
+        let tailscale_trailing = Url::parse("https://contexta.example.ts.net/").unwrap();
+        assert_eq!(
+            build_ws_url(&tailscale_trailing).unwrap().as_str(),
+            "wss://contexta.example.ts.net/ws"
+        );
+
         let https = Url::parse("https://api.contexta.app/v1/").unwrap();
         assert_eq!(
             build_ws_url(&https).unwrap().as_str(),
