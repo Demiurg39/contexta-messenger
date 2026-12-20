@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app/data/mock_rust_lib_api.dart';
 import 'package:app/models/ui_models.dart'
     show ChatListItemModel, ChatMessageItemModel, VoiceAttachmentModel;
+import 'package:app/screens/chat/chat_profile_screen.dart';
 import 'package:app/screens/chat/chat_screen.dart';
 import 'package:app/screens/connected/ui_mappers.dart';
 import 'package:app/screens/home/chats_tab.dart';
@@ -1299,6 +1300,65 @@ void main() {
       isEmpty,
     );
     expect(container.read(twinAndFraudProvider).draftByChat, isEmpty);
+  });
+
+  testWidgets(
+      'ChatProfileScreen renders dedicated Голосовые tab separately from Файлы',
+      (tester) async {
+    VoiceEntryModel? playedVoice;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ChatProfileScreen(
+          title: 'Ангелина',
+          voices: const [
+            VoiceEntryModel(
+              messageId: 'voice-msg-1',
+              senderName: 'Ангелина',
+              dateLabel: '20.12.2026 14:05',
+              url: '/api/v1/attachments/voice-1',
+              mimeType: 'audio/wav',
+              voice: VoiceAttachmentModel(
+                duration: Duration(seconds: 7),
+                position: Duration.zero,
+                waveform: [0.3, 0.7, 0.5, 0.9],
+                transcript: 'Привет, созвонимся вечером',
+              ),
+            ),
+          ],
+          files: const [
+            FileEntryModel(
+              id: 'file-1',
+              fileName: 'quarterly_report.pdf',
+              sizeLabel: '128.0 КБ',
+            ),
+          ],
+          onTogglePlayVoice: (v) => playedVoice = v,
+        ),
+      ),
+    );
+
+    // Both chips exist and are cleanly separated.
+    expect(find.text('Голосовые'), findsOneWidget);
+    expect(find.text('Файлы'), findsOneWidget);
+
+    // Default active tab is Голосовые (first non-empty tab): renders playable VoiceMessagePlayer,
+    // sender/date, transcript, and NOT the PDF file.
+    expect(find.byType(VoiceMessagePlayer), findsOneWidget);
+    expect(find.textContaining('Ангелина · 20.12.2026 14:05'), findsOneWidget);
+    expect(find.textContaining('Привет, созвонимся вечером'), findsOneWidget);
+    expect(find.text('quarterly_report.pdf'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    await tester.pump();
+    expect(playedVoice?.messageId, 'voice-msg-1');
+
+    // Switch to Файлы tab: shows ONLY the PDF file and NO voice player.
+    await tester.tap(find.text('Файлы'));
+    await tester.pumpAndSettle();
+    expect(find.text('quarterly_report.pdf'), findsOneWidget);
+    expect(find.byType(VoiceMessagePlayer), findsNothing);
   });
 }
 

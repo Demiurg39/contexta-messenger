@@ -492,10 +492,7 @@ fn compute_burstiness(samples: &[(Uuid, DateTime<Utc>, String)]) -> f32 {
             total_messages += 1;
             match prev {
                 Some(p)
-                    if ts
-                        .signed_duration_since(p)
-                        .num_seconds()
-                        .abs()
+                    if ts.signed_duration_since(p).num_seconds().abs()
                         <= STYLE_BURST_WINDOW_SECS => {}
                 _ => {
                     total_turns += 1;
@@ -1129,7 +1126,10 @@ pub async fn process_digital_twin(state: &AppState, incoming: &MessageDto, text:
                         }
 
                         // Final pre-send guard after typing pause.
-                        let still_valid_after_pause = !state.ws.is_user_online(target_user_id).await
+                        let still_valid_after_pause = !state
+                            .ws
+                            .is_user_online(target_user_id)
+                            .await
                             && is_latest_debounce_generation(incoming.chat_id, target_user_id, gen)
                             && (idx > 0
                                 || !has_twin_replied_after_latest_peer(

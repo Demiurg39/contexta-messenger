@@ -1029,3 +1029,439 @@ async fn twin_burst_of_four_messages_sends_at_most_one_auto_reply() {
         "burst of 4 rapid messages must produce at most 1 Digital Twin reply"
     );
 }
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn stage_d_multi_bubble_twin_selective_reply_to_and_partial_handoff() {
+    use std::sync::Mutex as StdMutex;
+
+    use async_trait::async_trait;
+    use contexta_server::ai::traits::{AiError, LlmProvider};
+    use contexta_server::messages::fetch_message_dto;
+
+    struct InspectingTwinLlm {
+        captured_user_prompt: Arc<StdMutex<Option<String>>>,
+    }
+
+    #[async_trait]
+    impl LlmProvider for InspectingTwinLlm {
+        async fn complete_json(&self, _system: &str, user: &str) -> Result<Value, AiError> {
+            *self.captured_user_prompt.lock().unwrap() = Some(user.to_owned());
+            Ok(json!({
+                "replies": [
+                    { "reply_to": "m2", "text": "следующая прививка на 3-й день" },
+                    { "reply_to": null, "text": "потом ещё на 7-й день" }
+                ],
+                "needs_owner": true,
+                "handoff_reason": "Собеседник спросил, как именно укусила собака — этого нет в истории"
+            }))
+        }
+
+        async fn complete_text(&self, _system: &str, _user: &str) -> Result<String, AiError> {
+            Ok("ok".to_owned())
+        }
+    }
+
+    let captured_prompt = Arc::new(StdMutex::new(None::<String>));
+    let (mut state, _dir) = setup_state(MockAiProvider::new()).await;
+    let mock = Arc::new(MockAiProvider::new());
+    let ai_cfg = AiConfig {
+        enabled: true,
+        api_key: Some("mock-key".to_owned()),
+        twin_debounce_ms: 15,
+        twin_offline_delay_secs: 0,
+        twin_burst_delay_ms: 10,
+        ..AiConfig::default()
+    };
+    state = state.with_ai(AiServices::new(
+        mock.clone(),
+        Arc::new(InspectingTwinLlm {
+            captured_user_prompt: Arc::clone(&captured_prompt),
+        }),
+        mock,
+        ai_cfg,
+    ));
+
+    let (owner, _, _) = seed_user(&state, "Amir", "male").await;
+    let (peer, _, _) = seed_user(&state, "Ангелина", "female").await;
+    let chat_id = seed_direct_chat(&state, owner, peer).await;
+
+    sqlx::query!(
+        r#"
+        INSERT INTO twin_settings (user_id, enabled, mode, ghost_text_enabled, auto_reply_when_offline)
+        VALUES ($1, TRUE, 'auto_reply', TRUE, TRUE)
+        ON CONFLICT (user_id) DO UPDATE
+        SET enabled = TRUE, mode = 'auto_reply', auto_reply_when_offline = TRUE
+        "#,
+        owner
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE chat_members SET twin_enabled = TRUE WHERE chat_id = $1 AND user_id = $2",
+        chat_id,
+        owner
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    // Seed earlier owner message (m1) and two new peer messages (m2 replying to m1, m3 unstated story).
+    let m1_id = sqlx::query_scalar!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text, created_at) VALUES ($1, $2, 'text', $3, NOW() - INTERVAL '5 minutes') RETURNING id",
+        chat_id,
+        owner,
+        "меня вчера собака укусила, прививки на 0, 3 и 7 день"
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+
+    let m2_id = sqlx::query_scalar!(
+        "INSERT INTO messages (chat_id, sender_id, reply_to_id, kind, text, created_at) VALUES ($1, $2, $3, 'text', $4, NOW() - INTERVAL '2 seconds') RETURNING id",
+        chat_id,
+        peer,
+        m1_id,
+        "Ого! Когда следующая прививка?"
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+
+    let m3_id = sqlx::query_scalar!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text, created_at) VALUES ($1, $2, 'text', $3, NOW() - INTERVAL '1 second') RETURNING id",
+        chat_id,
+        peer,
+        "А как вообще это случилось?"
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+
+    // Capture owner-targeted WS events (TwinNeedsOwner) while keeping owner marked offline for AutoReply.
+    // Note: peer subscribes to WS to observe TypingChanged + MessageReceived.
+    let (mut peer_rx, _) = state.ws.connect(peer).await;
+
+    let incoming_dto = fetch_message_dto(&state.db, m3_id)
+        .await
+        .unwrap()
+        .expect("m3 dto");
+    process_digital_twin(&state, &incoming_dto, "А как вообще это случилось?").await;
+
+    // 1. Verify prompt formatting: role labels, reply_to snippet, Style DNA, and separated NEW incoming section.
+    let prompt_text = captured_prompt
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("LLM must have been invoked");
+    assert!(
+        prompt_text.contains("[m1] ТЫ (Amir):"),
+        "expected owner role label in prompt: {prompt_text}"
+    );
+    assert!(
+        prompt_text.contains("[m2] СОБЕСЕДНИК (Ангелина, ответ на m1"),
+        "expected peer reply-to annotation in prompt: {prompt_text}"
+    );
+    assert!(prompt_text.contains("Behavioral Style DNA"));
+    assert!(prompt_text.contains("НОВЫЕ входящие сообщения собеседника"));
+
+    // 2. Verify 2 sequential twin messages persisted with selective reply_to_id on bubble #1.
+    let twin_rows = sqlx::query!(
+        r#"
+        SELECT reply_to_id, text
+        FROM messages
+        WHERE chat_id = $1 AND sender_id = $2 AND sent_by_twin = TRUE
+        ORDER BY created_at ASC, id ASC
+        "#,
+        chat_id,
+        owner
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap();
+
+    assert_eq!(twin_rows.len(), 2, "expected 2 sequential twin bubbles");
+    assert_eq!(
+        twin_rows[0].reply_to_id,
+        Some(m2_id),
+        "first bubble must selectively target m2"
+    );
+    assert_eq!(
+        twin_rows[0].text.as_deref(),
+        Some("следующая прививка на 3-й день")
+    );
+    assert_eq!(twin_rows[1].reply_to_id, None);
+    assert_eq!(twin_rows[1].text.as_deref(), Some("потом ещё на 7-й день"));
+
+    // 3. Verify peer received both MessageReceived events and TypingChanged frames over WS.
+    let mut received_twin_msgs = 0usize;
+    let mut saw_typing = false;
+    while let Ok(Ok(ev)) = tokio::time::timeout(Duration::from_millis(100), peer_rx.recv()).await {
+        match ev {
+            ServerEvent::MessageReceived { message } if message.sent_by_twin => {
+                received_twin_msgs += 1;
+            }
+            ServerEvent::TypingChanged {
+                is_typing: true, ..
+            } => {
+                saw_typing = true;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(received_twin_msgs, 2);
+    assert!(saw_typing);
+
+    // 4. Connect owner (online -> GhostText route) and verify simultaneous TwinDraftSuggested + TwinNeedsOwner!
+    let (mut owner_rx, _) = state.ws.connect(owner).await;
+    let m4_id = sqlx::query_scalar!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', $3) RETURNING id",
+        chat_id,
+        peer,
+        "И ещё расскажи подробнее, что было?"
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    let m4_dto = fetch_message_dto(&state.db, m4_id)
+        .await
+        .unwrap()
+        .expect("m4 dto");
+    process_digital_twin(&state, &m4_dto, "И ещё расскажи подробнее, что было?").await;
+
+    let mut saw_draft = false;
+    let mut saw_needs_owner = false;
+    while let Ok(Ok(ev)) = tokio::time::timeout(Duration::from_millis(150), owner_rx.recv()).await {
+        match ev {
+            ServerEvent::TwinDraftSuggested {
+                chat_id: c,
+                suggested_text,
+            } if c == chat_id && suggested_text.contains("прививка на 3-й день") => {
+                saw_draft = true;
+            }
+            ServerEvent::TwinNeedsOwner {
+                chat_id: c,
+                message_id: m,
+                reason,
+            } if c == chat_id && m == m4_id && reason.contains("собака") => {
+                saw_needs_owner = true;
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        saw_draft,
+        "online partial answer must deliver TwinDraftSuggested"
+    );
+    assert!(
+        saw_needs_owner,
+        "partial answer with needs_owner=true must ALSO deliver TwinNeedsOwner"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn stage_d_session_digest_succeeds_when_embeddings_degraded() {
+    use async_trait::async_trait;
+    use contexta_server::ai::traits::{AiError, EmbeddingProvider};
+
+    struct DegradedEmbeddingProvider;
+
+    #[async_trait]
+    impl EmbeddingProvider for DegradedEmbeddingProvider {
+        async fn embed(&self, _text: &str) -> Result<Vec<f32>, AiError> {
+            Err(AiError::Upstream(
+                "HTTP 400: Provider returned error: DEGRADED".to_owned(),
+            ))
+        }
+    }
+
+    let (mut state, _dir) = setup_state(MockAiProvider::new()).await;
+    let (alice, _, _) = seed_user(&state, "Alice", "female").await;
+    let (bob, _, _) = seed_user(&state, "Bob", "male").await;
+    let chat_id = seed_direct_chat(&state, alice, bob).await;
+
+    // Seed an existing thread (even with NULL centroid) so the fallback recent-thread query returns it.
+    let existing_thread_id = sqlx::query_scalar!(
+        r#"
+        INSERT INTO threads (chat_id, title, summary, centroid, color_idx, message_count, last_message_at)
+        VALUES ($1, 'Подготовка релиза', 'Обсуждение сроков релиза', NULL, 2, 1, NOW() - INTERVAL '1 hour')
+        RETURNING id
+        "#,
+        chat_id
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+
+    let msg_id = sqlx::query_scalar!(
+        "INSERT INTO messages (chat_id, sender_id, kind, text) VALUES ($1, $2, 'text', $3) RETURNING id",
+        chat_id,
+        alice,
+        "Договорились выкатить релиз в пятницу в 18:00"
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+
+    let llm_mock = Arc::new(MockAiProvider::new().with_json_response(
+        "unified session digest",
+        json!({
+            "thread_assignments": [
+                {
+                    "message_id": msg_id,
+                    "thread_id": existing_thread_id
+                }
+            ],
+            "memories": [
+                {
+                    "kind": "deadline",
+                    "content": "Выкатить релиз в пятницу в 18:00",
+                    "visibility": "chat_only",
+                    "source_message_id": msg_id
+                }
+            ],
+            "relationship_updates": []
+        }),
+    ));
+    state = state.with_ai(AiServices::new(
+        Arc::new(DegradedEmbeddingProvider),
+        llm_mock.clone(),
+        llm_mock,
+        AiConfig {
+            enabled: true,
+            api_key: Some("mock-key".to_owned()),
+            ..AiConfig::default()
+        },
+    ));
+
+    // Must NOT abort when embeddings return DEGRADED!
+    digest_chat_session(&state, chat_id, vec![msg_id]).await;
+
+    let assigned_thread =
+        sqlx::query_scalar!("SELECT thread_id FROM messages WHERE id = $1", msg_id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+    assert_eq!(
+        assigned_thread,
+        Some(existing_thread_id),
+        "message must be assigned to recent thread even when embeddings are DEGRADED"
+    );
+
+    let mem_count = sqlx::query_scalar!(
+        "SELECT COUNT(*) AS \"count!\" FROM chat_memories WHERE chat_id = $1 AND source_message_id = $2",
+        chat_id,
+        msg_id
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        mem_count, 1,
+        "memory extraction must succeed even when embeddings are DEGRADED"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn stage_d_chat_info_separates_voice_messages_from_files() {
+    use contexta_common::ChatInfoDto;
+
+    let (state, _dir) = setup_state(MockAiProvider::new()).await;
+    let app = build_router(state.clone());
+
+    let (alice, alice_tok, _) = seed_user(&state, "Alice", "female").await;
+    let (bob, _, _) = seed_user(&state, "Bob", "male").await;
+    let chat_id = seed_direct_chat(&state, alice, bob).await;
+
+    // Upload 1 voice message (kind=voice) and 1 PDF file (kind=file).
+    let boundary = "----contexta-stage-d-boundary";
+    let voice_body = format!(
+        "--{boundary}\r\n\
+         Content-Disposition: form-data; name=\"kind\"\r\n\r\n\
+         voice\r\n\
+         --{boundary}\r\n\
+         Content-Disposition: form-data; name=\"duration_ms\"\r\n\r\n\
+         4200\r\n\
+         --{boundary}\r\n\
+         Content-Disposition: form-data; name=\"file\"; filename=\"934688a4-raw-voice.wav\"\r\n\
+         Content-Type: audio/wav\r\n\r\n\
+         RIFF0000WAVEfmt data1234567890\r\n\
+         --{boundary}--\r\n"
+    );
+    let voice_req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/api/v1/chats/{chat_id}/attachments"))
+        .header(AUTHORIZATION, format!("Bearer {alice_tok}"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(voice_body))
+        .unwrap();
+    let voice_resp = app.clone().oneshot(voice_req).await.unwrap();
+    assert_eq!(voice_resp.status(), StatusCode::CREATED);
+
+    let file_body = format!(
+        "--{boundary}\r\n\
+         Content-Disposition: form-data; name=\"kind\"\r\n\r\n\
+         file\r\n\
+         --{boundary}\r\n\
+         Content-Disposition: form-data; name=\"file\"; filename=\"quarterly_report.pdf\"\r\n\
+         Content-Type: application/pdf\r\n\r\n\
+         %PDF-1.4 mock report bytes\r\n\
+         --{boundary}--\r\n"
+    );
+    let file_req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/api/v1/chats/{chat_id}/attachments"))
+        .header(AUTHORIZATION, format!("Bearer {alice_tok}"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(file_body))
+        .unwrap();
+    let file_resp = app.clone().oneshot(file_req).await.unwrap();
+    assert_eq!(file_resp.status(), StatusCode::CREATED);
+
+    // Fetch GET /api/v1/chats/{id}/info and verify strict separation.
+    let (status, info_json) = send_authed_json(
+        &app,
+        Method::GET,
+        &format!("/api/v1/chats/{chat_id}/info"),
+        &alice_tok,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let info: ChatInfoDto = serde_json::from_value(info_json).expect("ChatInfoDto");
+
+    assert_eq!(
+        info.voices.len(),
+        1,
+        "expected 1 voice entry in info.voices"
+    );
+    assert_eq!(info.voices[0].mime_type, "audio/wav");
+    assert_eq!(info.voices[0].duration_ms, Some(4200));
+    assert_eq!(info.voices[0].sender_name, "Alice");
+
+    assert_eq!(
+        info.files.len(),
+        1,
+        "expected only generic PDF in info.files"
+    );
+    assert_eq!(
+        info.files[0].file_name.as_deref(),
+        Some("quarterly_report.pdf")
+    );
+    assert!(
+        !info
+            .files
+            .iter()
+            .any(|f| f.file_name.as_deref().unwrap_or_default().ends_with(".wav")),
+        "voice .wav attachments must NEVER appear in info.files"
+    );
+}

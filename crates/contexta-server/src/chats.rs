@@ -1266,5 +1266,8 @@ mod tests {
         assert_eq!(fallback.len(), 3);
         assert!(fallback[0].contains("Отчёт"));
         assert!(fallback[1].contains("Алиса"));
+
+        assert!(CATCHUP_SYSTEM_PROMPT.contains("STRICT SINGLE-LANGUAGE PURITY"));
+        assert!(CATCHUP_SYSTEM_PROMPT.contains("NEVER mix English words"));
     }
 }
