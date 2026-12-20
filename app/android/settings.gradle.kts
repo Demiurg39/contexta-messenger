@@ -24,3 +24,16 @@ plugins {
 }
 
 include(":app")
+
+// Gradle 9 requires every included subproject directory to be writable, whereas Flutter SDK
+// plugins (such as :integration_test) live in the read-only /nix/store on NixOS.
+rootProject.children.forEach { child ->
+    val dir = child.projectDir
+    if (dir.exists() && !dir.canWrite()) {
+        val writableDir = file("build/nix-plugins/${child.name}")
+        writableDir.mkdirs()
+        dir.copyRecursively(writableDir, overwrite = true)
+        writableDir.walkTopDown().forEach { it.setWritable(true) }
+        child.projectDir = writableDir
+    }
+}
