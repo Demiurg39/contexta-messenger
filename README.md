@@ -1,86 +1,78 @@
-
 # Contexta
 
-**Contexta** is a cross-platform, proactive AI messenger that structures conversations in real time, extracts actionable commitments, assists with replies in your personal tone, and protects users against scams.
+**Contexta** is a cross-platform, proactive AI messenger built with Rust, PostgreSQL (`pgvector`), and Flutter (`flutter_rust_bridge` v2). It structures conversations via a presence-driven session engine, maintains privacy-isolated three-layer memory, assists with context-accurate replies in your personal rhythm, and shields users against social-engineering scams.
 
 ---
 
-## Key Features
+## Architecture & AI Engine
 
-- **Auto-Threading:** Background semantic clustering of messages using 384-dimensional embeddings (`pgvector`), automatic topic title generation, and color coding—keeping a unified chat feed that can be filtered by thread in a single tap.
-- **Live Chat Memory:** Automatic extraction of tasks, deadlines, decisions, and key facts from ongoing conversations into a dedicated tab in the chat profile, with direct links back to source messages.
-- **Unified Hybrid Search (Global & In-Chat):**
-  - Natural language queries → semantic RAG search (`pgvector` HNSW + LLM) returning a grounded answer with clickable citations.
-  - Quoted queries (`"exact phrase"`) → classic exact-match search (`pg_trgm` / `ILIKE`).
-- **Digital Twin:** Two operating modes with a per-chat whitelist—*Ghost-text* (inline IDE-style autocomplete suggestions) and *Auto-Reply* (marked with an "Answered by Digital Twin" badge).
-- **Voice Messages with Transcription:** Automatic speech-to-text transcription displayed beneath voice notes and fed directly into threading, chat memory, and search.
-- **Two-Tier AI Anti-Fraud:**
-  - *Tier 1 (Instant Rust heuristics, active even when AI is disabled):* Flags dangerous file extensions (`.apk`, `.exe`, `.scr`, etc.) and phishing URLs from unknown contacts.
-  - *Tier 2 (LLM risk analysis):* Detects social engineering, extortion, and OTP theft attempts from non-contacts.
+- **Presence-Driven Session State Machine & Unified Session Digest:**
+  - Tracks ref-counted multi-device WebSocket presence (`is_online`, `last_seen_at`) and zero-DB-write `Typing` fan-out.
+  - Buffers messages per chat and flushes to **one Unified Session Digest LLM pass** on idle timeout (`AI_SESSION_IDLE_SECS`, reset by messages or typing), accelerated offline timeout (`AI_SESSION_OFFLINE_SECS` once all participants disconnect), or buffer cap (`AI_SESSION_MAX_MESSAGES`).
+  - Matches threads across **all chat history** (no 24-hour cutoff), keeps casual small talk uncategorized (`thread_id = NULL`), enforces strict single-language titles, and guards against force-merging unrelated topics.
+  - **Resilient Embeddings:** Supports an optional `AI_EMBEDDING_FALLBACK_MODEL` on HTTP 400 `DEGRADED` / 5xx / transient network errors. If embeddings are unavailable, the Session Digest seamlessly falls back to the 5 most recently updated Postgres threads and still runs thread assignment, memory extraction, and relationship updates.
+- **Three-Layer Memory with SQL-Enforced Secret Isolation:**
+  - **Layer 1 (`user_personas` + `twin_feedback`):** Learned writing rules, public facts, and accepted Ghost-Text examples.
+  - **Layer 2 (`relationship_contexts`):** Per-peer role, formality (`ты`/`вы`), and tone notes.
+  - **Layer 3 (`chat_memories`):** Tasks, deadlines, decisions, agreements, and facts tagged with `visibility` (`shareable` | `chat_only` | `secret`). Cross-chat queries enforce `WHERE visibility = 'shareable' AND chat_id <> $current_chat_id` strictly in PostgreSQL so `secret` and `chat_only` rows never leave the database for another chat.
+- **Gender-Aware Multi-Bubble Digital Twin & Feedback Loop:**
+  - **Simultaneous Dual-Mode Routing:** Online users receive private `Ghost-Text` drafts (`TwinDraftSuggested`); offline users (after `AI_TWIN_OFFLINE_DELAY_SECS`) send sequential `AutoReply` bubbles (`sent_by_twin = true`) with realistic typing pauses (`AI_TWIN_BURST_DELAY_MS`) and single-flight burst deduplication.
+  - **Behavioral Style DNA (Zero Extra LLM Cost):** Automatically profiles the owner's last 30 human messages (average length, multi-bubble burstiness, capitalization rate, trailing period rate, smile brackets, informal markers) and injects it into the prompt.
+  - **Context-Accurate Role Labeling & Selective `reply_to`:** Formats transcripts as `[mN] ТЫ (<owner>)` vs `[mN] СОБЕСЕДНИК (<peer>, ответ на mK "<snippet>")`, splitting history from new incoming messages and letting the Twin target specific messages with `reply_to` (up to 3 bubbles per turn).
+  - **Zero-Hallucination & Partial Handoff (`TwinNeedsOwner`):** Answers only grounded facts and emits `TwinNeedsOwner` when unstated details are requested.
+  - **Anti-Echo & Anti-Escalation Guardrails:** Never mirrors peer advice back at the peer, and immediately hands off to the owner (`replies: []`, `needs_owner: true`) if the peer is angry, annoyed, or confused.
+  - **Implicit RLHF Feedback Loop:** Records `accepted` / `edited` / `dismissed` Ghost-Text outcomes (`POST /api/v1/twin/feedback`) and runs background style reflection every 10 entries to update `user_personas.style_rules`.
+- **Unified Hybrid RAG Search:** Natural-language queries run `pgvector` HNSW + LLM grounded synthesis with clickable citations; quoted `"exact phrase"` queries run `pg_trgm` / `ILIKE` exact match.
+- **Voice Transcription & Separated Chat Info Tabs:** Automatic speech-to-text (Fish Audio) strips diarization tokens (`<|speaker:0|>`), emits `TranscriptionFailed` on invalid audio, and re-triggers Digital Twin + Session Digest on completion. Chat Info cleanly separates **Голосовые** (playable notes) from **Файлы**.
+- **On-Demand Pure-Language Catch-Up & Manual AI Controls:** `POST /api/v1/chats/{id}/catchup` summarizes unread messages in strict single-language bullets; messages support Reply, Edit, Delete, manual Pin to Memory, and Thread Unlinking.
+- **Two-Tier AI Anti-Fraud:** Tier 1 instant Rust heuristics (dangerous extensions `.apk`/`.exe`/`.scr`/... & phishing URLs, active even with `AI_ENABLED=false`) + Tier 2 LLM risk analysis for non-contacts.
 
 ---
 
-## Tech Stack
+## Tech Stack & Repository Structure
 
-- **Backend:** Rust, `axum` (REST + WebSocket + Multipart), `tokio`, `sqlx` (compile-time SQL checks + `SQLX_OFFLINE=true`), `jsonwebtoken`, `reqwest` (`rustls`).
-- **Database:** PostgreSQL 16 + `pgvector` (HNSW index, `vector(384)`) + `pg_trgm` (GIN index).
-- **AI Integration:** OpenAI-compatible HTTP client behind clean traits (`EmbeddingProvider`, `LlmProvider`, `TranscriptionProvider`), pre-configured for **OpenRouter** (NVIDIA Nemotron 3.5 + Fish Audio).
-- **Client:** Flutter (Material You, Android / iOS / Desktop) + Rust client core (`app/rust`: HTTP, auto-reconnecting WebSocket, local SQLite cache) via `flutter_rust_bridge` v2.
+- **Backend (`crates/contexta-server`):** Rust, Axum (REST + WebSocket + Multipart), Tokio, SQLx (`pgvector`, compile-time SQL checks, `SQLX_OFFLINE=true`), JWT, `reqwest` (`rustls`).
+- **Shared Contract (`crates/contexta-common`):** Single source of truth for DTOs, `ClientEvent`/`ServerEvent`, and `ContextaError`.
+- **Database:** PostgreSQL 16 + `pgvector` (`vector(384)`, HNSW index) + `pg_trgm` (GIN index).
+- **Client (`app/`):** Flutter (Material You, Android / iOS / Linux / Windows / macOS) + Rust client core (`app/rust`, `rustls`, SQLite cache, Level-0 Unicode autocomplete) via `flutter_rust_bridge` v2.
 - **Infrastructure:** NixOS Flake (`crane`, `cargo-hakari`, `cargo-nextest`, `taplo`, `cargo-deny`), Docker / Podman Compose.
-
----
-
-## Repository Structure
 
 ```text
 .
 ├── crates/
 │   ├── contexta-common/   # Shared DTOs, WebSocket events, and error types
-│   ├── contexta-server/   # Axum server, SQL migrations, AI worker, seed_demo binary
+│   ├── contexta-server/   # Axum server, SQL migrations, AI engine, seed_demo binary
 │   └── contexta-hack/     # Workspace-hack managed by cargo-hakari
 ├── app/                   # Flutter app and Rust client core (app/rust)
 ├── scripts/
-│   └── smoke_ai.sh        # Live E2E smoke test against OpenRouter APIs
+│   ├── smoke_ai.sh        # Live OpenRouter E2E smoke test
+│   └── eval_ai.sh         # 6-scenario live AI quality evaluator (Stage A–D)
 ├── .sqlx/                 # Offline SQLx metadata cache for sandboxed builds
-├── docker-compose.yml     # PostgreSQL (default) + server (full profile)
+├── docker-compose.yml     # PostgreSQL (default) + server (--profile full)
 ├── Dockerfile             # Multi-stage build for contexta-server and seed_demo
-└── flake.nix              # NixOS devShell and CI checks (nix flake check)
+└── flake.nix              # NixOS devShell and offline CI checks (nix flake check)
 ```
 
 ---
 
 ## Quick Start
 
-### Option 1: Docker / Podman (Recommended for Frontend & Demo)
+### Option 1: Docker / Podman (Full Stack)
 
-1. Create `.env` from the template:
+1. Copy the environment template and optionally add your OpenRouter key:
    ```bash
    cp .env.example .env
    ```
-   *(Optional)* To enable live AI features, add your OpenRouter key to `.env`:
-   ```env
-   AI_ENABLED=true
-   AI_BASE_URL=https://openrouter.ai/api/v1
-   AI_API_KEY=sk-or-v1-...
-   AI_CHAT_MODEL=nvidia/nemotron-3.5-lightning:free
-   AI_EMBEDDING_MODEL=nvidia/nemotron-3.5-embed-1b:free
-   AI_TRANSCRIPTION_MODEL=fish-audio/transcribe-2-pro:free
-   ```
-   > Without `AI_API_KEY`, the server still runs cleanly using `NoopAiProvider`, and Tier 1 anti-fraud heuristics remain active.
-
-2. Start PostgreSQL and the backend server:
+   > Without `AI_API_KEY`, the server runs cleanly using `NoopAiProvider` while Tier 1 Anti-Fraud heuristics remain active.
+2. Start PostgreSQL and `contexta-server`:
    ```bash
    docker compose --profile full up -d --build
    ```
-
-3. Verify the server health:
+3. Verify health and seed the Stage A–D demo dataset:
    ```bash
    curl http://127.0.0.1:8080/health
-   ```
-
-4. *(Optional)* Populate the database with demo data (3 users, chats, threads, transcribed voice notes, chat memories, and a sample fraud alert):
-   ```bash
-   docker exec server seed_demo
+   docker exec contexta-server seed_demo          # idempotent
+   docker exec contexta-server seed_demo --reset  # truncate & re-seed cleanly
    ```
 
 ### Option 2: Local Development on NixOS (DevShell)
@@ -90,46 +82,84 @@
    cp .env.example .env
    docker compose up -d
    ```
-
-2. Run migrations and start the server inside the devShell:
+2. Run migrations and seed demo data:
    ```bash
    nix develop -c sqlx migrate run --source crates/contexta-server/migrations
+   nix develop -c cargo run -p contexta-server --bin seed_demo
+   # To wipe all app tables and re-seed from scratch without dropping Docker volumes:
+   nix develop -c cargo run -p contexta-server --bin seed_demo -- --reset
+   ```
+3. Start `contexta-server` (standard or with **fast demo timers** so auto-threading and offline AutoReply trigger within seconds):
+   ```bash
+   AI_SESSION_IDLE_SECS=15 \
+   AI_SESSION_OFFLINE_SECS=10 \
+   AI_TWIN_OFFLINE_DELAY_SECS=5 \
+   AI_TWIN_BURST_DELAY_MS=1500 \
+   RUST_LOG=info \
    nix develop -c cargo run -p contexta-server
    ```
 
-3. Seed demo data (idempotent, safe to run multiple times):
-   ```bash
-   nix develop -c cargo run -p contexta-server --bin seed_demo
-   ```
+---
+
+## Demo Accounts & Seeded Test Scenarios
+
+In dev mode, `ConsoleSmsProvider` prints 6-digit OTP codes directly to the server logs (`docker compose logs -f server` or `cargo run` stdout).
+
+After running `seed_demo` (or `seed_demo --reset`), the following accounts and scenarios are ready immediately:
+
+| Account | Phone | Handle | Gender | Twin Config | What to Test |
+| --- | --- | --- | --- | --- | --- |
+| **Amir** | `+15550001001` | `@amir` | `male` | Ghost-Text + Offline AutoReply ON | Primary demo account; Style DNA, RLHF feedback examples, all 4 chats |
+| **Ангелина** | `+15550001002` | `@angelina` | `female` | Ghost-Text ON | Direct chat with Amir: 2 threads (`Защита курсовой`, `Прививки и планы`), reply quote, edited msg, 2 uncategorized small-talk msgs, playable `.wav` voice note + `slides_plan.txt` (separated **Голосовые** vs **Файлы**), 3 memories (`shareable`/`chat_only`/`secret`), partial `TwinNeedsOwner` ("как собака укусила?") |
+| **Максим** | `+15550001003` | `@maxim` | `male` | Off | Direct chat with Amir: **6 unread messages** triggering **«Что я пропустил?» (Catch-Up)** and testing cross-chat SQL isolation (`shareable` coursework defense allowed, `secret` birthday keyboard NEVER leaked) |
+| **Служба безопасности** | `+15550009999` | `@bank_security` | `unspecified` | Off | Non-contact phishing chat with active `critical` / `otp_theft` Anti-Fraud alert banner |
+
+Additionally, the group chat **«Команда Contexta»** (Amir, Ангелина, Максим) includes 2 pre-grouped threads (`Архитектура бэкенда`, `Подготовка к демо`) and 2 memories for multi-user threading and global Hybrid RAG Search.
 
 ---
 
-## Authentication & Demo Accounts
+## Environment Variables
 
-In development mode, `ConsoleSmsProvider` is used—no real SMS messages are sent, and **OTP codes are printed directly to the server logs** (`docker compose logs -f server` or `cargo run` stdout).
-
-After running `seed_demo`, the following test accounts are available:
-- `+15550001001`
-- `+15550001002`
-- `+15550009999`
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DATABASE_URL` | *(required)* | PostgreSQL connection URL (with `pgvector` & `pg_trgm`) |
+| `JWT_SECRET` | *(required, ≥16 chars)* | HMAC signing secret for JWT access tokens |
+| `BIND_ADDR` | `0.0.0.0:3000` | HTTP/WebSocket bind address (`8080` in Docker Compose) |
+| `STORAGE_DIR` | `./data/storage` | Local directory for avatars, attachments, and WAV voice notes |
+| `AI_ENABLED` | `false` | Master toggle (`false` or missing key uses `NoopAiProvider`) |
+| `AI_BASE_URL` | `https://openrouter.ai/api/v1` | OpenAI-compatible API base URL |
+| `AI_API_KEY` | *(optional)* | API key for OpenRouter / OpenAI-compatible provider |
+| `AI_CHAT_MODEL` | `nvidia/nemotron-3.5-lightning:free` | LLM model for Digest, Twin, RAG, Catch-Up, and Tier 2 Anti-Fraud |
+| `AI_EMBEDDING_MODEL` | `nvidia/nemotron-3.5-embed-1b:free` | Primary embedding model (truncated/normalized to 384 dims) |
+| `AI_EMBEDDING_FALLBACK_MODEL` | *(optional)* | Fallback embedding model used on HTTP 400 `DEGRADED` / 5xx / network errors |
+| `AI_TRANSCRIPTION_MODEL` | `fish-audio/transcribe-2-pro:free` | Speech-to-text model for voice notes |
+| `AI_THREAD_SIMILARITY_THRESHOLD` | `0.55` | Cosine similarity baseline for vector thread retrieval |
+| `AI_MEMORY_BATCH_SIZE` | `5` | Legacy memory batch threshold |
+| `AI_SESSION_IDLE_SECS` | `300` | Inactivity window (s) before flushing chat session to Unified Digest |
+| `AI_SESSION_OFFLINE_SECS` | `120` | Accelerated flush delay (s) once all chat members go offline |
+| `AI_SESSION_MAX_MESSAGES` | `15` | Immediate flush cap for buffered messages per chat |
+| `AI_TWIN_DEBOUNCE_SECS` | `4` | Burst debounce window (s) per `(chat_id, user_id)` |
+| `AI_TWIN_OFFLINE_DELAY_SECS` | `120` | Grace period (s) after disconnect before offline AutoReply fires |
+| `AI_TWIN_BURST_DELAY_MS` | `1800` | Natural typing pause (ms) between consecutive multi-bubble AutoReplies |
 
 ---
 
-## Testing & Quality Checks
+## Testing & Verification
 
-- **All Rust tests (including live PostgreSQL integration tests):**
+- **All workspace Rust tests (unit + live PostgreSQL integration tests):**
   ```bash
   nix develop -c cargo nextest run --workspace --run-ignored all
   ```
-- **Full offline Nix sandbox verification** (`clippy`, `fmt`, `toml-fmt`, `doc`, `deny`, `audit`, `hakari`, `nextest`):
+- **Offline Nix sandbox check** (`clippy --deny warnings`, `fmt`, `toml-fmt`, `doc`, `deny`, `audit`, `hakari`, `nextest`):
   ```bash
   nix flake check
   ```
-- **Live E2E AI smoke test** (requires a running server with `AI_ENABLED=true`):
+- **Live OpenRouter E2E smoke & 6-scenario AI evaluator** (requires running server with `AI_ENABLED=true`):
   ```bash
   ./scripts/smoke_ai.sh
+  ./scripts/eval_ai.sh
   ```
-- **After modifying SQL queries or migrations:**
+- **After modifying SQL migrations or `sqlx::query*!` macros:**
   ```bash
   nix develop -c sqlx migrate run --source crates/contexta-server/migrations
   nix develop -c cargo sqlx prepare --workspace -- --all-targets
@@ -141,4 +171,4 @@ After running `seed_demo`, the following test accounts are available:
   nix develop -c taplo fmt --config ./taplo.toml
   ```
 
-For Flutter client setup, Rust core bindings, and mock/live switching, see [`app/README.md`](app/README.md).
+For Flutter client features, platform run instructions (Linux, Windows, Android), and FRB codegen, see [`app/README.md`](app/README.md).
