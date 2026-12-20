@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        TRUNCATE TABLE\n            blocked_users,\n            twin_feedback,\n            relationship_contexts,\n            user_personas,\n            attachments,\n            device_tokens,\n            fraud_alerts,\n            twin_settings,\n            chat_memories,\n            messages,\n            threads,\n            chat_members,\n            chats,\n            contacts,\n            otp_codes,\n            users\n        RESTART IDENTITY CASCADE\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9da8b4f696624c35a3a80cd79f30bf07a5a596bd0c731873a9e0c90fd97501e6"
+}

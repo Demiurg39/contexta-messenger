@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO attachments (id, chat_id, uploader_id, message_id, storage_key, file_name, mime_type, size_bytes, duration_ms)\n        VALUES ($1, $2, $3, $4, $5, 'defense_checklist.wav', 'audio/wav', $6, 1000)\n        ON CONFLICT (id) DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "83246786fbf30680d408fea9f004007de96ed4b6430adcb532070008c70f320a"
+}

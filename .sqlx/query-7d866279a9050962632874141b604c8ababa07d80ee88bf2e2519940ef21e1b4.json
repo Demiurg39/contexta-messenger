@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO chat_memories (id, chat_id, source_message_id, kind, content, visibility, is_done, due_at, created_by)\n            VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7, $8)\n            ON CONFLICT (id) DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d866279a9050962632874141b604c8ababa07d80ee88bf2e2519940ef21e1b4"
+}

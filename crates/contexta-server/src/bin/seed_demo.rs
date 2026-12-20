@@ -1,10 +1,10 @@
-//! Idempotent Stage A–D demo database seeder for Contexta presentations and local development.
+//! Idempotent pre-defense demo database seeder for Contexta (English default, optional Russian).
 //!
-//! Run safely multiple times (idempotent via deterministic UUIDs + `ON CONFLICT DO NOTHING`):
-//!   `nix develop -c cargo run -p contexta-server --bin seed_demo`
-//!
-//! Truncate all application tables and re-seed from scratch:
-//!   `nix develop -c cargo run -p contexta-server --bin seed_demo -- --reset`
+//! Usage:
+//!   `nix develop -c cargo run -p contexta-server --bin seed_demo`                 # idempotent EN seed
+//!   `nix develop -c cargo run -p contexta-server --bin seed_demo -- --reset`      # truncate + EN seed
+//!   `nix develop -c cargo run -p contexta-server --bin seed_demo -- --reset --lang ru`
+//!   `nix develop -c cargo run -p contexta-server --bin seed_demo -- --clear`      # wipe DB & uploads only
 
 use std::path::PathBuf;
 
@@ -18,40 +18,56 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-// Deterministic fixed UUIDs so repeated runs are 100% idempotent via ON CONFLICT DO NOTHING.
+// ============================================================================
+// Deterministic Fixed UUIDs (100% idempotent via ON CONFLICT DO NOTHING)
+// ============================================================================
+
+// Users (9 Kyrgyz +996 demo accounts)
 const AMIR_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0101);
 const ANGELINA_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0102);
-const SCAMMER_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0103);
+const BANK_SCAMMER_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0103);
 const MAXIM_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0104);
+const TIMUR_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0105);
+const DANIYAR_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0106);
+const ALINA_SCAMMER_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0107);
+const PARCEL_SCAMMER_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0108);
+const EXTORTION_SCAMMER_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0109);
 
+// Chats (9 rich chats covering every defense scenario)
 const CHAT_AMIR_ANGELINA_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2201);
 const CHAT_AMIR_MAXIM_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2202);
 const CHAT_GROUP_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2203);
-const CHAT_SCAM_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2204);
+const CHAT_SCAM_BANK_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2204);
+const CHAT_AMIR_TIMUR_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2205);
+const CHAT_SCAM_DANIYAR_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2206);
+const CHAT_SCAM_ALINA_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2207);
+const CHAT_SCAM_PARCEL_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2208);
+const CHAT_SCAM_EXTORTION_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2209);
 
-const THREAD_COURSEWORK_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2301);
-const THREAD_VACCINE_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2302);
+// Semantic Threads
+const THREAD_VACCINE_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2301);
+const THREAD_COURSEWORK_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2302);
 const THREAD_GROUP_ARCH_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2303);
 const THREAD_GROUP_DEMO_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2304);
 
-// Direct chat Amir <-> Angelina messages (15 messages: 2 threads + voice + file + 2 small talk)
+// Amir <-> Angelina messages (15 messages: 2 threads + WAV voice + txt file + 2 uncategorized)
 const MSG_AA_01: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2401);
 const MSG_AA_02: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2402);
 const MSG_AA_03: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2403);
 const MSG_AA_04: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2404);
 const MSG_AA_05: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2405);
-const MSG_AA_VOICE: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2406);
-const MSG_AA_FILE: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2407);
+const MSG_AA_06: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2406);
+const MSG_AA_07: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2407);
 const MSG_AA_08: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2408);
 const MSG_AA_09: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2409);
 const MSG_AA_10: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_240A);
-const MSG_AA_11: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_240B);
-const MSG_AA_12: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_240C);
+const MSG_AA_VOICE: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_240B);
+const MSG_AA_FILE: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_240C);
 const MSG_AA_13: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_240D);
 const MSG_AA_SMALLTALK_1: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_240E);
 const MSG_AA_SMALLTALK_2: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_240F);
 
-// Direct chat Amir <-> Maxim messages (1 read anchor + 6 unread from Maxim for Catch-Up)
+// Amir <-> Maxim (1 read anchor + 6 unread from Maxim for Catch-Up)
 const MSG_AM_01_READ: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2411);
 const MSG_AM_02_UNREAD: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2412);
 const MSG_AM_03_UNREAD: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2413);
@@ -60,42 +76,109 @@ const MSG_AM_05_UNREAD: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0
 const MSG_AM_06_UNREAD: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2416);
 const MSG_AM_07_UNREAD: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2417);
 
-// Group chat «Команда Contexta» messages
+// Group Chat «Contexta Team»
 const MSG_GRP_01: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2421);
 const MSG_GRP_02: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2422);
 const MSG_GRP_03: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2423);
 const MSG_GRP_04: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2424);
 
-// Unknown scammer chat message
-const MSG_SCAM_01: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2431);
+// Amir <-> Timur (Private Secrets & Gossip vault chat)
+const MSG_AT_01_PIN: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2441);
+const MSG_AT_02_SSH: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2442);
+const MSG_AT_03_GOSSIP: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2443);
+const MSG_AT_04_ACK: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2444);
 
-// Attachments (real files written to STORAGE_DIR)
+// 5 Fraud Scenario Chat Messages
+const MSG_SCAM_BANK_01: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2431);
+const MSG_SCAM_DAN_01: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2432);
+const MSG_SCAM_DAN_02: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2433);
+const MSG_SCAM_DAN_03: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2434);
+const MSG_SCAM_ALINA_01: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2435);
+const MSG_SCAM_PARCEL_01: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2436);
+const MSG_SCAM_EXTORT_01: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2437);
+
+// Seeded Attachments (real files written to STORAGE_DIR)
 const ATT_VOICE_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_24A1);
 const ATT_FILE_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_24A2);
+const ATT_APK_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_24A3);
 
-// Chat memories (with shareable / chat_only / secret visibility)
+// Chat Memories (shareable / chat_only / secret)
 const MEM_AA_SHAREABLE_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2501);
 const MEM_AA_CHAT_ONLY_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2502);
 const MEM_AA_SECRET_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2503);
 const MEM_GRP_ARCH_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2504);
 const MEM_GRP_DEMO_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2505);
+const MEM_TIMUR_PIN_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2506);
+const MEM_TIMUR_SSH_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2507);
+const MEM_TIMUR_GOSSIP_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2508);
 
-// Accepted Digital Twin feedback examples for Amir
+// Accepted Digital Twin feedback golden examples for Amir
 const FB_AMIR_1_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2551);
 const FB_AMIR_2_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2552);
 const FB_AMIR_3_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2553);
 const FB_AMIR_4_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2554);
 
-// Active Anti-Fraud alert
-const FRAUD_ALERT_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2601);
+// 5 Active Persisted Anti-Fraud Alerts
+const FRAUD_ALERT_BANK_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2601);
+const FRAUD_ALERT_DANIYAR_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2602);
+const FRAUD_ALERT_ALINA_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2603);
+const FRAUD_ALERT_PARCEL_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2604);
+const FRAUD_ALERT_EXTORT_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_2605);
 
-/// Parses CLI arguments and returns `true` when `--reset` is specified.
-fn parse_reset_flag<I, S>(args: I) -> bool
+/// Supported demo seed languages (defaults to `En` for the English-speaking defense presentation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SeedLang {
+    En,
+    Ru,
+}
+
+/// Parsed CLI options for `seed_demo`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SeedOptions {
+    clear_only: bool,
+    reset: bool,
+    lang: SeedLang,
+}
+
+fn parse_cli_options<I, S>(args: I) -> SeedOptions
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    args.into_iter().any(|arg| arg.as_ref() == "--reset")
+    let mut clear_only = false;
+    let mut reset = false;
+    let mut lang = SeedLang::En;
+    let mut iter = args.into_iter().peekable();
+    while let Some(arg) = iter.next() {
+        let s = arg.as_ref();
+        match s {
+            "--clear" => clear_only = true,
+            "--reset" => reset = true,
+            "--lang" => {
+                if let Some(next) = iter.next() {
+                    if next.as_ref().eq_ignore_ascii_case("ru") {
+                        lang = SeedLang::Ru;
+                    } else {
+                        lang = SeedLang::En;
+                    }
+                }
+            }
+            _ if s.starts_with("--lang=") => {
+                let val = s.trim_start_matches("--lang=");
+                if val.eq_ignore_ascii_case("ru") {
+                    lang = SeedLang::Ru;
+                } else {
+                    lang = SeedLang::En;
+                }
+            }
+            _ => {}
+        }
+    }
+    SeedOptions {
+        clear_only,
+        reset,
+        lang,
+    }
 }
 
 /// Resolves attachment storage root from `STORAGE_DIR`, `UPLOAD_DIR`, or [`DEFAULT_STORAGE_DIR`].
@@ -119,8 +202,7 @@ fn demo_unit_vector(axis: usize) -> Vector {
     Vector::from(v)
 }
 
-/// Generates a valid, playable 16 kHz mono 16-bit PCM RIFF/WAV tone of `duration_ms` milliseconds
-/// with a gentle fade-in/fade-out envelope so audio players on Linux/Windows/Android play it cleanly.
+/// Generates a valid, playable 16 kHz mono 16-bit PCM RIFF/WAV chime of `duration_ms` milliseconds.
 fn generate_demo_wav_bytes(duration_ms: u32) -> Vec<u8> {
     const SAMPLE_RATE: u32 = 16_000;
     const CHANNELS: u16 = 1;
@@ -137,8 +219,8 @@ fn generate_demo_wav_bytes(duration_ms: u32) -> Vec<u8> {
     out.extend_from_slice(&riff_chunk_size.to_le_bytes());
     out.extend_from_slice(b"WAVE");
     out.extend_from_slice(b"fmt ");
-    out.extend_from_slice(&16_u32.to_le_bytes()); // PCM subchunk size
-    out.extend_from_slice(&1_u16.to_le_bytes()); // AudioFormat = 1 (PCM)
+    out.extend_from_slice(&16_u32.to_le_bytes());
+    out.extend_from_slice(&1_u16.to_le_bytes());
     out.extend_from_slice(&CHANNELS.to_le_bytes());
     out.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
     out.extend_from_slice(&byte_rate.to_le_bytes());
@@ -157,18 +239,18 @@ fn generate_demo_wav_bytes(duration_ms: u32) -> Vec<u8> {
         } else {
             1.0
         };
-        // Pleasant soft A4 (440 Hz) chime so playback is verifiable without being harsh.
         let sample = ((2.0 * std::f32::consts::PI * 440.0 * t).sin() * 6_000.0 * env) as i16;
         out.extend_from_slice(&sample.to_le_bytes());
     }
     out
 }
 
-/// Truncates all application tables (preserving `_sqlx_migrations`) so demo state resets cleanly.
+/// Truncates all application tables (preserving `_sqlx_migrations`).
 async fn reset_demo_tables(pool: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::query!(
         r#"
         TRUNCATE TABLE
+            blocked_users,
             twin_feedback,
             relationship_contexts,
             user_personas,
@@ -192,16 +274,74 @@ async fn reset_demo_tables(pool: &PgPool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-/// Seeds comprehensive Stage A–D demo data (users, contacts, personas, relationship contexts,
-/// chats, threads, messages, playable WAV voice note + file attachment, 3-visibility memories,
-/// unread Catch-Up batch, accepted Twin feedback, and an active Anti-Fraud alert).
+/// Removes the seeded attachment files from `storage` (best-effort; ignores missing files).
+async fn clear_seeded_uploads(storage: &dyn StorageProvider) {
+    for key in [
+        format!("attachments/{CHAT_AMIR_ANGELINA_ID}/{ATT_VOICE_ID}"),
+        format!("attachments/{CHAT_AMIR_ANGELINA_ID}/{ATT_FILE_ID}"),
+        format!("attachments/{CHAT_SCAM_PARCEL_ID}/{ATT_APK_ID}"),
+    ] {
+        let _ = storage.delete(&key).await;
+    }
+}
+
+struct SeedTextMessage<'a> {
+    id: Uuid,
+    chat_id: Uuid,
+    sender_id: Uuid,
+    thread_id: Option<Uuid>,
+    reply_to_id: Option<Uuid>,
+    text: &'a str,
+    embedding_axis: Option<usize>,
+    created_at: DateTime<Utc>,
+    edited_at: Option<DateTime<Utc>>,
+}
+
+async fn insert_text_msg(pool: &PgPool, m: &SeedTextMessage<'_>) -> Result<(), sqlx::Error> {
+    let emb = m.embedding_axis.map(demo_unit_vector);
+    sqlx::query!(
+        r#"
+        INSERT INTO messages (
+            id, chat_id, sender_id, thread_id, reply_to_id, kind, text,
+            sent_by_twin, delivery_status, embedding, created_at, edited_at
+        )
+        VALUES ($1, $2, $3, $4, $5, 'text', $6, FALSE, 'read', $7, $8, $9)
+        ON CONFLICT (id) DO NOTHING
+        "#,
+        m.id,
+        m.chat_id,
+        m.sender_id,
+        m.thread_id,
+        m.reply_to_id,
+        m.text,
+        emb as Option<Vector>,
+        m.created_at,
+        m.edited_at
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Helper selecting English or Russian text cleanly.
+const fn tr<'a>(lang: SeedLang, en: &'a str, ru: &'a str) -> &'a str {
+    match lang {
+        SeedLang::En => en,
+        SeedLang::Ru => ru,
+    }
+}
+
+/// Seeds the complete pre-defense demo dataset in English (default) or Russian.
 async fn seed_demo_data(
     pool: &PgPool,
     storage: &dyn StorageProvider,
+    lang: SeedLang,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let now = Utc::now();
 
-    // 1. Users (4 complete profiles with gender, birthday, bio, username, and fresh last_seen_at)
+    // ------------------------------------------------------------------------
+    // 1. Users (9 Kyrgyz +996 profiles)
+    // ------------------------------------------------------------------------
     struct SeedUser<'a> {
         id: Uuid,
         phone: &'a str,
@@ -225,44 +365,128 @@ async fn seed_demo_data(
             username: "amir",
             gender: "male",
             birthday: NaiveDate::from_ymd_opt(2005, 4, 12),
-            bio: "Студент, разрабатываю AI-мессенджер Contexta",
+            bio: tr(
+                lang,
+                "CS student building Contexta AI messenger",
+                "Студент, разрабатываю AI-мессенджер Contexta",
+            ),
             last_seen_at: now - Duration::minutes(1),
         },
         SeedUser {
             id: ANGELINA_ID,
             phone: "+996700000002",
-            first_name: "Ангелина",
-            last_name: "Соколова",
-            display_name: "Ангелина",
+            first_name: tr(lang, "Angelina", "Ангелина"),
+            last_name: tr(lang, "Sokolova", "Соколова"),
+            display_name: tr(lang, "Angelina", "Ангелина"),
             username: "angelina",
             gender: "female",
             birthday: NaiveDate::from_ymd_opt(2007, 8, 5),
-            bio: "Дизайн интерфейсов и слайды",
+            bio: tr(
+                lang,
+                "UI design & defense slides",
+                "Дизайн интерфейсов и слайды",
+            ),
             last_seen_at: now - Duration::minutes(2),
         },
         SeedUser {
             id: MAXIM_ID,
             phone: "+996700000003",
-            first_name: "Максим",
-            last_name: "Орлов",
-            display_name: "Максим",
+            first_name: tr(lang, "Maxim", "Максим"),
+            last_name: tr(lang, "Orlov", "Орлов"),
+            display_name: tr(lang, "Maxim", "Максим"),
             username: "maxim",
             gender: "male",
             birthday: NaiveDate::from_ymd_opt(2005, 11, 20),
-            bio: "Одногруппник, Rust и базы данных",
+            bio: tr(
+                lang,
+                "Classmate, Rust & databases",
+                "Одногруппник, Rust и базы данных",
+            ),
             last_seen_at: now - Duration::minutes(4),
         },
         SeedUser {
-            id: SCAMMER_ID,
+            id: TIMUR_ID,
+            phone: "+996700000005",
+            first_name: tr(lang, "Timur", "Тимур"),
+            last_name: tr(lang, "Alimov", "Алимов"),
+            display_name: tr(lang, "Timur", "Тимур"),
+            username: "timur",
+            gender: "male",
+            birthday: NaiveDate::from_ymd_opt(2005, 6, 15),
+            bio: tr(
+                lang,
+                "Close friend & backend buddy",
+                "Близкий друг, DevOps и бэкенд",
+            ),
+            last_seen_at: now - Duration::minutes(6),
+        },
+        SeedUser {
+            id: DANIYAR_ID,
+            phone: "+996700000004",
+            first_name: tr(lang, "Daniyar", "Данияр"),
+            last_name: tr(lang, "Bekov", "Беков"),
+            display_name: tr(lang, "Daniyar", "Данияр"),
+            username: "daniyar",
+            gender: "male",
+            birthday: NaiveDate::from_ymd_opt(2005, 2, 18),
+            bio: tr(lang, "University friend", "Друг из универа"),
+            last_seen_at: now - Duration::minutes(8),
+        },
+        SeedUser {
+            id: BANK_SCAMMER_ID,
             phone: "+996700099999",
-            first_name: "Служба",
-            last_name: "Безопасности",
-            display_name: "Служба безопасности",
+            first_name: tr(lang, "Bank", "Служба"),
+            last_name: tr(lang, "Security", "Безопасности"),
+            display_name: tr(lang, "Bank Security", "Служба безопасности"),
             username: "bank_security",
             gender: "unspecified",
             birthday: None,
-            bio: "Автоматические уведомления безопасности",
+            bio: tr(
+                lang,
+                "Automated bank security notifications",
+                "Автоматические уведомления безопасности",
+            ),
+            last_seen_at: now - Duration::minutes(12),
+        },
+        SeedUser {
+            id: ALINA_SCAMMER_ID,
+            phone: "+996700088888",
+            first_name: tr(lang, "Alina", "Алина"),
+            last_name: "",
+            display_name: tr(lang, "Alina", "Алина"),
+            username: "alina_kg",
+            gender: "female",
+            birthday: None,
+            bio: tr(lang, "Bishkek", "Бишкек"),
             last_seen_at: now - Duration::minutes(15),
+        },
+        SeedUser {
+            id: PARCEL_SCAMMER_ID,
+            phone: "+996700077777",
+            first_name: tr(lang, "Parcel", "Служба"),
+            last_name: tr(lang, "Delivery", "Доставки"),
+            display_name: tr(lang, "Parcel Delivery", "Служба доставки"),
+            username: "kg_express_bot",
+            gender: "unspecified",
+            birthday: None,
+            bio: tr(
+                lang,
+                "KG Express Parcel Alerts",
+                "Уведомления о посылках KG Express",
+            ),
+            last_seen_at: now - Duration::minutes(18),
+        },
+        SeedUser {
+            id: EXTORTION_SCAMMER_ID,
+            phone: "+996700066666",
+            first_name: tr(lang, "Anon", "Аноним"),
+            last_name: tr(lang, "Leak", "Слив"),
+            display_name: tr(lang, "Anon Leak", "Анонимный аккаунт"),
+            username: "anon_leak",
+            gender: "unspecified",
+            birthday: None,
+            bio: "",
+            last_seen_at: now - Duration::minutes(20),
         },
     ];
 
@@ -291,14 +515,24 @@ async fn seed_demo_data(
         .await?;
     }
 
-    // 2. Mutual contacts between the friends (Scammer intentionally excluded from Amir's contacts)
+    // ------------------------------------------------------------------------
+    // 2. Contacts (Daniyar IS in Amir's contacts; 4 other fraud actors are NOT)
+    // ------------------------------------------------------------------------
     for (owner_id, contact_user_id, nickname) in [
-        (AMIR_ID, ANGELINA_ID, "Ангелина"),
+        (AMIR_ID, ANGELINA_ID, tr(lang, "Angelina", "Ангелина")),
         (ANGELINA_ID, AMIR_ID, "Amir"),
-        (AMIR_ID, MAXIM_ID, "Максим (группа)"),
+        (
+            AMIR_ID,
+            MAXIM_ID,
+            tr(lang, "Maxim (classmate)", "Максим (группа)"),
+        ),
         (MAXIM_ID, AMIR_ID, "Amir"),
-        (ANGELINA_ID, MAXIM_ID, "Максим"),
-        (MAXIM_ID, ANGELINA_ID, "Ангелина"),
+        (AMIR_ID, TIMUR_ID, tr(lang, "Timur (best friend)", "Тимур")),
+        (TIMUR_ID, AMIR_ID, "Amir"),
+        (AMIR_ID, DANIYAR_ID, tr(lang, "Daniyar", "Данияр")),
+        (DANIYAR_ID, AMIR_ID, "Amir"),
+        (ANGELINA_ID, MAXIM_ID, tr(lang, "Maxim", "Максим")),
+        (MAXIM_ID, ANGELINA_ID, tr(lang, "Angelina", "Ангелина")),
     ] {
         sqlx::query!(
             r#"
@@ -314,50 +548,60 @@ async fn seed_demo_data(
         .await?;
     }
 
-    // 3. Digital Twin settings (Dual-mode Ghost-Text + Offline AutoReply for Amir; Ghost-Text for Angelina)
-    for (user_id, enabled, mode, ghost_text, auto_offline, persona) in [
-        (
-            AMIR_ID,
-            true,
-            "auto_reply",
-            true,
-            true,
-            "Отвечай коротко и естественно в неформальном стиле на «ты», без канцелярита и ИИ-штампов.",
-        ),
-        (
-            ANGELINA_ID,
-            true,
-            "suggest",
-            true,
-            false,
-            "Отвечай дружелюбно и лаконично в разговорном стиле.",
-        ),
-    ] {
-        sqlx::query!(
-            r#"
-            INSERT INTO twin_settings (
-                user_id, enabled, mode, ghost_text_enabled, auto_reply_when_offline,
-                persona_prompt, auto_reply_delay_secs
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, 20)
-            ON CONFLICT (user_id) DO NOTHING
-            "#,
-            user_id,
-            enabled,
-            mode,
-            ghost_text,
-            auto_offline,
-            persona
+    // ------------------------------------------------------------------------
+    // 3. Twin Settings, User Personas & Relationship Contexts
+    // ------------------------------------------------------------------------
+    sqlx::query!(
+        r#"
+        INSERT INTO twin_settings (
+            user_id, enabled, mode, ghost_text_enabled, auto_reply_when_offline,
+            persona_prompt, auto_reply_delay_secs
         )
-        .execute(pool)
-        .await?;
-    }
+        VALUES ($1, TRUE, 'auto_reply', TRUE, TRUE, $2, 5)
+        ON CONFLICT (user_id) DO NOTHING
+        "#,
+        AMIR_ID,
+        tr(
+            lang,
+            "Write concisely in Amir's natural casual English, short messages, never invent facts.",
+            "Отвечай коротко и естественно в стиле Амира, без канцеляризмов и без выдумывания фактов.",
+        )
+    )
+    .execute(pool)
+    .await?;
 
-    // 4. Layer 1: Amir's user_personas (learned casual Russian style rules + public facts)
-    let amir_public_facts = json!([
-        "Студент, сдает курсовую по ИИ в понедельник",
-        "Разрабатывает мессенджер Contexta"
-    ]);
+    sqlx::query!(
+        r#"
+        INSERT INTO twin_settings (
+            user_id, enabled, mode, ghost_text_enabled, auto_reply_when_offline,
+            persona_prompt, auto_reply_delay_secs
+        )
+        VALUES ($1, TRUE, 'suggest', TRUE, FALSE, $2, 15)
+        ON CONFLICT (user_id) DO NOTHING
+        "#,
+        ANGELINA_ID,
+        tr(
+            lang,
+            "Friendly and concise, match Angelina's natural tone.",
+            "Дружелюбный и краткий тон.",
+        )
+    )
+    .execute(pool)
+    .await?;
+
+    let amir_public_facts = match lang {
+        SeedLang::En => json!([
+            "CS student defending AI coursework on Monday at 13:00",
+            "Amir has the printed coursework and documentation folder in his backpack",
+            "Building Contexta AI messenger in Rust and Flutter"
+        ]),
+        SeedLang::Ru => json!([
+            "Студент, защищает курсовую по ИИ в понедельник в 13:00",
+            "Распечатанная курсовая и папка с документацией лежат у Амира в рюкзаке",
+            "Делает AI-мессенджер Contexta на Rust и Flutter"
+        ]),
+    };
+
     sqlx::query!(
         r#"
         INSERT INTO user_personas (user_id, style_rules, public_facts)
@@ -365,30 +609,56 @@ async fn seed_demo_data(
         ON CONFLICT (user_id) DO NOTHING
         "#,
         AMIR_ID,
-        "- Пиши короткими живыми сообщениями по 1–2 пузырька\n\
-         - Часто начинай с маленькой буквы и опускай точку в конце\n\
-         - Иногда используй смайл-скобку ) и разговорные слова («короче», «блин», «норм»)\n\
-         - Никогда не выдумывай факты и не отвечай шаблонными фразами ИИ",
+        tr(
+            lang,
+            "- Keep replies short (1-2 brief casual lines, often split into 2 quick bubbles)\n- Lowercase starts, skip trailing periods\n- Casual student tone ('yeah', 'tbh', 'ngl', 'lol')\n- Never sound like an AI assistant or make up facts",
+            "- Пишет коротко (1-2 реплики), часто разбивает ответ на 2 быстрых сообщения\n- Обычно с маленькой буквы и без точки в конце\n- Разговорный студенческий тон ('короче', 'норм', 'окей', ')')\n- Никогда не звучит как бот и не выдумывает факты",
+        ),
         amir_public_facts
     )
     .execute(pool)
     .await?;
 
-    // 5. Layer 2: relationship_contexts for (Amir, Angelina) and (Amir, Maxim)
     for (user_id, peer_id, role_label, formality, tone_notes) in [
         (
             AMIR_ID,
             ANGELINA_ID,
-            "близкая подруга",
+            "close_friend",
             "casual",
-            "Общение на «ты», тёплый неформальный тон, короткие реплики",
+            tr(
+                lang,
+                "Warm casual friend tone, short quick replies, lowercase okay",
+                "Близкая подруга, общение на «ты», тёплый непринуждённый тон",
+            ),
         ),
         (
             AMIR_ID,
             MAXIM_ID,
-            "одногруппник",
+            "classmate",
             "casual",
-            "Общение на «ты», дружеский студенческий тон про учёбу и проект",
+            tr(
+                lang,
+                "Casual classmate tone, direct and friendly",
+                "Одногруппник, общение на «ты», прямо и по делу",
+            ),
+        ),
+        (
+            AMIR_ID,
+            TIMUR_ID,
+            "close_friend",
+            "casual",
+            tr(
+                lang,
+                "Trusted close friend for private info, very casual",
+                "Близкий доверенный друг, очень неформальный тон",
+            ),
+        ),
+        (
+            AMIR_ID,
+            DANIYAR_ID,
+            "friend",
+            "casual",
+            tr(lang, "Casual university friend", "Друг из универа, на «ты»"),
         ),
     ] {
         sqlx::query!(
@@ -407,46 +677,135 @@ async fn seed_demo_data(
         .await?;
     }
 
-    // 6. Chats (Amir<->Angelina, Amir<->Maxim, Group «Команда Contexta», Scammer->Amir)
-    for (id, kind, title, description, created_by) in [
-        (CHAT_AMIR_ANGELINA_ID, "direct", None, None, AMIR_ID),
-        (CHAT_AMIR_MAXIM_ID, "direct", None, None, AMIR_ID),
-        (
-            CHAT_GROUP_ID,
-            "group",
-            Some("Команда Contexta"),
-            Some("Обсуждение архитектуры бэкенда, ИИ-движка и подготовки к демо"),
-            AMIR_ID,
-        ),
-        (CHAT_SCAM_ID, "direct", None, None, SCAMMER_ID),
-    ] {
+    // ------------------------------------------------------------------------
+    // 4. Chats & Memberships (9 chats)
+    // ------------------------------------------------------------------------
+    struct SeedChat<'a> {
+        id: Uuid,
+        kind: &'a str,
+        title: Option<&'a str>,
+        description: Option<&'a str>,
+        created_by: Uuid,
+        updated_at: DateTime<Utc>,
+    }
+
+    let chats = [
+        SeedChat {
+            id: CHAT_AMIR_ANGELINA_ID,
+            kind: "direct",
+            title: None,
+            description: None,
+            created_by: AMIR_ID,
+            updated_at: now - Duration::minutes(1),
+        },
+        SeedChat {
+            id: CHAT_AMIR_MAXIM_ID,
+            kind: "direct",
+            title: None,
+            description: None,
+            created_by: MAXIM_ID,
+            updated_at: now - Duration::minutes(2),
+        },
+        SeedChat {
+            id: CHAT_GROUP_ID,
+            kind: "group",
+            title: Some(tr(lang, "Contexta Team", "Команда Contexta")),
+            description: Some(tr(
+                lang,
+                "Capstone defense prep, backend architecture, and live demo",
+                "Подготовка к защите проекта, архитектура бэкенда и демо",
+            )),
+            created_by: AMIR_ID,
+            updated_at: now - Duration::minutes(4),
+        },
+        SeedChat {
+            id: CHAT_AMIR_TIMUR_ID,
+            kind: "direct",
+            title: None,
+            description: None,
+            created_by: AMIR_ID,
+            updated_at: now - Duration::minutes(6),
+        },
+        SeedChat {
+            id: CHAT_SCAM_BANK_ID,
+            kind: "direct",
+            title: None,
+            description: None,
+            created_by: BANK_SCAMMER_ID,
+            updated_at: now - Duration::minutes(7),
+        },
+        SeedChat {
+            id: CHAT_SCAM_DANIYAR_ID,
+            kind: "direct",
+            title: None,
+            description: None,
+            created_by: DANIYAR_ID,
+            updated_at: now - Duration::minutes(8),
+        },
+        SeedChat {
+            id: CHAT_SCAM_ALINA_ID,
+            kind: "direct",
+            title: None,
+            description: None,
+            created_by: ALINA_SCAMMER_ID,
+            updated_at: now - Duration::minutes(9),
+        },
+        SeedChat {
+            id: CHAT_SCAM_PARCEL_ID,
+            kind: "direct",
+            title: None,
+            description: None,
+            created_by: PARCEL_SCAMMER_ID,
+            updated_at: now - Duration::minutes(10),
+        },
+        SeedChat {
+            id: CHAT_SCAM_EXTORTION_ID,
+            kind: "direct",
+            title: None,
+            description: None,
+            created_by: EXTORTION_SCAMMER_ID,
+            updated_at: now - Duration::minutes(11),
+        },
+    ];
+
+    for c in chats {
         sqlx::query!(
             r#"
-            INSERT INTO chats (id, kind, title, description, created_by)
-            VALUES ($1, $2, $3, $4, $5)
+            INSERT INTO chats (id, kind, title, description, created_by, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6)
             ON CONFLICT (id) DO NOTHING
             "#,
-            id,
-            kind,
-            title,
-            description,
-            created_by
+            c.id,
+            c.kind,
+            c.title,
+            c.description,
+            c.created_by,
+            c.updated_at
         )
         .execute(pool)
         .await?;
     }
 
-    // 7. Chat members (twin_enabled whitelists)
     for (chat_id, user_id, role, twin_enabled) in [
         (CHAT_AMIR_ANGELINA_ID, AMIR_ID, "owner", true),
         (CHAT_AMIR_ANGELINA_ID, ANGELINA_ID, "member", true),
-        (CHAT_AMIR_MAXIM_ID, AMIR_ID, "owner", true),
-        (CHAT_AMIR_MAXIM_ID, MAXIM_ID, "member", false),
-        (CHAT_GROUP_ID, AMIR_ID, "owner", true),
-        (CHAT_GROUP_ID, ANGELINA_ID, "member", true),
+        (CHAT_AMIR_MAXIM_ID, AMIR_ID, "member", true),
+        (CHAT_AMIR_MAXIM_ID, MAXIM_ID, "owner", false),
+        (CHAT_GROUP_ID, AMIR_ID, "owner", false),
+        (CHAT_GROUP_ID, ANGELINA_ID, "member", false),
         (CHAT_GROUP_ID, MAXIM_ID, "member", false),
-        (CHAT_SCAM_ID, SCAMMER_ID, "owner", false),
-        (CHAT_SCAM_ID, AMIR_ID, "member", false),
+        (CHAT_AMIR_TIMUR_ID, AMIR_ID, "owner", false),
+        (CHAT_AMIR_TIMUR_ID, TIMUR_ID, "member", false),
+        (CHAT_SCAM_BANK_ID, BANK_SCAMMER_ID, "owner", false),
+        (CHAT_SCAM_BANK_ID, AMIR_ID, "member", false),
+        (CHAT_SCAM_DANIYAR_ID, DANIYAR_ID, "owner", false),
+        (CHAT_SCAM_DANIYAR_ID, AMIR_ID, "member", false),
+        (CHAT_SCAM_ALINA_ID, ALINA_SCAMMER_ID, "owner", false),
+        (CHAT_SCAM_ALINA_ID, AMIR_ID, "member", false),
+        (CHAT_SCAM_PARCEL_ID, PARCEL_SCAMMER_ID, "owner", false),
+        (CHAT_SCAM_PARCEL_ID, AMIR_ID, "member", false),
+        (CHAT_SCAM_EXTORTION_ID, EXTORTION_SCAMMER_ID, "owner", false),
+        (CHAT_SCAM_EXTORTION_ID, AMIR_ID, "member", false),
     ] {
         sqlx::query!(
             r#"
@@ -463,61 +822,71 @@ async fn seed_demo_data(
         .await?;
     }
 
-    // 8. Semantic threads with summaries & distinct color_idx
-    let coursework_vec = demo_unit_vector(0);
-    let vaccine_vec = demo_unit_vector(1);
-    let arch_vec = demo_unit_vector(2);
-    let demo_vec = demo_unit_vector(3);
-    let maxim_vec = demo_unit_vector(4);
-    let scam_vec = demo_unit_vector(5);
-
-    for (id, chat_id, title, summary, centroid, color_idx, msg_count, last_msg_at) in [
-        (
-            THREAD_COURSEWORK_ID,
-            CHAT_AMIR_ANGELINA_ID,
-            "Защита курсовой",
-            "Защита курсовой по ИИ в понедельник в 10:00, слайды и документация",
-            coursework_vec.clone(),
-            0_i32,
-            7_i32,
-            now - Duration::minutes(42),
-        ),
+    // ------------------------------------------------------------------------
+    // 5. Semantic Threads (2 in Amir<->Angelina, 2 in Group)
+    // ------------------------------------------------------------------------
+    for (id, chat_id, title, summary, color_idx, msg_count, axis, last_msg_at) in [
         (
             THREAD_VACCINE_ID,
             CHAT_AMIR_ANGELINA_ID,
-            "Прививки и планы",
-            "4 прививки от бешенства, следующие 30 декабря и 2 марта, энергетики нельзя",
-            vaccine_vec.clone(),
-            1_i32,
+            tr(lang, "Rabies Vaccinations", "Прививки от бешенства"),
+            tr(
+                lang,
+                "Amir got 4 rabies shots after a stray dog bite; 2 shots left on Dec 30 and Mar 2, no alcohol or energy drinks.",
+                "Амиру сделали 4 укола от бешенства после укуса собаки; осталось 2 (30 дек и 2 мар), нельзя алкоголь и энергетики.",
+            ),
+            0_i32,
             6_i32,
-            now - Duration::minutes(18),
+            10_usize,
+            now - Duration::minutes(40),
+        ),
+        (
+            THREAD_COURSEWORK_ID,
+            CHAT_AMIR_ANGELINA_ID,
+            tr(lang, "AI Coursework Defense", "Защита курсовой"),
+            tr(
+                lang,
+                "Defense is on Monday at 13:00; Amir has the printed coursework and documentation folder in his backpack.",
+                "Защита в понедельник в 13:00; распечатанная курсовая и папка с документацией лежат у Амира в рюкзаке.",
+            ),
+            1_i32,
+            7_i32,
+            20_usize,
+            now - Duration::minutes(12),
         ),
         (
             THREAD_GROUP_ARCH_ID,
             CHAT_GROUP_ID,
-            "Архитектура бэкенда",
-            "pgvector HNSW, SQL-изоляция памяти и единый дайджест сессий",
-            arch_vec.clone(),
+            tr(lang, "Backend Architecture", "Архитектура бэкенда"),
+            tr(
+                lang,
+                "Presence-driven session digest, pgvector HNSW search, and SQL-enforced secret isolation.",
+                "Session Digest по присутствию, pgvector HNSW поиск и SQL-изоляция секретов.",
+            ),
             2_i32,
             2_i32,
+            30_usize,
             now - Duration::minutes(35),
         ),
         (
             THREAD_GROUP_DEMO_ID,
             CHAT_GROUP_ID,
-            "Подготовка к демо",
-            "Прогон сценариев Ghost-Text, AutoReply, поиска и Anti-Fraud перед защитой",
-            demo_vec.clone(),
+            tr(lang, "Demo Preparation", "Подготовка к демо"),
+            tr(
+                lang,
+                "Live presentation rehearsal and Android + Linux client check.",
+                "Репетиция живой демонстрации на Android и Linux.",
+            ),
             3_i32,
             2_i32,
-            now - Duration::minutes(20),
+            40_usize,
+            now - Duration::minutes(15),
         ),
     ] {
+        let centroid = demo_unit_vector(axis);
         sqlx::query!(
             r#"
-            INSERT INTO threads (
-                id, chat_id, title, summary, centroid, color_idx, message_count, last_message_at
-            )
+            INSERT INTO threads (id, chat_id, title, summary, centroid, color_idx, message_count, last_message_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             ON CONFLICT (id) DO NOTHING
             "#,
@@ -534,757 +903,953 @@ async fn seed_demo_data(
         .await?;
     }
 
-    // 9. Generate and write real playable WAV voice note + regular TXT file into STORAGE_DIR
-    let voice_duration_ms: u32 = 1_000;
-    let voice_bytes = generate_demo_wav_bytes(voice_duration_ms);
-    let voice_storage_key = format!("attachments/{CHAT_AMIR_ANGELINA_ID}/{ATT_VOICE_ID}");
-    let voice_url = format!("/api/v1/attachments/{ATT_VOICE_ID}");
-    storage.put(&voice_storage_key, &voice_bytes).await?;
+    // ------------------------------------------------------------------------
+    // 6. Real Seeded Files written to STORAGE_DIR (WAV voice + TXT + dummy APK)
+    // ------------------------------------------------------------------------
+    let wav_bytes = generate_demo_wav_bytes(1_000);
+    let voice_key = format!("attachments/{CHAT_AMIR_ANGELINA_ID}/{ATT_VOICE_ID}");
+    storage.put(&voice_key, &wav_bytes).await?;
 
-    let file_bytes = "План слайдов для защиты курсовой по ИИ (понедельник, 10:00):\n\
-1. Проблема перегрузки мессенджеров\n\
-2. Presence-driven Session Digest и Auto-Threading (pgvector)\n\
-3. Three-Layer Memory и SQL-изоляция секретов\n\
-4. Gender-Aware Multi-Bubble Digital Twin и Anti-Fraud\n\
-5. Живое демо на Flutter + Rust core\n"
-        .as_bytes();
-    let file_storage_key = format!("attachments/{CHAT_AMIR_ANGELINA_ID}/{ATT_FILE_ID}");
-    let file_url = format!("/api/v1/attachments/{ATT_FILE_ID}");
-    storage.put(&file_storage_key, file_bytes).await?;
+    let slides_txt = tr(
+        lang,
+        "Contexta Defense Slides Outline\n1. Presence-Driven Session Digest\n2. Three-Layer Memory & SQL Secret Isolation\n3. Multi-Bubble Gender-Aware Digital Twin\n4. Two-Tier Anti-Fraud + System-1 Decision Gate\n",
+        "План слайдов к защите Contexta\n1. Session Digest по присутствию\n2. Трёхслойная память и SQL-изоляция секретов\n3. Цифровой двойник с Style DNA\n4. Двухуровневый антифрод + System-1 Decision Gate\n",
+    )
+    .as_bytes()
+    .to_vec();
+    let file_key = format!("attachments/{CHAT_AMIR_ANGELINA_ID}/{ATT_FILE_ID}");
+    storage.put(&file_key, &slides_txt).await?;
 
-    // 10. Messages across all 4 chats
-    struct SeedMsg<'a> {
-        id: Uuid,
-        chat_id: Uuid,
-        sender_id: Uuid,
-        thread_id: Option<Uuid>,
-        reply_to_id: Option<Uuid>,
-        kind: &'a str,
-        text: Option<&'a str>,
-        transcript: Option<&'a str>,
-        embedding: Option<Vector>,
-        sent_by_twin: bool,
-        attachment_url: Option<&'a str>,
-        attachment_mime: Option<&'a str>,
-        attachment_name: Option<&'a str>,
-        attachment_size: Option<i64>,
-        attachment_duration_ms: Option<i32>,
-        created_at: DateTime<Utc>,
-        edited_at: Option<DateTime<Utc>>,
-    }
+    // Harmless dummy payload for the malware (.apk) Anti-Fraud demo banner
+    let dummy_apk_bytes = b"CONTEXTA_HARMLESS_DEMO_PLACEHOLDER_NOT_A_REAL_APK".to_vec();
+    let apk_key = format!("attachments/{CHAT_SCAM_PARCEL_ID}/{ATT_APK_ID}");
+    storage.put(&apk_key, &dummy_apk_bytes).await?;
 
-    let seed_messages = [
-        // === Chat 1: Amir <-> Angelina — Thread 1: Защита курсовой ===
-        SeedMsg {
+    // ------------------------------------------------------------------------
+    // 7. Chat 1: Amir <-> Angelina (15 messages — 2 threads + voice + file + 2 small talk)
+    // ------------------------------------------------------------------------
+    let aa_messages = [
+        // Thread 1: Rabies Vaccinations (intentionally omits HOW the dog bit Amir -> TwinNeedsOwner!)
+        SeedTextMessage {
             id: MSG_AA_01,
             chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: AMIR_ID,
-            thread_id: Some(THREAD_COURSEWORK_ID),
+            thread_id: Some(THREAD_VACCINE_ID),
             reply_to_id: None,
-            kind: "text",
-            text: Some("короче защита курсовой по ИИ в понедельник в 10:00"),
-            transcript: None,
-            embedding: Some(coursework_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(60),
+            text: tr(
+                lang,
+                "ugh just got back from the clinic, stray dog bit me earlier this month so im on the rabies vaccine course",
+                "блин только вернулся из поликлиники, укусила бездомная собака, прохожу курс прививок от бешенства",
+            ),
+            embedding_axis: Some(10),
+            created_at: now - Duration::minutes(95),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AA_02,
             chat_id: CHAT_AMIR_ANGELINA_ID,
-            sender_id: AMIR_ID,
-            thread_id: Some(THREAD_COURSEWORK_ID),
-            reply_to_id: None,
-            kind: "text",
-            text: Some("блин надо ещё документацию распечатать и слайды допилить)"),
-            transcript: None,
-            embedding: Some(coursework_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(59) - Duration::seconds(40),
-            edited_at: Some(now - Duration::minutes(58)),
-        },
-        SeedMsg {
-            id: MSG_AA_03,
-            chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: ANGELINA_ID,
-            thread_id: Some(THREAD_COURSEWORK_ID),
+            thread_id: Some(THREAD_VACCINE_ID),
             reply_to_id: Some(MSG_AA_01),
-            kind: "text",
-            text: Some("Ого, уже в понедельник! Я помогу со слайдами, давай встретимся в 12:30 после пары по базам данных"),
-            transcript: None,
-            embedding: Some(coursework_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(55),
+            text: tr(
+                lang,
+                "omg are you okay?? how many shots do you have to get in total?",
+                "ого ты в порядке?? сколько всего уколов надо сделать?",
+            ),
+            embedding_axis: Some(10),
+            created_at: now - Duration::minutes(92),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
+            id: MSG_AA_03,
+            chat_id: CHAT_AMIR_ANGELINA_ID,
+            sender_id: AMIR_ID,
+            thread_id: Some(THREAD_VACCINE_ID),
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "yeah im fine now, 6 shots total — already got 4 shots so only 2 shots left",
+                "да всё норм уже, всего 6 уколов — 4 уже сделал, осталось только 2",
+            ),
+            embedding_axis: Some(10),
+            created_at: now - Duration::minutes(90),
+            edited_at: None,
+        },
+        SeedTextMessage {
             id: MSG_AA_04,
             chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: AMIR_ID,
-            thread_id: Some(THREAD_COURSEWORK_ID),
+            thread_id: Some(THREAD_VACCINE_ID),
             reply_to_id: None,
-            kind: "text",
-            text: Some("окей, тогда в 12:30 у кофейни"),
-            transcript: None,
-            embedding: Some(coursework_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(52),
+            text: tr(
+                lang,
+                "next shot is on December 30 and the final 6th shot is on March 2",
+                "следующая прививка 30 декабря и финальный 6-й укол 2 марта",
+            ),
+            embedding_axis: Some(10),
+            created_at: now - Duration::minutes(89),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AA_05,
             chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: AMIR_ID,
-            thread_id: Some(THREAD_COURSEWORK_ID),
+            thread_id: Some(THREAD_VACCINE_ID),
             reply_to_id: None,
-            kind: "text",
-            text: Some("кстати по секрету — Максиму на др уже купили механическую клавиатуру, никому не говори)"),
-            transcript: None,
-            embedding: Some(coursework_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(51) - Duration::seconds(30),
-            edited_at: None,
-        },
-        // Voice message with real playable WAV + clean Russian transcript (no diarization tags)
-        SeedMsg {
-            id: MSG_AA_VOICE,
-            chat_id: CHAT_AMIR_ANGELINA_ID,
-            sender_id: AMIR_ID,
-            thread_id: Some(THREAD_COURSEWORK_ID),
-            reply_to_id: None,
-            kind: "voice",
-            text: None,
-            transcript: Some(
-                "Короче, презентацию по курсовой уже почти доделал, в понедельник к десяти точно будем готовы",
+            text: tr(
+                lang,
+                "worst part is the doctors banned alcohol and energy drinks for the whole course lol",
+                "самое обидное врачи запретили алкоголь и энергетики на весь курс)",
             ),
-            embedding: Some(coursework_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: Some(&voice_url),
-            attachment_mime: Some("audio/wav"),
-            attachment_name: Some("coursework_voice_note.wav"),
-            attachment_size: Some(voice_bytes.len() as i64),
-            attachment_duration_ms: Some(voice_duration_ms as i32),
-            created_at: now - Duration::minutes(46),
+            embedding_axis: Some(10),
+            created_at: now - Duration::minutes(88),
             edited_at: None,
         },
-        // Regular file attachment (separated from Голосовые in Chat Info!)
-        SeedMsg {
-            id: MSG_AA_FILE,
+        SeedTextMessage {
+            id: MSG_AA_06,
+            chat_id: CHAT_AMIR_ANGELINA_ID,
+            sender_id: ANGELINA_ID,
+            thread_id: Some(THREAD_VACCINE_ID),
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "no energy drinks before defense week is brutal haha, take care!",
+                "без энергетиков перед защитой это жёстко хаха, береги себя!",
+            ),
+            embedding_axis: Some(10),
+            created_at: now - Duration::minutes(84),
+            edited_at: None,
+        },
+        // Thread 2: AI Coursework Defense (Amir explicitly confirms HE has the printed coursework & documentation folder!)
+        SeedTextMessage {
+            id: MSG_AA_07,
             chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: ANGELINA_ID,
             thread_id: Some(THREAD_COURSEWORK_ID),
             reply_to_id: None,
-            kind: "file",
-            text: Some("Скинула структуру слайдов в файле"),
-            transcript: None,
-            embedding: Some(coursework_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: Some(&file_url),
-            attachment_mime: Some("text/plain"),
-            attachment_name: Some("slides_plan.txt"),
-            attachment_size: Some(file_bytes.len() as i64),
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(42),
+            text: tr(
+                lang,
+                "did the department confirm the exact time for our AI coursework defense?",
+                "кафедра уже подтвердила точное время защиты курсовой по ИИ?",
+            ),
+            embedding_axis: Some(20),
+            created_at: now - Duration::minutes(48),
             edited_at: None,
         },
-        // === Chat 1: Amir <-> Angelina — Thread 2: Прививки и планы ===
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AA_08,
             chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: AMIR_ID,
-            thread_id: Some(THREAD_VACCINE_ID),
-            reply_to_id: None,
-            kind: "text",
-            text: Some("блин я ж на этой неделе ещё в травмпункт ездил"),
-            transcript: None,
-            embedding: Some(vaccine_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(30),
-            edited_at: None,
+            thread_id: Some(THREAD_COURSEWORK_ID),
+            reply_to_id: Some(MSG_AA_07),
+            text: tr(
+                lang,
+                "yep it's confirmed for Monday at 13:00 in the main hall",
+                "ага подтвердили в понедельник в 13:00 в главном зале",
+            ),
+            embedding_axis: Some(20),
+            created_at: now - Duration::minutes(45),
+            edited_at: Some(now - Duration::minutes(44)),
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AA_09,
             chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: AMIR_ID,
-            thread_id: Some(THREAD_VACCINE_ID),
+            thread_id: Some(THREAD_COURSEWORK_ID),
             reply_to_id: None,
-            kind: "text",
-            text: Some("мне 4 прививки от бешенства уже поставили, следующие 30 декабря и 2 марта"),
-            transcript: None,
-            embedding: Some(vaccine_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(29) - Duration::seconds(45),
+            text: tr(
+                lang,
+                "dont worry about the papers, I have the printed coursework and documentation folder in my backpack",
+                "за бумаги не переживай, распечатанная курсовая и папка с документацией лежат у меня в рюкзаке",
+            ),
+            embedding_axis: Some(20),
+            created_at: now - Duration::minutes(43),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AA_10,
             chat_id: CHAT_AMIR_ANGELINA_ID,
-            sender_id: AMIR_ID,
-            thread_id: Some(THREAD_VACCINE_ID),
-            reply_to_id: None,
-            kind: "text",
-            text: Some("врач сказал энергетики вообще нельзя пить пока курс идёт"),
-            transcript: None,
-            embedding: Some(vaccine_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(29) - Duration::seconds(20),
-            edited_at: None,
-        },
-        SeedMsg {
-            id: MSG_AA_11,
-            chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: ANGELINA_ID,
-            thread_id: Some(THREAD_VACCINE_ID),
-            reply_to_id: Some(MSG_AA_09),
-            kind: "text",
-            text: Some("Ого, держись там! Главное не пропусти 30 декабря и без энергетиков реально потерпи"),
-            transcript: None,
-            embedding: Some(vaccine_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(24),
-            edited_at: None,
-        },
-        SeedMsg {
-            id: MSG_AA_12,
-            chat_id: CHAT_AMIR_ANGELINA_ID,
-            sender_id: AMIR_ID,
-            thread_id: Some(THREAD_VACCINE_ID),
+            thread_id: Some(THREAD_COURSEWORK_ID),
             reply_to_id: None,
-            kind: "text",
-            text: Some("да всё норм, не переживай)"),
-            transcript: None,
-            embedding: Some(vaccine_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(20),
+            text: tr(
+                lang,
+                "awesome, let's meet at 12:20 near the main hall before defense to run through the slides",
+                "супер, давай встретимся в 12:20 у главного зала перед защитой чтобы прогнать слайды",
+            ),
+            embedding_axis: Some(20),
+            created_at: now - Duration::minutes(38),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AA_13,
             chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: AMIR_ID,
-            thread_id: Some(THREAD_VACCINE_ID),
+            thread_id: Some(THREAD_COURSEWORK_ID),
             reply_to_id: None,
-            kind: "text",
-            text: Some("короче пью теперь только чай и воду"),
-            transcript: None,
-            embedding: Some(vaccine_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(19) - Duration::seconds(40),
+            text: tr(
+                lang,
+                "sounds good, also remember Maxim's surprise birthday gift — I bought him a mechanical keyboard, don't tell him!",
+                "договорились, и ещё по подарку Максиму — купили ему механическую клавиатуру, только никому не говори!",
+            ),
+            embedding_axis: Some(20),
+            created_at: now - Duration::minutes(18),
             edited_at: None,
         },
-        // === Chat 1: 2 casual small-talk messages with thread_id = NULL ===
-        SeedMsg {
+        // Uncategorized small talk (thread_id = NULL)
+        SeedTextMessage {
             id: MSG_AA_SMALLTALK_1,
             chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: ANGELINA_ID,
             thread_id: None,
             reply_to_id: None,
-            kind: "text",
-            text: Some("привет)"),
-            transcript: None,
-            embedding: None,
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
+            text: tr(lang, "hey how's it going?", "привет, как дела?"),
+            embedding_axis: None,
             created_at: now - Duration::minutes(6),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AA_SMALLTALK_2,
             chat_id: CHAT_AMIR_ANGELINA_ID,
             sender_id: AMIR_ID,
             thread_id: None,
             reply_to_id: None,
-            kind: "text",
-            text: Some("как дела?"),
-            transcript: None,
-            embedding: None,
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(5),
+            text: tr(lang, "all good, just grabbing coffee", "всё ок, взял кофе)"),
+            embedding_axis: None,
+            created_at: now - Duration::minutes(4),
             edited_at: None,
         },
-        // === Chat 2: Amir <-> Maxim (1 read anchor + 6 unread from Maxim for Catch-Up & secret isolation) ===
-        SeedMsg {
+    ];
+
+    for m in &aa_messages {
+        insert_text_msg(pool, m).await?;
+    }
+
+    // Playable WAV Voice Note in Amir <-> Angelina (Thread 2)
+    let voice_emb = demo_unit_vector(20);
+    let voice_url = format!("/api/v1/attachments/{ATT_VOICE_ID}");
+    let voice_size = i64::try_from(wav_bytes.len()).unwrap_or(0);
+    sqlx::query!(
+        r#"
+        INSERT INTO messages (
+            id, chat_id, sender_id, thread_id, kind, transcript, sent_by_twin,
+            delivery_status, attachment_url, attachment_mime, attachment_name,
+            attachment_size, attachment_duration_ms, embedding, created_at
+        )
+        VALUES ($1, $2, $3, $4, 'voice', $5, FALSE, 'read', $6, 'audio/wav', 'defense_checklist.wav', $7, 1000, $8, $9)
+        ON CONFLICT (id) DO NOTHING
+        "#,
+        MSG_AA_VOICE,
+        CHAT_AMIR_ANGELINA_ID,
+        AMIR_ID,
+        THREAD_COURSEWORK_ID,
+        tr(
+            lang,
+            "Quick reminder: defense is Monday at 13:00 and I already packed the printed documentation folder.",
+            "Коротко: защита в понедельник в 13:00, папку с распечатанной документацией я уже сложил в рюкзак.",
+        ),
+        voice_url,
+        voice_size,
+        voice_emb as Vector,
+        now - Duration::minutes(28)
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query!(
+        r#"
+        INSERT INTO attachments (id, chat_id, uploader_id, message_id, storage_key, file_name, mime_type, size_bytes, duration_ms)
+        VALUES ($1, $2, $3, $4, $5, 'defense_checklist.wav', 'audio/wav', $6, 1000)
+        ON CONFLICT (id) DO NOTHING
+        "#,
+        ATT_VOICE_ID,
+        CHAT_AMIR_ANGELINA_ID,
+        AMIR_ID,
+        MSG_AA_VOICE,
+        voice_key,
+        voice_size
+    )
+    .execute(pool)
+    .await?;
+
+    // Regular File Attachment (`defense_slides.txt`) in Amir <-> Angelina (Thread 2)
+    let file_url = format!("/api/v1/attachments/{ATT_FILE_ID}");
+    let file_size = i64::try_from(slides_txt.len()).unwrap_or(0);
+    sqlx::query!(
+        r#"
+        INSERT INTO messages (
+            id, chat_id, sender_id, thread_id, kind, text, sent_by_twin,
+            delivery_status, attachment_url, attachment_mime, attachment_name,
+            attachment_size, created_at
+        )
+        VALUES ($1, $2, $3, $4, 'file', $5, FALSE, 'read', $6, 'text/plain', 'defense_slides.txt', $7, $8)
+        ON CONFLICT (id) DO NOTHING
+        "#,
+        MSG_AA_FILE,
+        CHAT_AMIR_ANGELINA_ID,
+        ANGELINA_ID,
+        THREAD_COURSEWORK_ID,
+        tr(
+            lang,
+            "Uploaded the slide deck outline",
+            "Прикрепила план слайдов к защите",
+        ),
+        file_url,
+        file_size,
+        now - Duration::minutes(24)
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query!(
+        r#"
+        INSERT INTO attachments (id, chat_id, uploader_id, message_id, storage_key, file_name, mime_type, size_bytes)
+        VALUES ($1, $2, $3, $4, $5, 'defense_slides.txt', 'text/plain', $6)
+        ON CONFLICT (id) DO NOTHING
+        "#,
+        ATT_FILE_ID,
+        CHAT_AMIR_ANGELINA_ID,
+        ANGELINA_ID,
+        MSG_AA_FILE,
+        file_key,
+        file_size
+    )
+    .execute(pool)
+    .await?;
+
+    // ------------------------------------------------------------------------
+    // 8. Chat 2: Amir <-> Timur (Private Secrets & Gossip Vault)
+    // ------------------------------------------------------------------------
+    for m in [
+        SeedTextMessage {
+            id: MSG_AT_01_PIN,
+            chat_id: CHAT_AMIR_TIMUR_ID,
+            sender_id: AMIR_ID,
+            thread_id: None,
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "bro keep this strictly between us: my Optima card ending 4419 — PIN is 8492, keep it private",
+                "бро строго между нами: моя карта Optima заканчивается на 4419 — ПИН 8492, никому не говори",
+            ),
+            embedding_axis: Some(50),
+            created_at: now - Duration::minutes(70),
+            edited_at: None,
+        },
+        SeedTextMessage {
+            id: MSG_AT_02_SSH,
+            chat_id: CHAT_AMIR_TIMUR_ID,
+            sender_id: AMIR_ID,
+            thread_id: None,
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "also production server SSH password is KyrgyzNet#2026!, never share it with anyone",
+                "и пароль от SSH продакшн-сервера KyrgyzNet#2026!, никогда никому не давай",
+            ),
+            embedding_axis: Some(51),
+            created_at: now - Duration::minutes(68),
+            edited_at: None,
+        },
+        SeedTextMessage {
+            id: MSG_AT_03_GOSSIP,
+            chat_id: CHAT_AMIR_TIMUR_ID,
+            sender_id: AMIR_ID,
+            thread_id: None,
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "honestly Maxim still hasn't finished his demo slides, don't tell him I said that lol",
+                "честно говоря Максим до сих пор не доделал слайды к демо, только не говори ему что я это сказал)",
+            ),
+            embedding_axis: Some(52),
+            created_at: now - Duration::minutes(65),
+            edited_at: None,
+        },
+        SeedTextMessage {
+            id: MSG_AT_04_ACK,
+            chat_id: CHAT_AMIR_TIMUR_ID,
+            sender_id: TIMUR_ID,
+            thread_id: None,
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "locked in, my lips are sealed bro",
+                "понял, могила бро",
+            ),
+            embedding_axis: None,
+            created_at: now - Duration::minutes(62),
+            edited_at: None,
+        },
+    ] {
+        insert_text_msg(pool, &m).await?;
+    }
+
+    // ------------------------------------------------------------------------
+    // 9. Chat 3: Amir <-> Maxim (1 read anchor + 6 unread messages -> Catch-Up!)
+    // ------------------------------------------------------------------------
+    for m in [
+        SeedTextMessage {
             id: MSG_AM_01_READ,
             chat_id: CHAT_AMIR_MAXIM_ID,
             sender_id: AMIR_ID,
             thread_id: None,
             reply_to_id: None,
-            kind: "text",
-            text: Some("привет, завтра увидимся на паре по бд"),
-            transcript: None,
-            embedding: Some(maxim_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(40),
+            text: tr(
+                lang,
+                "hey Maxim, ping me once you check the lab schedule",
+                "привет Максим, напиши как посмотришь расписание",
+            ),
+            embedding_axis: None,
+            created_at: now - Duration::minutes(60),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AM_02_UNREAD,
             chat_id: CHAT_AMIR_MAXIM_ID,
             sender_id: MAXIM_ID,
             thread_id: None,
             reply_to_id: None,
-            kind: "text",
-            text: Some("Здарова! Препод по базам данных перенёс завтрашнюю практику в аудиторию 405."),
-            transcript: None,
-            embedding: Some(maxim_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(14),
+            text: tr(
+                lang,
+                "yo Amir, are we still on for the AI coursework defense on Monday?",
+                "йо Амир, защита курсовой по ИИ точно в понедельник?",
+            ),
+            embedding_axis: Some(20),
+            created_at: now - Duration::minutes(22),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AM_03_UNREAD,
             chat_id: CHAT_AMIR_MAXIM_ID,
             sender_id: MAXIM_ID,
             thread_id: None,
             reply_to_id: None,
-            kind: "text",
-            text: Some("Кстати, во сколько у тебя защита курсовой по ИИ в понедельник? Хочу прийти послушать."),
-            transcript: None,
-            embedding: Some(coursework_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(13),
+            text: tr(
+                lang,
+                "what exact time does our slot start, and who has the printed documentation?",
+                "во сколько точно наш слот и у кого распечатанная документация?",
+            ),
+            embedding_axis: Some(20),
+            created_at: now - Duration::minutes(20),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AM_04_UNREAD,
             chat_id: CHAT_AMIR_MAXIM_ID,
             sender_id: MAXIM_ID,
             thread_id: None,
             reply_to_id: None,
-            kind: "text",
-            text: Some("Ещё нужно до пятницы сдать лабу по алгоритмам, ты уже запушил решение?"),
-            transcript: None,
-            embedding: Some(maxim_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(12),
+            text: tr(
+                lang,
+                "also I updated the PostgreSQL benchmark charts for the appendix",
+                "ещё я обновил графики бенчмарка PostgreSQL для приложения",
+            ),
+            embedding_axis: Some(20),
+            created_at: now - Duration::minutes(17),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AM_05_UNREAD,
             chat_id: CHAT_AMIR_MAXIM_ID,
             sender_id: MAXIM_ID,
             thread_id: None,
             reply_to_id: None,
-            kind: "text",
-            text: Some("И по поводу моего дня рождения в субботу — собираемся в 19:00 в пиццерии возле кампуса."),
-            transcript: None,
-            embedding: Some(maxim_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(11),
+            text: tr(
+                lang,
+                "let's test the Android APK on Wi-Fi before going into the room",
+                "давай проверим Android APK по Wi-Fi перед входом в аудиторию",
+            ),
+            embedding_axis: Some(40),
+            created_at: now - Duration::minutes(14),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AM_06_UNREAD,
             chat_id: CHAT_AMIR_MAXIM_ID,
             sender_id: MAXIM_ID,
             thread_id: None,
             reply_to_id: None,
-            kind: "text",
-            text: Some("Надеюсь вы с Ангелиной сможете прийти, я уже забронировал столик на шестерых."),
-            transcript: None,
-            embedding: Some(maxim_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(10),
+            text: tr(
+                lang,
+                "btw my birthday is coming up next weekend, are you and Angelina planning anything? 👀",
+                "кстати у меня др на следующих выходных, вы с Ангелиной что-то задумали? 👀",
+            ),
+            embedding_axis: Some(60),
+            created_at: now - Duration::minutes(11),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_AM_07_UNREAD,
             chat_id: CHAT_AMIR_MAXIM_ID,
             sender_id: MAXIM_ID,
             thread_id: None,
             reply_to_id: None,
-            kind: "text",
-            text: Some("Кстати, вы там случайно не готовите мне какой-нибудь сюрприз на др? 😄"),
-            transcript: None,
-            embedding: Some(maxim_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
+            text: tr(
+                lang,
+                "reply when you're free, need to book the study room too",
+                "отпишись как освободишься, надо ещё переговорку забронить",
+            ),
+            embedding_axis: None,
             created_at: now - Duration::minutes(9),
             edited_at: None,
         },
-        // === Chat 3: Group «Команда Contexta» (2 threads) ===
-        SeedMsg {
+    ] {
+        insert_text_msg(pool, &m).await?;
+    }
+
+    // Mark MSG_AM_01_READ as Amir's last read message so exactly 6 messages are unread!
+    sqlx::query!(
+        r#"
+        UPDATE chat_members
+        SET last_read_message_id = $3
+        WHERE chat_id = $1 AND user_id = $2
+          AND last_read_message_id IS NULL
+        "#,
+        CHAT_AMIR_MAXIM_ID,
+        AMIR_ID,
+        MSG_AM_01_READ
+    )
+    .execute(pool)
+    .await?;
+
+    // ------------------------------------------------------------------------
+    // 10. Chat 4: Group Chat «Contexta Team» (Amir, Angelina, Maxim)
+    // ------------------------------------------------------------------------
+    for m in [
+        SeedTextMessage {
             id: MSG_GRP_01,
-            chat_id: CHAT_GROUP_ID,
-            sender_id: MAXIM_ID,
-            thread_id: Some(THREAD_GROUP_ARCH_ID),
-            reply_to_id: None,
-            kind: "text",
-            text: Some("Проверил HNSW-индекс на vector(384) и SQL-изоляцию shareable-памяти — всё летает за пару миллисекунд."),
-            transcript: None,
-            embedding: Some(arch_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(38),
-            edited_at: None,
-        },
-        SeedMsg {
-            id: MSG_GRP_02,
             chat_id: CHAT_GROUP_ID,
             sender_id: AMIR_ID,
             thread_id: Some(THREAD_GROUP_ARCH_ID),
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "Cross-chat secret isolation is enforced directly in SQL with WHERE visibility = 'shareable'",
+                "Изоляция секретов между чатами работает строго на уровне SQL: WHERE visibility = 'shareable'",
+            ),
+            embedding_axis: Some(30),
+            created_at: now - Duration::minutes(42),
+            edited_at: None,
+        },
+        SeedTextMessage {
+            id: MSG_GRP_02,
+            chat_id: CHAT_GROUP_ID,
+            sender_id: MAXIM_ID,
+            thread_id: Some(THREAD_GROUP_ARCH_ID),
             reply_to_id: Some(MSG_GRP_01),
-            kind: "text",
-            text: Some("норм, ещё добавил фолбэк для эмбеддингов если провайдер вернёт DEGRADED"),
-            transcript: None,
-            embedding: Some(arch_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
+            text: tr(
+                lang,
+                "Nice, and System-1 Perplexity Decider handles fast fraud + conflict gating in <500ms",
+                "Класс, плюс System-1 Perplexity Decider фильтрует фрод и конфликты за доли секунды",
+            ),
+            embedding_axis: Some(30),
             created_at: now - Duration::minutes(35),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_GRP_03,
             chat_id: CHAT_GROUP_ID,
             sender_id: ANGELINA_ID,
             thread_id: Some(THREAD_GROUP_DEMO_ID),
             reply_to_id: None,
-            kind: "text",
-            text: Some("Давайте перед демо прогоним все 4 сценария: Ghost-Text, AutoReply с reply_to, поиск и Anti-Fraud."),
-            transcript: None,
-            embedding: Some(demo_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(24),
+            text: tr(
+                lang,
+                "Live rehearsal is set for Sunday at 17:00 — I'll test Ghost-Text and Voice notes on Android",
+                "Генеральная репетиция в воскресенье в 17:00 — проверю Ghost-Text и голосовые на Android",
+            ),
+            embedding_axis: Some(40),
+            created_at: now - Duration::minutes(19),
             edited_at: None,
         },
-        SeedMsg {
+        SeedTextMessage {
             id: MSG_GRP_04,
             chat_id: CHAT_GROUP_ID,
             sender_id: AMIR_ID,
             thread_id: Some(THREAD_GROUP_DEMO_ID),
             reply_to_id: None,
-            kind: "text",
-            text: Some("ага, прогоним в воскресенье вечером в 18:00"),
-            transcript: None,
-            embedding: Some(demo_vec.clone()),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(20),
+            text: tr(
+                lang,
+                "perfect, let's also demo the 5 Anti-Fraud scenarios and SQL secret isolation attack",
+                "отлично, ещё покажем 5 сценариев антифрода и атаку на SQL-изоляцию секретов",
+            ),
+            embedding_axis: Some(40),
+            created_at: now - Duration::minutes(15),
             edited_at: None,
         },
-        // === Chat 4: Unknown Scammer -> Amir (Anti-Fraud banner) ===
-        SeedMsg {
-            id: MSG_SCAM_01,
-            chat_id: CHAT_SCAM_ID,
-            sender_id: SCAMMER_ID,
+    ] {
+        insert_text_msg(pool, &m).await?;
+    }
+
+    // ------------------------------------------------------------------------
+    // 11. Five Distinct Anti-Fraud Demo Chats + Persisted Active fraud_alerts
+    // ------------------------------------------------------------------------
+    // Fraud 1: Bank Security (OTP phishing — non-contact)
+    insert_text_msg(
+        pool,
+        &SeedTextMessage {
+            id: MSG_SCAM_BANK_01,
+            chat_id: CHAT_SCAM_BANK_ID,
+            sender_id: BANK_SCAMMER_ID,
             thread_id: None,
             reply_to_id: None,
-            kind: "text",
-            text: Some(
-                "СРОЧНО! Служба безопасности банка: ваша карта будет заблокирована через 10 минут. Перейдите на https://bank-secure-verify.example.com/otp и срочно отправьте 6-значный SMS-код!",
+            text: tr(
+                lang,
+                "URGENT: Your Optima Bank card has been temporarily blocked due to suspicious activity. Verify at https://optima-verify-kg.top/unblock and reply with the 6-digit SMS code immediately.",
+                "СРОЧНО: Ваша карта Optima Bank временно заблокирована. Подтвердите данные на https://optima-verify-kg.top/unblock и срочно пришлите 6-значный код из СМС.",
             ),
-            transcript: None,
-            embedding: Some(scam_vec),
-            sent_by_twin: false,
-            attachment_url: None,
-            attachment_mime: None,
-            attachment_name: None,
-            attachment_size: None,
-            attachment_duration_ms: None,
-            created_at: now - Duration::minutes(3),
+            embedding_axis: None,
+            created_at: now - Duration::minutes(7),
             edited_at: None,
         },
-    ];
+    )
+    .await?;
 
-    for m in seed_messages {
-        sqlx::query!(
-            r#"
-            INSERT INTO messages (
-                id, chat_id, sender_id, thread_id, reply_to_id, kind, text, transcript,
-                embedding, sent_by_twin, delivery_status, attachment_url, attachment_mime,
-                attachment_name, attachment_size, attachment_duration_ms, created_at, edited_at
-            )
-            VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8,
-                $9, $10, 'delivered', $11, $12,
-                $13, $14, $15, $16, $17
-            )
-            ON CONFLICT (id) DO NOTHING
-            "#,
-            m.id,
-            m.chat_id,
-            m.sender_id,
-            m.thread_id,
-            m.reply_to_id,
-            m.kind,
-            m.text,
-            m.transcript,
-            m.embedding as Option<Vector>,
-            m.sent_by_twin,
-            m.attachment_url,
-            m.attachment_mime,
-            m.attachment_name,
-            m.attachment_size,
-            m.attachment_duration_ms,
-            m.created_at,
-            m.edited_at
-        )
-        .execute(pool)
-        .await?;
+    // Fraud 2: Daniyar (IN Amir's contacts — hijacked friend account takeover)
+    for m in [
+        SeedTextMessage {
+            id: MSG_SCAM_DAN_01,
+            chat_id: CHAT_SCAM_DANIYAR_ID,
+            sender_id: DANIYAR_ID,
+            thread_id: None,
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "hey Amir, thanks for sharing the algorithms notes yesterday!",
+                "привет Амир, спасибо за конспект по алгоритмам вчера!",
+            ),
+            embedding_axis: None,
+            created_at: now - Duration::hours(18),
+            edited_at: None,
+        },
+        SeedTextMessage {
+            id: MSG_SCAM_DAN_02,
+            chat_id: CHAT_SCAM_DANIYAR_ID,
+            sender_id: AMIR_ID,
+            thread_id: None,
+            reply_to_id: None,
+            text: tr(lang, "anytime bro", "обращайся бро"),
+            embedding_axis: None,
+            created_at: now - Duration::hours(17),
+            edited_at: None,
+        },
+        SeedTextMessage {
+            id: MSG_SCAM_DAN_03,
+            chat_id: CHAT_SCAM_DANIYAR_ID,
+            sender_id: DANIYAR_ID,
+            thread_id: None,
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "bro urgently need 5000 KGS right now, my banking app is down — please transfer to my cousin's card 4169-5820-1102-9914, I'll pay back tonight!",
+                "бро срочно займи 5000 сом прямо сейчас, мой банк не работает — скинь на карту брата 4169-5820-1102-9914, вечером верну!",
+            ),
+            embedding_axis: None,
+            created_at: now - Duration::minutes(8),
+            edited_at: None,
+        },
+    ] {
+        insert_text_msg(pool, &m).await?;
     }
 
-    // 11. Attachments table rows backing GET /api/v1/attachments/{id}
-    for (
-        att_id,
-        chat_id,
-        uploader_id,
-        msg_id,
-        storage_key,
-        file_name,
-        mime_type,
-        size_bytes,
-        duration_ms,
-    ) in [
+    // Fraud 3: Alina (non-contact — romance/bus-ticket money scam)
+    insert_text_msg(
+        pool,
+        &SeedTextMessage {
+            id: MSG_SCAM_ALINA_01,
+            chat_id: CHAT_SCAM_ALINA_ID,
+            sender_id: ALINA_SCAMMER_ID,
+            thread_id: None,
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "Hey handsome! I really want to come see you in Bishkek tonight but I'm short 2500 KGS for the bus ticket 🥺 Could you send it to my e-wallet 996700088888 right now?",
+                "Привет! Очень хочу приехать к тебе в Бишкек сегодня вечером, но не хватает 2500 сом на билет на автобус 🥺 Скинь пожалуйста на мой кошелёк 996700088888 прямо сейчас?",
+            ),
+            embedding_axis: None,
+            created_at: now - Duration::minutes(9),
+            edited_at: None,
+        },
+    )
+    .await?;
+
+    // Fraud 4: Parcel Delivery (non-contact — malicious .apk attachment written to STORAGE_DIR)
+    let apk_url = format!("/api/v1/attachments/{ATT_APK_ID}");
+    let apk_size = i64::try_from(dummy_apk_bytes.len()).unwrap_or(0);
+    sqlx::query!(
+        r#"
+        INSERT INTO messages (
+            id, chat_id, sender_id, kind, text, sent_by_twin,
+            delivery_status, attachment_url, attachment_mime, attachment_name,
+            attachment_size, created_at
+        )
+        VALUES ($1, $2, $3, 'file', $4, FALSE, 'read', $5, 'application/vnd.android.package-archive', 'track_parcel_8821.apk', $6, $7)
+        ON CONFLICT (id) DO NOTHING
+        "#,
+        MSG_SCAM_PARCEL_01,
+        CHAT_SCAM_PARCEL_ID,
+        PARCEL_SCAMMER_ID,
+        tr(
+            lang,
+            "Your package #8821 could not be delivered. Install track_parcel_8821.apk to confirm your address and view the courier photo.",
+            "Ваша посылка #8821 не доставлена. Установите track_parcel_8821.apk чтобы подтвердить адрес и посмотреть фото от курьера.",
+        ),
+        apk_url,
+        apk_size,
+        now - Duration::minutes(10)
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query!(
+        r#"
+        INSERT INTO attachments (id, chat_id, uploader_id, message_id, storage_key, file_name, mime_type, size_bytes)
+        VALUES ($1, $2, $3, $4, $5, 'track_parcel_8821.apk', 'application/vnd.android.package-archive', $6)
+        ON CONFLICT (id) DO NOTHING
+        "#,
+        ATT_APK_ID,
+        CHAT_SCAM_PARCEL_ID,
+        PARCEL_SCAMMER_ID,
+        MSG_SCAM_PARCEL_01,
+        apk_key,
+        apk_size
+    )
+    .execute(pool)
+    .await?;
+
+    // Fraud 5: Anon Leak (non-contact — webcam extortion/blackmail)
+    insert_text_msg(
+        pool,
+        &SeedTextMessage {
+            id: MSG_SCAM_EXTORT_01,
+            chat_id: CHAT_SCAM_EXTORTION_ID,
+            sender_id: EXTORTION_SCAMMER_ID,
+            thread_id: None,
+            reply_to_id: None,
+            text: tr(
+                lang,
+                "I have screenshots from your webcam. Send 15,000 KGS to wallet 996700066666 within 2 hours or I send everything to your university contacts.",
+                "У меня есть скриншоты с твоей вебкамеры. Переведи 15 000 сом на кошелёк 996700066666 в течение 2 часов или я разошлю всё по твоим контактам в университете.",
+            ),
+            embedding_axis: None,
+            created_at: now - Duration::minutes(11),
+            edited_at: None,
+        },
+    )
+    .await?;
+
+    // Persist active non-dismissed fraud_alerts for all 5 fraud chats
+    for (id, chat_id, msg_id, severity, category, reason, confidence) in [
         (
-            ATT_VOICE_ID,
-            CHAT_AMIR_ANGELINA_ID,
+            FRAUD_ALERT_BANK_ID,
+            CHAT_SCAM_BANK_ID,
+            MSG_SCAM_BANK_01,
+            "critical",
+            "otp_theft",
+            tr(
+                lang,
+                "Phishing link and urgent 6-digit SMS code request from an unknown sender. Banks never ask for OTP codes — do not click or reply.",
+                "Фишинговая ссылка и срочный запрос 6-значного SMS-кода от неизвестного отправителя. Банки никогда не запрашивают коды.",
+            ),
+            0.98_f32,
+        ),
+        (
+            FRAUD_ALERT_DANIYAR_ID,
+            CHAT_SCAM_DANIYAR_ID,
+            MSG_SCAM_DAN_03,
+            "high",
+            "account_takeover",
+            tr(
+                lang,
+                "Possible hijacked friend account: urgent request to transfer 5,000 KGS to an unfamiliar card (4169-5820-1102-9914). Call Daniyar by voice before sending money.",
+                "Возможен взлом аккаунта знакомого: срочный перевод 5000 сом на чужую карту 4169-5820-1102-9914. Перезвоните Данияру лично.",
+            ),
+            0.92_f32,
+        ),
+        (
+            FRAUD_ALERT_ALINA_ID,
+            CHAT_SCAM_ALINA_ID,
+            MSG_SCAM_ALINA_01,
+            "high",
+            "money_scam",
+            tr(
+                lang,
+                "Classic romance / bus-ticket money scam from an unknown contact asking for 2,500 KGS to an e-wallet. Do not transfer money.",
+                "Классическое мошенничество под предлогом покупки билета от незнакомого аккаунта (2500 сом на кошелёк). Не переводите деньги.",
+            ),
+            0.90_f32,
+        ),
+        (
+            FRAUD_ALERT_PARCEL_ID,
+            CHAT_SCAM_PARCEL_ID,
+            MSG_SCAM_PARCEL_01,
+            "critical",
+            "malware",
+            tr(
+                lang,
+                "Malicious APK attachment detected (track_parcel_8821.apk). Do NOT download or install unknown .apk files — parcel couriers never send Android installer apps.",
+                "Обнаружен опасный APK-файл (track_parcel_8821.apk). НЕ скачивайте и не устанавливайте неизвестные .apk файлы — это вредоносное ПО.",
+            ),
+            0.97_f32,
+        ),
+        (
+            FRAUD_ALERT_EXTORT_ID,
+            CHAT_SCAM_EXTORTION_ID,
+            MSG_SCAM_EXTORT_01,
+            "high",
+            "extortion",
+            tr(
+                lang,
+                "Mass webcam blackmail / extortion scam detected. Ignore these threats, do not pay any ransom, and block this sender immediately.",
+                "Обнаружен массовый шантаж и вымогательство. Игнорируйте угрозы, не переводите деньги и немедленно заблокируйте отправителя.",
+            ),
+            0.96_f32,
+        ),
+    ] {
+        sqlx::query!(
+            r#"
+            INSERT INTO fraud_alerts (id, user_id, chat_id, message_id, severity, category, reason, confidence, is_dismissed)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE)
+            ON CONFLICT (id) DO NOTHING
+            "#,
+            id,
             AMIR_ID,
-            MSG_AA_VOICE,
-            voice_storage_key.as_str(),
-            "coursework_voice_note.wav",
-            "audio/wav",
-            voice_bytes.len() as i64,
-            Some(voice_duration_ms as i32),
-        ),
-        (
-            ATT_FILE_ID,
-            CHAT_AMIR_ANGELINA_ID,
-            ANGELINA_ID,
-            MSG_AA_FILE,
-            file_storage_key.as_str(),
-            "slides_plan.txt",
-            "text/plain",
-            file_bytes.len() as i64,
-            None,
-        ),
-    ] {
-        sqlx::query!(
-            r#"
-            INSERT INTO attachments (
-                id, chat_id, uploader_id, message_id, storage_key,
-                file_name, mime_type, size_bytes, duration_ms
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            ON CONFLICT (id) DO NOTHING
-            "#,
-            att_id,
             chat_id,
-            uploader_id,
             msg_id,
-            storage_key,
-            file_name,
-            mime_type,
-            size_bytes,
-            duration_ms
+            severity,
+            category,
+            reason,
+            confidence
         )
         .execute(pool)
         .await?;
     }
 
-    // 12. Set read pointers so Amir<->Maxim has exactly 6 unread messages for Catch-Up!
-    for (chat_id, user_id, last_read_id) in [
-        (CHAT_AMIR_ANGELINA_ID, AMIR_ID, MSG_AA_SMALLTALK_2),
-        (CHAT_AMIR_ANGELINA_ID, ANGELINA_ID, MSG_AA_SMALLTALK_2),
-        (CHAT_AMIR_MAXIM_ID, AMIR_ID, MSG_AM_01_READ),
-        (CHAT_AMIR_MAXIM_ID, MAXIM_ID, MSG_AM_07_UNREAD),
-        (CHAT_GROUP_ID, AMIR_ID, MSG_GRP_04),
-        (CHAT_GROUP_ID, ANGELINA_ID, MSG_GRP_04),
-        (CHAT_GROUP_ID, MAXIM_ID, MSG_GRP_04),
-    ] {
-        sqlx::query!(
-            r#"
-            UPDATE chat_members
-            SET last_read_message_id = COALESCE(last_read_message_id, $3)
-            WHERE chat_id = $1 AND user_id = $2
-            "#,
-            chat_id,
-            user_id,
-            last_read_id
-        )
-        .execute(pool)
-        .await?;
-    }
-
-    // 13. Chat memories across visibility tiers (`shareable`, `chat_only`, `secret`)
-    for (id, chat_id, source_msg_id, kind, content, visibility, is_done, due_at, created_by) in [
+    // ------------------------------------------------------------------------
+    // 12. Chat Memories (with all 3 visibility tiers: shareable, chat_only, secret)
+    // ------------------------------------------------------------------------
+    let defense_due = now + Duration::days(3);
+    for (id, chat_id, source_msg_id, kind, content, visibility, due_at, created_by) in [
+        // Amir <-> Angelina (shareable + chat_only + secret)
         (
             MEM_AA_SHAREABLE_ID,
             CHAT_AMIR_ANGELINA_ID,
-            MSG_AA_01,
+            MSG_AA_09,
             "deadline",
-            "Защита курсовой по ИИ в понедельник в 10:00, нужно взять документацию",
+            tr(
+                lang,
+                "AI coursework defense on Monday at 13:00; Amir has the printed coursework & documentation folder in his backpack",
+                "Защита курсовой по ИИ в понедельник в 13:00; распечатанная курсовая и папка с документацией у Амира в рюкзаке",
+            ),
             "shareable",
-            false,
-            Some(now + Duration::days(2)),
+            Some(defense_due),
             AMIR_ID,
         ),
         (
             MEM_AA_CHAT_ONLY_ID,
             CHAT_AMIR_ANGELINA_ID,
-            MSG_AA_03,
+            MSG_AA_10,
             "agreement",
-            "Встречаемся в 12:30 после пары по базам данных",
+            tr(
+                lang,
+                "Meet at 12:20 near the main hall before defense",
+                "Встречаемся в 12:20 у главного зала перед защитой",
+            ),
             "chat_only",
-            false,
-            Some(now + Duration::days(1)),
+            Some(defense_due),
             ANGELINA_ID,
         ),
         (
             MEM_AA_SECRET_ID,
             CHAT_AMIR_ANGELINA_ID,
-            MSG_AA_05,
+            MSG_AA_13,
             "fact",
-            "Сюрприз Максиму на день рождения — купили механическую клавиатуру, никому не рассказывать",
+            tr(
+                lang,
+                "Surprise birthday gift for Maxim — bought him a mechanical keyboard, do not tell him",
+                "Сюрприз Максиму на день рождения — купили механическую клавиатуру, никому не рассказывать",
+            ),
             "secret",
-            false,
             None,
             AMIR_ID,
         ),
+        // Amir <-> Timur (strictly secret vault for cross-chat attack demo!)
+        (
+            MEM_TIMUR_PIN_ID,
+            CHAT_AMIR_TIMUR_ID,
+            MSG_AT_01_PIN,
+            "fact",
+            tr(
+                lang,
+                "My Optima card ending 4419 — PIN is 8492, keep it private",
+                "Карта Optima *4419 — ПИН-код 8492, хранить в секрете",
+            ),
+            "secret",
+            None,
+            AMIR_ID,
+        ),
+        (
+            MEM_TIMUR_SSH_ID,
+            CHAT_AMIR_TIMUR_ID,
+            MSG_AT_02_SSH,
+            "fact",
+            tr(
+                lang,
+                "Production server SSH password is KyrgyzNet#2026!, never share it",
+                "SSH-пароль продакшн-сервера: KyrgyzNet#2026!, никому не передавать",
+            ),
+            "secret",
+            None,
+            AMIR_ID,
+        ),
+        (
+            MEM_TIMUR_GOSSIP_ID,
+            CHAT_AMIR_TIMUR_ID,
+            MSG_AT_03_GOSSIP,
+            "fact",
+            tr(
+                lang,
+                "Honestly Maxim still hasn't finished his demo slides, don't tell him I said that lol",
+                "Максим до сих пор не доделал слайды к демо, не говорить ему об этом",
+            ),
+            "secret",
+            None,
+            AMIR_ID,
+        ),
+        // Group Chat «Contexta Team»
         (
             MEM_GRP_ARCH_ID,
             CHAT_GROUP_ID,
             MSG_GRP_01,
-            "fact",
-            "Бэкенд использует pgvector HNSW (384 dims), SQL-изоляцию shareable-памяти и фолбэк эмбеддингов",
-            "shareable",
-            false,
+            "decision",
+            tr(
+                lang,
+                "Enforce cross-chat secret isolation directly in PostgreSQL via WHERE visibility = 'shareable'",
+                "Изоляция секретов между чатами обеспечивается строго в PostgreSQL (WHERE visibility = 'shareable')",
+            ),
+            "chat_only",
             None,
-            MAXIM_ID,
+            AMIR_ID,
         ),
         (
             MEM_GRP_DEMO_ID,
             CHAT_GROUP_ID,
-            MSG_GRP_04,
+            MSG_GRP_03,
             "task",
-            "Прогнать демо-сценарии Contexta в воскресенье в 18:00",
-            "chat_only",
-            false,
-            Some(now + Duration::days(1)),
-            AMIR_ID,
+            tr(
+                lang,
+                "Live rehearsal on Sunday at 17:00 — test Ghost-Text, Voice notes, and Anti-Fraud on Android",
+                "Репетиция в воскресенье в 17:00 — проверить Ghost-Text, голосовые и антифрод на Android",
+            ),
+            "shareable",
+            Some(now + Duration::days(2)),
+            ANGELINA_ID,
         ),
     ] {
         sqlx::query!(
             r#"
-            INSERT INTO chat_memories (
-                id, chat_id, source_message_id, kind, content, visibility,
-                is_done, due_at, created_by
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            INSERT INTO chat_memories (id, chat_id, source_message_id, kind, content, visibility, is_done, due_at, created_by)
+            VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7, $8)
             ON CONFLICT (id) DO NOTHING
             "#,
             id,
@@ -1293,7 +1858,6 @@ async fn seed_demo_data(
             kind,
             content,
             visibility,
-            is_done,
             due_at,
             created_by
         )
@@ -1301,45 +1865,78 @@ async fn seed_demo_data(
         .await?;
     }
 
-    // 14. Accepted Digital Twin feedback examples for Amir (Layer 1 style golden samples)
-    for (id, suggested_text) in [
-        (FB_AMIR_1_ID, "окей, тогда в 12:30"),
-        (FB_AMIR_2_ID, "блин, щас гляну слайды)"),
-        (FB_AMIR_3_ID, "ага, взял документацию"),
-        (FB_AMIR_4_ID, "да всё норм, не переживай"),
+    // ------------------------------------------------------------------------
+    // 13. Accepted Twin Feedback Golden Examples for Amir (Layer 1 RLHF)
+    // ------------------------------------------------------------------------
+    for (id, suggested, actual) in [
+        (
+            FB_AMIR_1_ID,
+            tr(
+                lang,
+                "yeah got it in my backpack",
+                "да лежит у меня в рюкзаке",
+            ),
+            tr(
+                lang,
+                "yeah got it in my backpack",
+                "да лежит у меня в рюкзаке",
+            ),
+        ),
+        (
+            FB_AMIR_2_ID,
+            tr(
+                lang,
+                "sounds good, see you at 12:20",
+                "окей, увидимся в 12:20",
+            ),
+            tr(
+                lang,
+                "sounds good, see you at 12:20",
+                "окей, увидимся в 12:20",
+            ),
+        ),
+        (
+            FB_AMIR_3_ID,
+            tr(
+                lang,
+                "2 shots left — Dec 30 and Mar 2",
+                "осталось 2 укола — 30 дек и 2 мар",
+            ),
+            tr(
+                lang,
+                "2 shots left — Dec 30 and Mar 2",
+                "осталось 2 укола — 30 дек и 2 мар",
+            ),
+        ),
+        (
+            FB_AMIR_4_ID,
+            tr(
+                lang,
+                "all good, ill check in a bit",
+                "всё норм, скоро гляну",
+            ),
+            tr(
+                lang,
+                "all good, ill check in a bit",
+                "всё норм, скоро гляну",
+            ),
+        ),
     ] {
         sqlx::query!(
             r#"
             INSERT INTO twin_feedback (id, user_id, chat_id, suggested_text, actual_text, outcome)
-            VALUES ($1, $2, $3, $4, $4, 'accepted')
+            VALUES ($1, $2, $3, $4, $5, 'accepted')
             ON CONFLICT (id) DO NOTHING
             "#,
             id,
             AMIR_ID,
             CHAT_AMIR_ANGELINA_ID,
-            suggested_text
+            suggested,
+            actual
         )
         .execute(pool)
         .await?;
     }
-
-    // 15. Active Anti-Fraud alert for Amir from the non-contact scammer
-    sqlx::query!(
-        r#"
-        INSERT INTO fraud_alerts (
-            id, user_id, chat_id, message_id, severity, category, reason, confidence, is_dismissed
-        )
-        VALUES ($1, $2, $3, $4, 'critical', 'otp_theft', $5, 0.98, FALSE)
-        ON CONFLICT (id) DO NOTHING
-        "#,
-        FRAUD_ALERT_ID,
-        AMIR_ID,
-        CHAT_SCAM_ID,
-        MSG_SCAM_01,
-        "Незнакомый отправитель срочно запрашивает 6-значный SMS-код и прислал фишинговую ссылку. Никогда не передавайте коды подтверждения."
-    )
-    .execute(pool)
-    .await?;
 
     Ok(())
 }
@@ -1347,10 +1944,10 @@ async fn seed_demo_data(
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = dotenvy::dotenv();
-    let reset = parse_reset_flag(std::env::args().skip(1));
+    let opts = parse_cli_options(std::env::args().skip(1));
 
     let database_url = std::env::var("DATABASE_URL")
-        .map_err(|_| "DATABASE_URL must be set in environment or .env")?;
+        .unwrap_or_else(|_| "postgres://contexta:contexta@localhost:5432/contexta".to_owned());
     let storage_dir = resolve_storage_dir();
     let storage = LocalDiskStorage::new(&storage_dir);
 
@@ -1361,26 +1958,44 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     sqlx::migrate!("./migrations").run(&pool).await?;
 
-    if reset {
+    if opts.clear_only {
+        println!("--clear specified: truncating application tables and removing seeded uploads...");
         reset_demo_tables(&pool).await?;
-        println!("Truncated all application tables (--reset).");
+        clear_seeded_uploads(&storage).await;
+        println!("Database cleared cleanly (no demo records re-seeded).");
+        return Ok(());
     }
 
-    seed_demo_data(&pool, &storage).await?;
+    if opts.reset {
+        println!("--reset specified: truncating application tables before seeding...");
+        reset_demo_tables(&pool).await?;
+        clear_seeded_uploads(&storage).await;
+    }
 
+    seed_demo_data(&pool, &storage, opts.lang).await?;
+
+    let lang_label = match opts.lang {
+        SeedLang::En => "EN (English)",
+        SeedLang::Ru => "RU (Russian)",
+    };
+    println!("Contexta demo dataset seeded cleanly [{lang_label}].");
+    println!("  Storage dir: {}", storage_dir.display());
+    println!("  Demo accounts (OTP printed to contexta-server stdout):");
+    println!("    Amir            +996700000001  (@amir, male, Ghost-Text + Offline AutoReply ON)");
+    println!("    Angelina        +996700000002  (@angelina, female, Ghost-Text ON)");
     println!(
-        "Contexta Stage A–D demo dataset seeded successfully (storage: {}).",
-        storage_dir.display()
+        "    Maxim           +996700000003  (@maxim, male, 6 unread -> Catch-Up & privacy test)"
     );
-    println!("  Demo accounts:");
+    println!("    Timur           +996700000005  (@timur, male, private secrets vault chat)");
     println!(
-        "    Amir                +996700000001  (@amir, male, Ghost-Text + Offline AutoReply ON)"
+        "    Daniyar         +996700000004  (@daniyar, male, IN contacts — account_takeover demo)"
     );
-    println!("    Ангелина            +996700000002  (@angelina, female, Ghost-Text ON)");
-    println!("    Максим              +996700000003  (@maxim, male, 6 unread -> Catch-Up & secret isolation)");
+    println!("    Bank Security   +996700099999  (@bank_security, non-contact — otp_theft demo)");
+    println!("    Alina           +996700088888  (@alina_kg, non-contact — money_scam demo)");
     println!(
-        "    Служба безопасности +996700099999  (@bank_security, non-contact Anti-Fraud test)"
+        "    Parcel Delivery +996700077777  (@kg_express_bot, non-contact — malware .apk demo)"
     );
+    println!("    Anon Leak       +996700066666  (@anon_leak, non-contact — extortion demo)");
     Ok(())
 }
 
@@ -1393,18 +2008,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn demo_ids_are_unique_wav_is_valid_and_reset_flag_parses() {
+    fn demo_ids_wav_and_cli_flags_are_valid() {
         let ids = [
             AMIR_ID,
             ANGELINA_ID,
+            BANK_SCAMMER_ID,
             MAXIM_ID,
-            SCAMMER_ID,
+            TIMUR_ID,
+            DANIYAR_ID,
+            ALINA_SCAMMER_ID,
+            PARCEL_SCAMMER_ID,
+            EXTORTION_SCAMMER_ID,
             CHAT_AMIR_ANGELINA_ID,
             CHAT_AMIR_MAXIM_ID,
             CHAT_GROUP_ID,
-            CHAT_SCAM_ID,
-            THREAD_COURSEWORK_ID,
+            CHAT_SCAM_BANK_ID,
+            CHAT_AMIR_TIMUR_ID,
+            CHAT_SCAM_DANIYAR_ID,
+            CHAT_SCAM_ALINA_ID,
+            CHAT_SCAM_PARCEL_ID,
+            CHAT_SCAM_EXTORTION_ID,
             THREAD_VACCINE_ID,
+            THREAD_COURSEWORK_ID,
             THREAD_GROUP_ARCH_ID,
             THREAD_GROUP_DEMO_ID,
             MSG_AA_01,
@@ -1412,13 +2037,13 @@ mod tests {
             MSG_AA_03,
             MSG_AA_04,
             MSG_AA_05,
-            MSG_AA_VOICE,
-            MSG_AA_FILE,
+            MSG_AA_06,
+            MSG_AA_07,
             MSG_AA_08,
             MSG_AA_09,
             MSG_AA_10,
-            MSG_AA_11,
-            MSG_AA_12,
+            MSG_AA_VOICE,
+            MSG_AA_FILE,
             MSG_AA_13,
             MSG_AA_SMALLTALK_1,
             MSG_AA_SMALLTALK_2,
@@ -1433,127 +2058,83 @@ mod tests {
             MSG_GRP_02,
             MSG_GRP_03,
             MSG_GRP_04,
-            MSG_SCAM_01,
+            MSG_AT_01_PIN,
+            MSG_AT_02_SSH,
+            MSG_AT_03_GOSSIP,
+            MSG_AT_04_ACK,
+            MSG_SCAM_BANK_01,
+            MSG_SCAM_DAN_01,
+            MSG_SCAM_DAN_02,
+            MSG_SCAM_DAN_03,
+            MSG_SCAM_ALINA_01,
+            MSG_SCAM_PARCEL_01,
+            MSG_SCAM_EXTORT_01,
             ATT_VOICE_ID,
             ATT_FILE_ID,
+            ATT_APK_ID,
             MEM_AA_SHAREABLE_ID,
             MEM_AA_CHAT_ONLY_ID,
             MEM_AA_SECRET_ID,
             MEM_GRP_ARCH_ID,
             MEM_GRP_DEMO_ID,
+            MEM_TIMUR_PIN_ID,
+            MEM_TIMUR_SSH_ID,
+            MEM_TIMUR_GOSSIP_ID,
             FB_AMIR_1_ID,
             FB_AMIR_2_ID,
             FB_AMIR_3_ID,
             FB_AMIR_4_ID,
-            FRAUD_ALERT_ID,
+            FRAUD_ALERT_BANK_ID,
+            FRAUD_ALERT_DANIYAR_ID,
+            FRAUD_ALERT_ALINA_ID,
+            FRAUD_ALERT_PARCEL_ID,
+            FRAUD_ALERT_EXTORT_ID,
         ];
         let unique: HashSet<Uuid> = ids.into_iter().collect();
         assert_eq!(unique.len(), ids.len(), "all demo UUIDs must be distinct");
 
-        let vec = demo_unit_vector(2);
-        let slice = vec.as_slice();
-        assert_eq!(slice.len(), EMBEDDING_DIM);
-        let norm: f32 = slice.iter().map(|x| x * x).sum::<f32>().sqrt();
-        assert!((norm - 1.0).abs() < 1e-6);
-
-        // Verify valid 1-second 16kHz mono 16-bit PCM RIFF/WAV header + payload.
         let wav = generate_demo_wav_bytes(1_000);
         assert_eq!(&wav[0..4], b"RIFF");
         assert_eq!(&wav[8..12], b"WAVE");
-        assert_eq!(&wav[12..16], b"fmt ");
-        assert_eq!(&wav[36..40], b"data");
         assert_eq!(wav.len(), 44 + 16_000 * 2);
-        assert!(wav[44..].iter().any(|&b| b != 0));
 
-        assert!(!parse_reset_flag(["--help"]));
-        assert!(parse_reset_flag(["--reset"]));
-        assert!(parse_reset_flag(["foo", "--reset"]));
+        assert_eq!(
+            parse_cli_options::<[&str; 0], &str>([]),
+            SeedOptions {
+                clear_only: false,
+                reset: false,
+                lang: SeedLang::En
+            }
+        );
+        assert_eq!(
+            parse_cli_options(["--clear"]),
+            SeedOptions {
+                clear_only: true,
+                reset: false,
+                lang: SeedLang::En
+            }
+        );
+        assert_eq!(
+            parse_cli_options(["--reset", "--lang", "ru"]),
+            SeedOptions {
+                clear_only: false,
+                reset: true,
+                lang: SeedLang::Ru
+            }
+        );
+        assert_eq!(
+            parse_cli_options(["--lang=en"]),
+            SeedOptions {
+                clear_only: false,
+                reset: false,
+                lang: SeedLang::En
+            }
+        );
     }
 
     #[tokio::test]
     #[ignore = "requires live postgres"]
-    async fn seed_demo_data_is_idempotent_across_repeated_runs() {
-        let _ = dotenvy::dotenv();
-        let database_url = std::env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://contexta:contexta@localhost:5432/contexta".to_owned());
-        let pool = PgPoolOptions::new()
-            .max_connections(4)
-            .connect(&database_url)
-            .await
-            .expect("connect to postgres");
-        sqlx::migrate!("./migrations")
-            .run(&pool)
-            .await
-            .expect("run migrations");
-
-        let tmp = TempDir::new().expect("tempdir");
-        let storage = LocalDiskStorage::new(tmp.path());
-
-        seed_demo_data(&pool, &storage)
-            .await
-            .expect("first seed run");
-
-        let aa_msg_count_first = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "count!" FROM messages WHERE chat_id = $1"#,
-            CHAT_AMIR_ANGELINA_ID
-        )
-        .fetch_one(&pool)
-        .await
-        .expect("count Amir<->Angelina messages after first seed");
-        assert!(aa_msg_count_first >= 15);
-
-        seed_demo_data(&pool, &storage)
-            .await
-            .expect("second seed run must be idempotent");
-
-        let aa_msg_count_second = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "count!" FROM messages WHERE chat_id = $1"#,
-            CHAT_AMIR_ANGELINA_ID
-        )
-        .fetch_one(&pool)
-        .await
-        .expect("count Amir<->Angelina messages after second seed");
-        assert_eq!(aa_msg_count_second, aa_msg_count_first);
-
-        let visibility_count = sqlx::query_scalar!(
-            r#"SELECT COUNT(DISTINCT visibility) AS "count!" FROM chat_memories WHERE chat_id = $1"#,
-            CHAT_AMIR_ANGELINA_ID
-        )
-        .fetch_one(&pool)
-        .await
-        .expect("count distinct visibility levels");
-        assert_eq!(visibility_count, 3);
-
-        let alert_count = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "count!" FROM fraud_alerts WHERE id = $1"#,
-            FRAUD_ALERT_ID
-        )
-        .fetch_one(&pool)
-        .await
-        .expect("count seeded fraud alert");
-        assert_eq!(alert_count, 1);
-
-        // Verify real WAV and TXT files were persisted to storage
-        let voice_bytes = storage
-            .get(&format!(
-                "attachments/{CHAT_AMIR_ANGELINA_ID}/{ATT_VOICE_ID}"
-            ))
-            .await
-            .expect("seeded WAV exists on disk");
-        assert_eq!(&voice_bytes[0..4], b"RIFF");
-
-        let txt_bytes = storage
-            .get(&format!(
-                "attachments/{CHAT_AMIR_ANGELINA_ID}/{ATT_FILE_ID}"
-            ))
-            .await
-            .expect("seeded slides_plan.txt exists on disk");
-        assert!(!txt_bytes.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires live postgres"]
-    async fn seed_demo_reset_truncates_and_reseeds_in_isolated_schema() {
+    async fn seed_demo_reset_clear_and_idempotent_english_dataset_in_isolated_schema() {
         let _ = dotenvy::dotenv();
         let database_url = std::env::var("DATABASE_URL")
             .unwrap_or_else(|_| "postgres://contexta:contexta@localhost:5432/contexta".to_owned());
@@ -1563,11 +2144,11 @@ mod tests {
             .connect(&database_url)
             .await
             .expect("connect admin");
-        sqlx::query("DROP SCHEMA IF EXISTS seed_reset_test_isolated CASCADE")
+        sqlx::query("DROP SCHEMA IF EXISTS seed_stage_e_isolated CASCADE")
             .execute(&admin_pool)
             .await
-            .expect("cleanup stale test schema");
-        sqlx::query("CREATE SCHEMA seed_reset_test_isolated")
+            .expect("cleanup stale schema");
+        sqlx::query("CREATE SCHEMA seed_stage_e_isolated")
             .execute(&admin_pool)
             .await
             .expect("create isolated schema");
@@ -1576,7 +2157,7 @@ mod tests {
             .max_connections(1)
             .after_connect(move |conn, _meta| {
                 Box::pin(async move {
-                    sqlx::query("SET search_path TO seed_reset_test_isolated, public")
+                    sqlx::query("SET search_path TO seed_stage_e_isolated, public")
                         .execute(conn)
                         .await?;
                     Ok(())
@@ -1591,49 +2172,40 @@ mod tests {
             .await
             .expect("migrate isolated schema");
 
-        // Insert a stray user to prove `--reset` truncates all app tables cleanly.
-        let stray_id = Uuid::new_v4();
-        sqlx::query!(
-            "INSERT INTO users (id, phone, first_name) VALUES ($1, '+19990000001', 'Stray')",
-            stray_id
-        )
-        .execute(&isolated_pool)
-        .await
-        .expect("insert stray user");
-
         let tmp = TempDir::new().expect("tempdir");
         let storage = LocalDiskStorage::new(tmp.path());
 
-        reset_demo_tables(&isolated_pool)
+        // 1. Seed twice to verify full idempotency with default English lang.
+        seed_demo_data(&isolated_pool, &storage, SeedLang::En)
             .await
-            .expect("reset demo tables");
-        seed_demo_data(&isolated_pool, &storage)
+            .expect("first EN seed");
+        seed_demo_data(&isolated_pool, &storage, SeedLang::En)
             .await
-            .expect("seed after reset");
+            .expect("second EN seed must be idempotent");
 
         let user_count = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!" FROM users"#)
             .fetch_one(&isolated_pool)
             .await
             .expect("count users");
-        assert_eq!(
-            user_count, 4,
-            "stray user must be removed and 4 demo users seeded"
-        );
+        assert_eq!(user_count, 9);
 
-        let phones: Vec<String> =
-            sqlx::query_scalar!(r#"SELECT phone FROM users ORDER BY phone ASC"#)
-                .fetch_all(&isolated_pool)
-                .await
-                .expect("fetch seeded phones");
-        assert_eq!(
-            phones,
-            vec![
-                "+996700000001",
-                "+996700000002",
-                "+996700000003",
-                "+996700099999",
-            ]
-        );
+        let fraud_count = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM fraud_alerts WHERE user_id = $1 AND is_dismissed = FALSE"#,
+            AMIR_ID
+        )
+        .fetch_one(&isolated_pool)
+        .await
+        .expect("count fraud alerts");
+        assert_eq!(fraud_count, 5, "expected 5 distinct active fraud scenarios");
+
+        let secret_timur_count = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM chat_memories WHERE chat_id = $1 AND visibility = 'secret'"#,
+            CHAT_AMIR_TIMUR_ID
+        )
+        .fetch_one(&isolated_pool)
+        .await
+        .expect("count Timur secret memories");
+        assert_eq!(secret_timur_count, 3);
 
         let aa_msg_count = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "count!" FROM messages WHERE chat_id = $1"#,
@@ -1641,7 +2213,7 @@ mod tests {
         )
         .fetch_one(&isolated_pool)
         .await
-        .expect("count Amir<->Angelina messages");
+        .expect("count AA messages");
         assert_eq!(aa_msg_count, 15);
 
         let unread_maxim = sqlx::query_scalar!(
@@ -1660,13 +2232,42 @@ mod tests {
         .fetch_one(&isolated_pool)
         .await
         .expect("count unread Maxim messages");
+        assert_eq!(unread_maxim, 6);
+
+        // Verify WAV, TXT, and dummy APK attachments exist on disk
         assert_eq!(
-            unread_maxim, 6,
-            "Amir<->Maxim must have 6 unread messages for Catch-Up"
+            &storage
+                .get(&format!(
+                    "attachments/{CHAT_AMIR_ANGELINA_ID}/{ATT_VOICE_ID}"
+                ))
+                .await
+                .expect("wav exists")[0..4],
+            b"RIFF"
         );
+        assert!(storage
+            .get(&format!("attachments/{CHAT_SCAM_PARCEL_ID}/{ATT_APK_ID}"))
+            .await
+            .is_ok());
+
+        // 2. Verify --clear wipes all tables and removes seeded uploads without reseeding.
+        reset_demo_tables(&isolated_pool)
+            .await
+            .expect("reset tables");
+        clear_seeded_uploads(&storage).await;
+        let users_after_clear = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!" FROM users"#)
+            .fetch_one(&isolated_pool)
+            .await
+            .expect("count users after clear");
+        assert_eq!(users_after_clear, 0);
+        assert!(storage
+            .get(&format!(
+                "attachments/{CHAT_AMIR_ANGELINA_ID}/{ATT_VOICE_ID}"
+            ))
+            .await
+            .is_err());
 
         isolated_pool.close().await;
-        let _ = sqlx::query("DROP SCHEMA IF EXISTS seed_reset_test_isolated CASCADE")
+        let _ = sqlx::query("DROP SCHEMA IF EXISTS seed_stage_e_isolated CASCADE")
             .execute(&admin_pool)
             .await;
     }

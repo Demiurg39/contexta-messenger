@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT COUNT(*) AS \"count!\" FROM fraud_alerts WHERE id = $1",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM chat_memories WHERE chat_id = $1 AND visibility = 'secret'",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "8def3f1252aa997ad57d9ebd3e16fd82112a4388cb077c60674e33e4c0bbab8d"
+  "hash": "e66b90c1f8c207d43a32fe9813b7079acf1f8dbb0af54b5ea4c3decca349e51c"
 }

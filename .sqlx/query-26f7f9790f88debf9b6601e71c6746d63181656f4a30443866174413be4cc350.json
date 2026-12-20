@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO messages (\n            id, chat_id, sender_id, kind, text, sent_by_twin,\n            delivery_status, attachment_url, attachment_mime, attachment_name,\n            attachment_size, created_at\n        )\n        VALUES ($1, $2, $3, 'file', $4, FALSE, 'read', $5, 'application/vnd.android.package-archive', 'track_parcel_8821.apk', $6, $7)\n        ON CONFLICT (id) DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "26f7f9790f88debf9b6601e71c6746d63181656f4a30443866174413be4cc350"
+}

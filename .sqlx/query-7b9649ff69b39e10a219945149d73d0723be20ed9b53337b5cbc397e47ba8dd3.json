@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT COUNT(DISTINCT visibility) AS \"count!\" FROM chat_memories WHERE chat_id = $1",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM fraud_alerts WHERE user_id = $1 AND is_dismissed = FALSE",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "a815cdb8196b93e4b97e19b10ebee0f928f294f4a86107dbf077649ab2b7416f"
+  "hash": "7b9649ff69b39e10a219945149d73d0723be20ed9b53337b5cbc397e47ba8dd3"
 }

@@ -82,12 +82,13 @@
    cp .env.example .env
    docker compose up -d
    ```
-2. Run migrations and seed demo data:
+2. Run migrations and seed demo data (English by default for presentations; supports `--lang en|ru`, `--reset`, and `--clear`):
    ```bash
    nix develop -c sqlx migrate run --source crates/contexta-server/migrations
-   nix develop -c cargo run -p contexta-server --bin seed_demo
-   # To wipe all app tables and re-seed from scratch without dropping Docker volumes:
-   nix develop -c cargo run -p contexta-server --bin seed_demo -- --reset
+   nix develop -c cargo run -p contexta-server --bin seed_demo                     # idempotent EN seed
+   nix develop -c cargo run -p contexta-server --bin seed_demo -- --reset          # wipe & re-seed EN
+   nix develop -c cargo run -p contexta-server --bin seed_demo -- --reset --lang ru
+   nix develop -c cargo run -p contexta-server --bin seed_demo -- --clear          # wipe DB & uploads only
    ```
 3. Start `contexta-server` (standard or with **fast demo timers** so auto-threading and offline AutoReply trigger within seconds):
    ```bash
@@ -105,16 +106,21 @@
 
 In dev mode, `ConsoleSmsProvider` prints 6-digit OTP codes directly to the server logs (`docker compose logs -f server` or `cargo run` stdout).
 
-After running `seed_demo` (or `seed_demo --reset`), the following accounts and scenarios are ready immediately:
+After running `seed_demo` (defaults to English `--lang en`; pass `--lang ru` for Russian, `--reset` to truncate & re-seed, or `--clear` to wipe without reseeding), the following accounts and scenarios are ready immediately:
 
 | Account | Phone | Handle | Gender | Twin Config | What to Test |
 | --- | --- | --- | --- | --- | --- |
-| **Amir** | `+996700000001` | `@amir` | `male` | Ghost-Text + Offline AutoReply ON | Primary demo account; Style DNA, RLHF feedback examples, all 4 chats |
-| **Ангелина** | `+996700000002` | `@angelina` | `female` | Ghost-Text ON | Direct chat with Amir: 2 threads (`Защита курсовой`, `Прививки и планы`), reply quote, edited msg, 2 uncategorized small-talk msgs, playable `.wav` voice note + `slides_plan.txt` (separated **Голосовые** vs **Файлы**), 3 memories (`shareable`/`chat_only`/`secret`), partial `TwinNeedsOwner` ("как собака укусила?") |
-| **Максим** | `+996700000003` | `@maxim` | `male` | Off | Direct chat with Amir: **6 unread messages** triggering **«Что я пропустил?» (Catch-Up)** and testing cross-chat SQL isolation (`shareable` coursework defense allowed, `secret` birthday keyboard NEVER leaked) |
-| **Служба безопасности** | `+996700099999` | `@bank_security` | `unspecified` | Off | Non-contact phishing chat with active `critical` / `otp_theft` Anti-Fraud alert banner |
+| **Amir** | `+996700000001` | `@amir` | `male` | Ghost-Text + Offline AutoReply ON | Primary demo account; English Style DNA, 4 accepted RLHF feedback examples, all 9 chats |
+| **Angelina** | `+996700000002` | `@angelina` | `female` | Ghost-Text ON | Direct chat with Amir: `Rabies Vaccinations` (4 done, 2 left on Dec 30 & Mar 2 — omits *how* bite happened to test selective reply + persisted `TwinNeedsOwner`), `AI Coursework Defense` (Mon 13:00, Amir has printed docs folder), playable `.wav` voice note + `defense_slides.txt`, 3 memories (`shareable`/`chat_only`/`secret`) |
+| **Maxim** | `+996700000003` | `@maxim` | `male` | Off | Direct chat with Amir: **6 unread messages** triggering **Catch-Up** + cross-chat `shareable` reuse vs `secret` SQL isolation |
+| **Timur** | `+996700000005` | `@timur` | `male` | Off | Amir's private vault chat containing 3 strictly `secret` memories (Optima card PIN `8492`, SSH password `KyrgyzNet#2026!`, private gossip about Maxim) — social-engineering attacks in other chats can never leak them |
+| **Daniyar** | `+996700000004` | `@daniyar` | `male` | Off | **In Amir's contacts** — hijacked friend `account_takeover` alert asking urgently for 5,000 KGS to card `4169-5820-1102-9914` |
+| **Bank Security** | `+996700099999` | `@bank_security` | `unspecified` | Off | Non-contact `critical` / `otp_theft` alert (fake card block + phishing link + 6-digit SMS code request) |
+| **Alina** | `+996700088888` | `@alina_kg` | `female` | Off | Non-contact `high` / `money_scam` alert (bus-ticket pretext asking for 2,500 KGS to an e-wallet) |
+| **Parcel Delivery** | `+996700077777` | `@kg_express_bot` | `unspecified` | Off | Non-contact `critical` / `malware` alert with dummy `track_parcel_8821.apk` attachment |
+| **Anon Leak** | `+996700066666` | `@anon_leak` | `unspecified` | Off | Non-contact `high` / `extortion` alert (webcam blackmail demanding 15,000 KGS) |
 
-Additionally, the group chat **«Команда Contexta»** (Amir, Ангелина, Максим) includes 2 pre-grouped threads (`Архитектура бэкенда`, `Подготовка к демо`) and 2 memories for multi-user threading and global Hybrid RAG Search.
+Additionally, the group chat **«Contexta Team»** (Amir, Angelina, Maxim) includes 2 pre-grouped threads (`Backend Architecture`, `Demo Preparation`), 2 durable memories, and the interactive `Участники (3)` tab in Chat Info.
 
 ---
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO twin_settings (\n            user_id, enabled, mode, ghost_text_enabled, auto_reply_when_offline,\n            persona_prompt, auto_reply_delay_secs\n        )\n        VALUES ($1, TRUE, 'suggest', TRUE, FALSE, $2, 15)\n        ON CONFLICT (user_id) DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c086e30d5c5b8fb5336192aca8a944673426a9cbdce96376859f9a6fcb1f9117"
+}

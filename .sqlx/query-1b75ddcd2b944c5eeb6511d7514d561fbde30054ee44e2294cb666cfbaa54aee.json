@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO twin_feedback (id, user_id, chat_id, suggested_text, actual_text, outcome)\n            VALUES ($1, $2, $3, $4, $5, 'accepted')\n            ON CONFLICT (id) DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b75ddcd2b944c5eeb6511d7514d561fbde30054ee44e2294cb666cfbaa54aee"
+}
