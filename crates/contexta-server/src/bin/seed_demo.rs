@@ -1378,7 +1378,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("    Ангелина            +996700000002  (@angelina, female, Ghost-Text ON)");
     println!("    Максим              +996700000003  (@maxim, male, 6 unread -> Catch-Up & secret isolation)");
-    println!("    Служба безопасности +996700099999  (@bank_security, non-contact Anti-Fraud test)");
+    println!(
+        "    Служба безопасности +996700099999  (@bank_security, non-contact Anti-Fraud test)"
+    );
     Ok(())
 }
 
@@ -1618,12 +1620,11 @@ mod tests {
             "stray user must be removed and 4 demo users seeded"
         );
 
-        let phones: Vec<String> = sqlx::query_scalar!(
-            r#"SELECT phone FROM users ORDER BY phone ASC"#
-        )
-        .fetch_all(&isolated_pool)
-        .await
-        .expect("fetch seeded phones");
+        let phones: Vec<String> =
+            sqlx::query_scalar!(r#"SELECT phone FROM users ORDER BY phone ASC"#)
+                .fetch_all(&isolated_pool)
+                .await
+                .expect("fetch seeded phones");
         assert_eq!(
             phones,
             vec![

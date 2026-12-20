@@ -47,7 +47,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/contacts", get(list_contacts).post(add_contact))
         .route("/api/v1/users/{id}/block", post(block_user))
         .route("/api/v1/fraud-alerts", get(list_fraud_alerts))
-        .route("/api/v1/chats/{id}/fraud-alerts", get(list_chat_fraud_alerts))
+        .route(
+            "/api/v1/chats/{id}/fraud-alerts",
+            get(list_chat_fraud_alerts),
+        )
         .route(
             "/api/v1/fraud-alerts/{id}/dismiss",
             post(dismiss_fraud_alert),
