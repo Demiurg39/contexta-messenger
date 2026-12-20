@@ -685,6 +685,9 @@ pub async fn digest_chat_session(state: &AppState, chat_id: Uuid, message_ids: V
     }
 
     // 3. Query top-5 most similar existing threads across ALL history of this chat (NO 24h cutoff!).
+    //    If embeddings failed (e.g., OpenRouter DEGRADED) OR no vectorized threads exist yet,
+    //    gracefully fall back to the 5 most recently updated threads so the Unified Session Digest
+    //    still runs thread assignment, memory extraction, and relationship updates.
     let topical_vecs: Vec<&Vec<f32>> = batch
         .iter()
         .filter(|m| !is_casual_small_talk(&m.text))
@@ -692,7 +695,7 @@ pub async fn digest_chat_session(state: &AppState, chat_id: Uuid, message_ids: V
         .collect();
     let batch_centroid = average_unit_vectors(&topical_vecs);
 
-    let existing_threads: Vec<ExistingThreadRow> = if let Some(ref centroid) = batch_centroid {
+    let mut existing_threads: Vec<ExistingThreadRow> = if let Some(ref centroid) = batch_centroid {
         let query_vec = Vector::from(centroid.clone());
         match sqlx::query!(
             r#"
@@ -733,7 +736,11 @@ pub async fn digest_chat_session(state: &AppState, chat_id: Uuid, message_ids: V
             }
         }
     } else {
-        match sqlx::query!(
+        Vec::new()
+    };
+
+    if existing_threads.is_empty() {
+        existing_threads = match sqlx::query!(
             r#"
             SELECT
                 id,
@@ -768,8 +775,8 @@ pub async fn digest_chat_session(state: &AppState, chat_id: Uuid, message_ids: V
                 tracing::warn!(%chat_id, error = %err, "failed querying recent threads");
                 Vec::new()
             }
-        }
-    };
+        };
+    }
 
     // 4. Build ONE unified LLM prompt with existing threads, participants, and buffered messages.
     let member_rows = match sqlx::query!(

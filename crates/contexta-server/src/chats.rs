@@ -888,7 +888,7 @@ const CATCHUP_SYSTEM_PROMPT: &str = "Summarize the recent unread or latest chat 
 CRITICAL RULES:\n\
 - Respond ONLY with strict JSON: {\"bullets\": [\"...\", \"...\"]}.\n\
 - Output 2 to 3 short, concrete bullet strings (or 1 bullet if there is only a single topic).\n\
-- Write STRICTLY in the same language as the chat messages (Russian for Russian chats, English for English chats).\n\
+- STRICT SINGLE-LANGUAGE PURITY: Write 100% in the primary language of the chat messages (pure, natural Russian Cyrillic for Russian chats; pure English for English chats). NEVER mix English words (such as \"despite\", \"update\", \"meeting\", \"deadline\", \"follow-up\") or untranslated foreign terms into Russian bullets.\n\
 - Focus on decisions, plans, questions awaiting a reply, and key updates.\n\
 - NEVER include raw UUIDs or database identifiers, and NEVER invent facts not present in the messages.";
 

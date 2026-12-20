@@ -29,6 +29,38 @@ pub const MAX_RETRY_AFTER_SECS: u64 = 5;
 /// Default backoff before a single retry on HTTP 429 when `Retry-After` is absent.
 pub const DEFAULT_429_BACKOFF: Duration = Duration::from_secs(1);
 
+/// Short backoff before a single retry on transient HTTP connect/timeout transport errors.
+pub const TRANSIENT_CONNECT_RETRY_BACKOFF: Duration = Duration::from_millis(250);
+
+/// Returns `true` when an error indicates OpenRouter/upstream model degradation (`DEGRADED`).
+pub fn is_degraded_error(err: &AiError) -> bool {
+    match err {
+        AiError::Upstream(msg) => msg.to_ascii_uppercase().contains("DEGRADED"),
+        _ => false,
+    }
+}
+
+/// Returns `true` when an embedding error should trigger automatic fallback to
+/// `AI_EMBEDDING_FALLBACK_MODEL` (HTTP 400 `DEGRADED`, HTTP 5xx, or transient network error).
+pub fn is_embedding_fallback_trigger(err: &AiError) -> bool {
+    match err {
+        AiError::Upstream(msg) => {
+            let upper = msg.to_ascii_uppercase();
+            upper.contains("DEGRADED")
+                || upper.contains("HTTP 5")
+                || upper.contains("HTTP 400")
+                || upper.contains("HTTP 404")
+                || upper.contains("CONNECT")
+                || upper.contains("TIMEOUT")
+                || upper.contains("TIMED OUT")
+                || upper.contains("PROVIDER ERROR")
+                || !upper.starts_with("HTTP 401") && !upper.starts_with("HTTP 403")
+        }
+        AiError::RateLimited(_) => true,
+        AiError::InvalidDimension { .. } | AiError::InvalidResponse(_) | AiError::Disabled => false,
+    }
+}
+
 /// Truncates a Matryoshka embedding vector to [`EMBEDDING_DIM`] and L2-normalizes it to unit length.
 ///
 /// Returns [`AiError::InvalidDimension`] if `raw.len() < EMBEDDING_DIM`, or
@@ -165,6 +197,7 @@ pub struct OpenAiCompatibleProvider {
     api_key: String,
     chat_model: String,
     embedding_model: String,
+    embedding_fallback_model: Option<String>,
     transcription_model: String,
     concurrency: Arc<Semaphore>,
     last_request_at: Arc<Mutex<Option<Instant>>>,
@@ -199,6 +232,10 @@ impl OpenAiCompatibleProvider {
             api_key,
             chat_model: config.chat_model.clone(),
             embedding_model: config.embedding_model.clone(),
+            embedding_fallback_model: config
+                .embedding_fallback_model
+                .clone()
+                .filter(|m| m != &config.embedding_model),
             transcription_model: config.transcription_model.clone(),
             concurrency: Arc::new(Semaphore::new(MAX_CONCURRENT_AI_REQUESTS)),
             last_request_at: Arc::new(Mutex::new(None)),
@@ -235,7 +272,8 @@ impl OpenAiCompatibleProvider {
     }
 
     /// Executes an HTTP request builder closure under the concurrency semaphore and spacing guard,
-    /// performing at most one retry with backoff on HTTP 429 (honoring `Retry-After` if `<= 5s`).
+    /// performing at most one retry with backoff on transient connect/timeout errors or HTTP 429
+    /// (honoring `Retry-After` if `<= 5s`).
     async fn send_with_rate_guard<F>(
         &self,
         mut build_request: F,
@@ -245,10 +283,21 @@ impl OpenAiCompatibleProvider {
     {
         for attempt in 0..=1u8 {
             let _permit = self.acquire_rate_slot().await?;
-            let resp = build_request()
-                .send()
-                .await
-                .map_err(|err| AiError::Upstream(err.to_string()))?;
+            let resp = match build_request().send().await {
+                Ok(resp) => resp,
+                Err(err) => {
+                    if attempt == 0 && (err.is_connect() || err.is_timeout()) {
+                        tracing::debug!(
+                            error = %err,
+                            "AI provider hit transient connect/timeout error; retrying once"
+                        );
+                        drop(_permit);
+                        tokio::time::sleep(TRANSIENT_CONNECT_RETRY_BACKOFF).await;
+                        continue;
+                    }
+                    return Err(AiError::Upstream(err.to_string()));
+                }
+            };
 
             if resp.status() == StatusCode::TOO_MANY_REQUESTS && attempt == 0 {
                 match parse_retry_after(resp.headers(), self.default_429_backoff) {
@@ -409,11 +458,7 @@ impl OpenAiCompatibleProvider {
 
         Ok(content)
     }
-}
-
-#[async_trait]
-impl EmbeddingProvider for OpenAiCompatibleProvider {
-    async fn embed(&self, text: &str) -> Result<Vec<f32>, AiError> {
+    async fn embed_with_model(&self, model: &str, text: &str) -> Result<Vec<f32>, AiError> {
         #[derive(Serialize)]
         struct EmbedRequest<'a> {
             model: &'a str,
@@ -434,7 +479,7 @@ impl EmbeddingProvider for OpenAiCompatibleProvider {
         let url = self.endpoint("embeddings");
         let auth_header = format!("Bearer {}", self.api_key);
         let payload = EmbedRequest {
-            model: &self.embedding_model,
+            model,
             input: text,
             dimensions: EMBEDDING_DIM,
         };
@@ -473,14 +518,11 @@ impl EmbeddingProvider for OpenAiCompatibleProvider {
         normalize_embedding(raw)
     }
 
-    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, AiError> {
-        if texts.is_empty() {
-            return Ok(Vec::new());
-        }
-        if texts.len() == 1 {
-            return Ok(vec![self.embed(&texts[0]).await?]);
-        }
-
+    async fn embed_batch_with_model(
+        &self,
+        model: &str,
+        texts: &[String],
+    ) -> Result<Vec<Vec<f32>>, AiError> {
         #[derive(Serialize)]
         struct BatchEmbedRequest<'a> {
             model: &'a str,
@@ -503,66 +545,130 @@ impl EmbeddingProvider for OpenAiCompatibleProvider {
         let url = self.endpoint("embeddings");
         let auth_header = format!("Bearer {}", self.api_key);
         let payload = BatchEmbedRequest {
-            model: &self.embedding_model,
+            model,
             input: texts,
             dimensions: EMBEDDING_DIM,
         };
 
-        let batch_attempt: Result<Vec<Vec<f32>>, AiError> = async {
-            let resp = self
-                .send_with_rate_guard(|| {
-                    self.client
-                        .post(&url)
-                        .header(AUTHORIZATION, &auth_header)
-                        .json(&payload)
-                })
-                .await?;
+        let resp = self
+            .send_with_rate_guard(|| {
+                self.client
+                    .post(&url)
+                    .header(AUTHORIZATION, &auth_header)
+                    .json(&payload)
+            })
+            .await?;
 
-            if !resp.status().is_success() {
-                return Err(Self::map_error_response(resp).await);
-            }
-
-            let raw_body = resp.text().await.map_err(|err| {
-                AiError::Upstream(format!("failed reading batch embeddings body: {err}"))
-            })?;
-
-            if let Some(embedded_err) = extract_embedded_error(&raw_body) {
-                return Err(embedded_err);
-            }
-
-            let mut parsed: BatchEmbedResponse =
-                serde_json::from_str(&raw_body).map_err(|err| {
-                    AiError::InvalidResponse(format!("invalid batch embeddings response: {err}"))
-                })?;
-
-            if parsed.data.len() != texts.len() {
-                return Err(AiError::InvalidResponse(format!(
-                    "batch embeddings count mismatch: expected {}, got {}",
-                    texts.len(),
-                    parsed.data.len()
-                )));
-            }
-
-            if parsed.data.iter().all(|d| d.index.is_some()) {
-                parsed.data.sort_by_key(|d| d.index.unwrap_or(0));
-            }
-
-            parsed
-                .data
-                .into_iter()
-                .map(|d| normalize_embedding(d.embedding))
-                .collect()
+        if !resp.status().is_success() {
+            return Err(Self::map_error_response(resp).await);
         }
-        .await;
 
-        match batch_attempt {
-            Ok(vectors) => Ok(vectors),
-            Err(AiError::Disabled) | Err(AiError::RateLimited(_)) => batch_attempt,
+        let raw_body = resp.text().await.map_err(|err| {
+            AiError::Upstream(format!("failed reading batch embeddings body: {err}"))
+        })?;
+
+        if let Some(embedded_err) = extract_embedded_error(&raw_body) {
+            return Err(embedded_err);
+        }
+
+        let mut parsed: BatchEmbedResponse = serde_json::from_str(&raw_body).map_err(|err| {
+            AiError::InvalidResponse(format!("invalid batch embeddings response: {err}"))
+        })?;
+
+        if parsed.data.len() != texts.len() {
+            return Err(AiError::InvalidResponse(format!(
+                "batch embeddings count mismatch: expected {}, got {}",
+                texts.len(),
+                parsed.data.len()
+            )));
+        }
+
+        if parsed.data.iter().all(|d| d.index.is_some()) {
+            parsed.data.sort_by_key(|d| d.index.unwrap_or(0));
+        }
+
+        parsed
+            .data
+            .into_iter()
+            .map(|d| normalize_embedding(d.embedding))
+            .collect()
+    }
+}
+
+#[async_trait]
+impl EmbeddingProvider for OpenAiCompatibleProvider {
+    async fn embed(&self, text: &str) -> Result<Vec<f32>, AiError> {
+        match self.embed_with_model(&self.embedding_model, text).await {
+            Ok(vec) => Ok(vec),
             Err(err) => {
+                if is_embedding_fallback_trigger(&err) {
+                    if let Some(ref fallback_model) = self.embedding_fallback_model {
+                        tracing::warn!(
+                            primary_model = %self.embedding_model,
+                            fallback_model = %fallback_model,
+                            error = %err,
+                            "primary embedding model failed; retrying with fallback embedding model"
+                        );
+                        return self.embed_with_model(fallback_model, text).await;
+                    }
+                }
+                Err(err)
+            }
+        }
+    }
+
+    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, AiError> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+        if texts.len() == 1 {
+            return Ok(vec![self.embed(&texts[0]).await?]);
+        }
+
+        let primary_attempt = self
+            .embed_batch_with_model(&self.embedding_model, texts)
+            .await;
+
+        match primary_attempt {
+            Ok(vectors) => Ok(vectors),
+            Err(AiError::Disabled) => Err(AiError::Disabled),
+            Err(err) => {
+                // If a fallback embedding model is configured and the primary hit DEGRADED/5xx/network/429,
+                // immediately try the fallback model in batch mode (then single-input fallback on that model).
+                if is_embedding_fallback_trigger(&err) {
+                    if let Some(ref fallback_model) = self.embedding_fallback_model {
+                        tracing::warn!(
+                            primary_model = %self.embedding_model,
+                            fallback_model = %fallback_model,
+                            error = %err,
+                            "primary batch embeddings failed; retrying with fallback embedding model"
+                        );
+                        match self.embed_batch_with_model(fallback_model, texts).await {
+                            Ok(vectors) => return Ok(vectors),
+                            Err(fb_err)
+                                if !is_degraded_error(&fb_err)
+                                    && !matches!(fb_err, AiError::RateLimited(_)) =>
+                            {
+                                let mut single = Vec::with_capacity(texts.len());
+                                for text in texts {
+                                    single.push(self.embed_with_model(fallback_model, text).await?);
+                                }
+                                return Ok(single);
+                            }
+                            Err(fb_err) => return Err(fb_err),
+                        }
+                    }
+                }
+
+                // Do not fan out N redundant requests against an already DEGRADED or rate-limited model.
+                if is_degraded_error(&err) || matches!(err, AiError::RateLimited(_)) {
+                    return Err(err);
+                }
+
                 tracing::debug!(error = %err, "batch embeddings failed; falling back to single-input calls");
                 let mut fallback = Vec::with_capacity(texts.len());
                 for text in texts {
-                    fallback.push(self.embed(text).await?);
+                    fallback.push(self.embed_with_model(&self.embedding_model, text).await?);
                 }
                 Ok(fallback)
             }
@@ -1010,6 +1116,86 @@ mod tests {
             .expect_err("should fail fast on Retry-After: 60");
         assert!(matches!(err, AiError::RateLimited(_)));
         assert!(start.elapsed() < Duration::from_secs(2));
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn embedding_falls_back_to_secondary_model_on_degraded_400() {
+        let seen_models = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let seen_clone = Arc::clone(&seen_models);
+
+        let app = Router::new().route(
+            "/embeddings",
+            post(move |Json(body): Json<Value>| {
+                let seen = Arc::clone(&seen_clone);
+                async move {
+                    let model = body["model"].as_str().unwrap_or_default().to_owned();
+                    seen.lock().unwrap().push(model.clone());
+                    if model == "primary-embed" {
+                        return (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({
+                                "error": {
+                                    "message": "Provider returned error: DEGRADED",
+                                    "code": 400
+                                }
+                            })),
+                        );
+                    }
+                    let count = body["input"].as_array().map(|a| a.len()).unwrap_or(1);
+                    let mut vec = vec![0.0_f32; EMBEDDING_DIM];
+                    vec[0] = 3.0;
+                    vec[1] = 4.0;
+                    let data: Vec<Value> = (0..count)
+                        .map(|idx| json!({ "index": idx, "embedding": vec }))
+                        .collect();
+                    (StatusCode::OK, Json(json!({ "data": data })))
+                }
+            }),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let cfg = AiConfig {
+            enabled: true,
+            base_url: format!("http://{addr}"),
+            api_key: Some("sk-test-key".to_owned()),
+            embedding_model: "primary-embed".to_owned(),
+            embedding_fallback_model: Some("fallback-embed".to_owned()),
+            ..AiConfig::default()
+        };
+        let provider = OpenAiCompatibleProvider::new(&cfg).expect("provider");
+
+        // Single embed fallback
+        let single = provider
+            .embed("привет мир")
+            .await
+            .expect("single embed should succeed via fallback model");
+        assert_eq!(single.len(), EMBEDDING_DIM);
+        assert!((single[0] - 0.6).abs() < 1e-5);
+
+        // Batch embed fallback
+        let batch = provider
+            .embed_batch(&["сообщение 1".to_owned(), "сообщение 2".to_owned()])
+            .await
+            .expect("batch embed should succeed via fallback model");
+        assert_eq!(batch.len(), 2);
+
+        let models = seen_models.lock().unwrap().clone();
+        assert_eq!(
+            models,
+            vec![
+                "primary-embed",
+                "fallback-embed",
+                "primary-embed",
+                "fallback-embed"
+            ]
+        );
 
         server.abort();
     }

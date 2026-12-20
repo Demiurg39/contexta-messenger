@@ -102,6 +102,7 @@ pub struct AiConfig {
     pub api_key: Option<String>,
     pub chat_model: String,
     pub embedding_model: String,
+    pub embedding_fallback_model: Option<String>,
     pub transcription_model: String,
     pub thread_similarity_threshold: f32,
     pub memory_batch_size: u32,
@@ -122,6 +123,7 @@ impl Default for AiConfig {
             api_key: None,
             chat_model: DEFAULT_AI_CHAT_MODEL.to_owned(),
             embedding_model: DEFAULT_AI_EMBEDDING_MODEL.to_owned(),
+            embedding_fallback_model: None,
             transcription_model: DEFAULT_AI_TRANSCRIPTION_MODEL.to_owned(),
             thread_similarity_threshold: DEFAULT_AI_THREAD_SIMILARITY_THRESHOLD,
             memory_batch_size: DEFAULT_AI_MEMORY_BATCH_SIZE,
@@ -177,6 +179,8 @@ impl AiConfig {
 
         let embedding_model = non_empty(lookup("AI_EMBEDDING_MODEL"))
             .unwrap_or_else(|| DEFAULT_AI_EMBEDDING_MODEL.to_owned());
+
+        let embedding_fallback_model = non_empty(lookup("AI_EMBEDDING_FALLBACK_MODEL"));
 
         let transcription_model = non_empty(lookup("AI_TRANSCRIPTION_MODEL"))
             .unwrap_or_else(|| DEFAULT_AI_TRANSCRIPTION_MODEL.to_owned());
@@ -309,6 +313,7 @@ impl AiConfig {
             api_key,
             chat_model,
             embedding_model,
+            embedding_fallback_model,
             transcription_model,
             thread_similarity_threshold,
             memory_batch_size,
