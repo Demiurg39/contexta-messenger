@@ -149,6 +149,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ContactDto> dco_decode_list_contact_dto(dynamic raw);
 
   @protected
+  List<FraudAlertDto> dco_decode_list_fraud_alert_dto(dynamic raw);
+
+  @protected
   List<MemoryItemDto> dco_decode_list_memory_item_dto(dynamic raw);
 
   @protected
@@ -396,6 +399,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ContactDto> sse_decode_list_contact_dto(SseDeserializer deserializer);
+
+  @protected
+  List<FraudAlertDto> sse_decode_list_fraud_alert_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<MemoryItemDto> sse_decode_list_memory_item_dto(
@@ -714,6 +722,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_contact_dto(
     List<ContactDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_fraud_alert_dto(
+    List<FraudAlertDto> self,
     SseSerializer serializer,
   );
 

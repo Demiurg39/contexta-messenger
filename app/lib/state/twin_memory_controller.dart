@@ -175,6 +175,16 @@ class TwinAndFraudState {
   final Map<UuidValue, String> draftByChat;
   final Map<UuidValue, String> needsOwnerByChat;
 
+  FraudAlertDto? alertForChat(UuidValue chatId) {
+    final target = chatId.uuid.toLowerCase();
+    for (final alert in fraudAlerts) {
+      if (!alert.isDismissed && alert.chatId.uuid.toLowerCase() == target) {
+        return alert;
+      }
+    }
+    return null;
+  }
+
   String? draftForChat(UuidValue chatId) {
     final direct = draftByChat[chatId];
     if (direct != null) return direct;
@@ -215,16 +225,60 @@ class TwinAndFraudState {
 }
 
 class TwinAndFraudNotifier extends Notifier<TwinAndFraudState> {
+  int _sessionGen = 0;
+
   @override
   TwinAndFraudState build() {
     final (isAuthenticated, _, _) = ref.watch(authSessionKeyProvider);
+    final gen = ++_sessionGen;
     if (!isAuthenticated) {
       return const TwinAndFraudState();
     }
     ref.listen<AsyncValue<ServerEvent>>(serverEventsStreamProvider, (_, next) {
       next.whenData(_onEvent);
     });
+    Future.microtask(() => loadAllAlerts(expectedGen: gen));
     return const TwinAndFraudState();
+  }
+
+  Future<void> loadAllAlerts({int? expectedGen}) async {
+    final gen = expectedGen ?? _sessionGen;
+    try {
+      final fetched = await ref
+          .read(twinAndEventsRepositoryProvider)
+          .getFraudAlerts();
+      if (gen != _sessionGen) return;
+      final active = fetched.where((a) => !a.isDismissed).toList();
+      final merged = <FraudAlertDto>[...active];
+      final seenIds = active.map((a) => a.id.uuid.toLowerCase()).toSet();
+      for (final existing in state.fraudAlerts) {
+        if (!existing.isDismissed &&
+            seenIds.add(existing.id.uuid.toLowerCase())) {
+          merged.add(existing);
+        }
+      }
+      state = state.copyWith(fraudAlerts: merged);
+    } catch (_) {
+      // Keep live alerts intact if initial fetch fails transiently.
+    }
+  }
+
+  Future<void> loadAlertsForChat(UuidValue chatId) async {
+    final gen = _sessionGen;
+    try {
+      final fetched = await ref
+          .read(twinAndEventsRepositoryProvider)
+          .getFraudAlerts(chatId: chatId);
+      if (gen != _sessionGen) return;
+      final target = chatId.uuid.toLowerCase();
+      final activeForChat = fetched.where((a) => !a.isDismissed).toList();
+      final others = state.fraudAlerts
+          .where((a) => a.chatId.uuid.toLowerCase() != target)
+          .toList();
+      state = state.copyWith(fraudAlerts: [...activeForChat, ...others]);
+    } catch (_) {
+      // Non-fatal: keep existing alerts visible.
+    }
   }
 
   void _onEvent(ServerEvent event) {

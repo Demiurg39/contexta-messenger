@@ -1416,6 +1416,64 @@ void main() {
     final reloadedChats = await container.read(chatsProvider.future);
     expect(reloadedChats, isNotEmpty);
   });
+
+  test('TwinAndFraudNotifier hydrates persisted fraud alerts on chat open and dismisses them', () async {
+    final mockApi = _TestMockRustLibApi();
+    final persistedAlert = FraudAlertDto(
+      id: UuidValue.fromString(uuid.v4()),
+      chatId: mockApi.supportChatId,
+      messageId: UuidValue.fromString(uuid.v4()),
+      severity: FraudSeverity.critical,
+      category: 'otp_theft',
+      reason: 'Неизвестный отправитель просит продиктовать SMS-код подтверждения',
+      confidence: 0.96,
+      isDismissed: false,
+      createdAt: DateTime.now(),
+    );
+    mockApi.seedPersistedFraudAlert(persistedAlert);
+
+    final container = ProviderContainer(
+      overrides: [rustLibApiProvider.overrideWithValue(mockApi)],
+    );
+    addTearDown(() async {
+      await mockApi.extraEvents.close();
+      container.dispose();
+    });
+
+    final sub = container.listen(twinAndFraudProvider, (_, _) {});
+    addTearDown(sub.close);
+
+    // Load persisted alerts for the seeded phishing chat (simulating opening the chat).
+    await container
+        .read(twinAndFraudProvider.notifier)
+        .loadAlertsForChat(mockApi.supportChatId);
+
+    final loaded = container
+        .read(twinAndFraudProvider)
+        .alertForChat(mockApi.supportChatId);
+    expect(loaded, isNotNull);
+    expect(loaded!.id, persistedAlert.id);
+    expect(loaded.severity, FraudSeverity.critical);
+    expect(loaded.reason, contains('SMS-код'));
+
+    // Dismiss removes the alert from active state and persists dismissal in mock backend.
+    await container
+        .read(twinAndFraudProvider.notifier)
+        .dismissAlert(persistedAlert.id);
+    expect(
+      container.read(twinAndFraudProvider).alertForChat(mockApi.supportChatId),
+      isNull,
+    );
+
+    // Reloading after dismiss stays empty.
+    await container
+        .read(twinAndFraudProvider.notifier)
+        .loadAlertsForChat(mockApi.supportChatId);
+    expect(
+      container.read(twinAndFraudProvider).alertForChat(mockApi.supportChatId),
+      isNull,
+    );
+  });
 }
 
 class _DelayedSendMockApi extends MockRustLibApi {

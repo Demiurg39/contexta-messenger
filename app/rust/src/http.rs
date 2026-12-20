@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use contexta_common::{
     AuthResultDto, ChatCatchupDto, ChatInfoDto, ChatKind, ChatSummary, ContactDto, ContextaError,
-    MemoryItemDto, MemoryKind, MemoryVisibility, MessageDto, SearchResponseDto, ThreadDto,
-    TwinFeedbackOutcome, TwinMode, TwinSettingsDto, UserGender, UserProfile,
+    FraudAlertDto, MemoryItemDto, MemoryKind, MemoryVisibility, MessageDto, SearchResponseDto,
+    ThreadDto, TwinFeedbackOutcome, TwinMode, TwinSettingsDto, UserGender, UserProfile,
 };
 use reqwest::header::AUTHORIZATION;
 use reqwest::multipart::{Form, Part};
@@ -508,6 +508,19 @@ impl ApiClient {
             });
         let _ = self.send_and_check(req).await?;
         Ok(())
+    }
+
+    /// `GET /api/v1/chats/{id}/fraud-alerts` or `GET /api/v1/fraud-alerts`
+    pub async fn get_fraud_alerts(
+        &self,
+        chat_id: Option<Uuid>,
+    ) -> Result<Vec<FraudAlertDto>, ContextaError> {
+        let path = match chat_id {
+            Some(cid) => format!("/api/v1/chats/{cid}/fraud-alerts"),
+            None => "/api/v1/fraud-alerts".to_owned(),
+        };
+        let req = self.build_request(Method::GET, &path, &[]).await?;
+        self.send_json(req).await
     }
 
     /// `POST /api/v1/fraud-alerts/{id}/dismiss`

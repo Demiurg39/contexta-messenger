@@ -904,6 +904,26 @@ class MockRustLibApi implements RustLibApi {
   }
 
   @override
+  Future<List<FraudAlertDto>> crateApiTwinGetFraudAlerts({
+    UuidValue? chatId,
+  }) async {
+    return _fraudAlerts.where((alert) {
+      if (alert.isDismissed) return false;
+      if (chatId != null &&
+          alert.chatId.uuid.toLowerCase() != chatId.uuid.toLowerCase()) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  /// Test/mock helper to seed a persisted fraud alert without pushing a live WS event.
+  void seedPersistedFraudAlert(FraudAlertDto alert) {
+    _fraudAlerts.removeWhere((a) => a.id == alert.id);
+    _fraudAlerts.insert(0, alert);
+  }
+
+  @override
   Future<void> crateApiTwinDismissFraudAlert({
     required UuidValue alertId,
   }) async {

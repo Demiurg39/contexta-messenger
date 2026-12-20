@@ -321,6 +321,10 @@ class RustLibRepositories
       _api.crateApiTwinSuggestLocalCompletion(chatId: chatId, prefix: prefix);
 
   @override
+  Future<List<FraudAlertDto>> getFraudAlerts({UuidValue? chatId}) =>
+      _api.crateApiTwinGetFraudAlerts(chatId: chatId);
+
+  @override
   Future<void> dismissFraudAlert({required UuidValue alertId}) =>
       _api.crateApiTwinDismissFraudAlert(alertId: alertId);
 

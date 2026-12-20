@@ -165,6 +165,57 @@ pub fn should_run_tier2_llm(text: &str) -> bool {
     SHORT_SCAM_CUES.iter().any(|cue| lower.contains(cue))
 }
 
+const OTP_CODE_TOKENS: &[&str] = &[
+    "смс-код",
+    "sms-код",
+    "код из смс",
+    "код из sms",
+    "код подтверждения",
+    "одноразовый код",
+    "6-значный код",
+    "6-значный смс",
+    "6-значный sms",
+    "otp code",
+    "verification code",
+    "sms code",
+    "one-time code",
+    "2fa code",
+];
+
+const OTP_REQUEST_VERBS: &[&str] = &[
+    "отправь",
+    "отправьте",
+    "пришли",
+    "пришлите",
+    "продиктуй",
+    "продиктуйте",
+    "сообщи",
+    "сообщите",
+    "назови",
+    "назовите",
+    "скинь",
+    "скиньте",
+    "передай",
+    "передайте",
+    "перешли",
+    "перешлите",
+    "send",
+    "forward",
+    "share",
+    "give me",
+    "tell me",
+    "provide",
+    "reply with",
+];
+
+/// Checks whether a message from an unknown sender explicitly asks for an SMS/OTP verification code.
+pub fn is_otp_request_scam(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let mentions_code = OTP_CODE_TOKENS.iter().any(|tok| lower.contains(tok));
+    let asks_to_share = OTP_REQUEST_VERBS.iter().any(|verb| lower.contains(verb));
+    mentions_code && asks_to_share
+}
+
 /// Tier 1 instant Rust heuristic check (always runs, even when `AI_ENABLED=false`).
 pub fn check_tier1_heuristics(
     text: Option<&str>,
@@ -193,6 +244,15 @@ pub fn check_tier1_heuristics(
                     confidence: 0.90,
                 });
             }
+        }
+
+        if is_otp_request_scam(body) {
+            return Some(FraudFinding {
+                severity: FraudSeverity::Critical,
+                category: "otp_theft".to_owned(),
+                reason: "Незнакомый отправитель запрашивает код подтверждения из SMS. Никогда не передавайте коды третьим лицам.".to_owned(),
+                confidence: 0.95,
+            });
         }
     }
 
@@ -402,6 +462,25 @@ mod tests {
         assert!(
             check_tier1_heuristics(Some("Read docs at https://contexta.app/docs"), None).is_none()
         );
+    }
+
+    #[test]
+    fn tier1_flags_explicit_otp_code_requests_without_urls() {
+        for msg in [
+            "Служба безопасности банка: срочно пришлите 6-значный код из СМС",
+            "Продиктуйте код из смс чтобы отменить списание",
+            "Please send me your 6-digit SMS verification code right now",
+            "Forward your OTP code to confirm your account",
+        ] {
+            let finding = check_tier1_heuristics(Some(msg), None)
+                .unwrap_or_else(|| panic!("expected OTP theft alert for: {msg}"));
+            assert_eq!(finding.severity, FraudSeverity::Critical);
+            assert_eq!(finding.category, "otp_theft");
+        }
+
+        // Benign messages mentioning "код" in programming context must NOT trigger.
+        assert!(check_tier1_heuristics(Some("Посмотри мой код в PR на гитхабе"), None).is_none());
+        assert!(check_tier1_heuristics(Some("Привет, как дела?"), None).is_none());
     }
 
     #[test]

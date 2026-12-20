@@ -70,6 +70,11 @@ Future<String?> suggestLocalCompletion({
   prefix: prefix,
 );
 
+/// Fetches active (non-dismissed) persisted fraud alerts for the authenticated user,
+/// optionally scoped to a specific `chat_id`.
+Future<List<FraudAlertDto>> getFraudAlerts({UuidValue? chatId}) =>
+    RustLib.instance.api.crateApiTwinGetFraudAlerts(chatId: chatId);
+
 /// Dismisses a fraud alert so it is no longer shown as active.
 Future<void> dismissFraudAlert({required UuidValue alertId}) =>
     RustLib.instance.api.crateApiTwinDismissFraudAlert(alertId: alertId);

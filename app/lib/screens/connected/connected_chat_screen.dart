@@ -49,9 +49,10 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(
-      () => ref.read(chatThreadsProvider.notifier).loadForChat(widget.chatId),
-    );
+    Future.microtask(() {
+      ref.read(chatThreadsProvider.notifier).loadForChat(widget.chatId);
+      ref.read(twinAndFraudProvider.notifier).loadAlertsForChat(widget.chatId);
+    });
   }
 
   @override
@@ -65,9 +66,12 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       _dismissedWhisperMemoryIds.clear();
       _catchupBullets = null;
       _isLoadingCatchup = false;
-      Future.microtask(
-        () => ref.read(chatThreadsProvider.notifier).loadForChat(widget.chatId),
-      );
+      Future.microtask(() {
+        ref.read(chatThreadsProvider.notifier).loadForChat(widget.chatId);
+        ref
+            .read(twinAndFraudProvider.notifier)
+            .loadAlertsForChat(widget.chatId);
+      });
     }
   }
 
@@ -327,14 +331,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
           .select((m) => m[widget.chatId] ?? const <rust.ThreadDto>[]),
     );
     final activeAlert = ref.watch(
-      twinAndFraudProvider.select((s) {
-        for (final alert in s.fraudAlerts) {
-          if (alert.chatId == widget.chatId && !alert.isDismissed) {
-            return alert;
-          }
-        }
-        return null;
-      }),
+      twinAndFraudProvider.select((s) => s.alertForChat(widget.chatId)),
     );
     final ghostText = ref.watch(
       twinAndFraudProvider.select((s) => s.draftForChat(widget.chatId)),

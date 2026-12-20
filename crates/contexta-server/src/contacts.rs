@@ -47,6 +47,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/contacts", get(list_contacts).post(add_contact))
         .route("/api/v1/users/{id}/block", post(block_user))
         .route("/api/v1/fraud-alerts", get(list_fraud_alerts))
+        .route("/api/v1/chats/{id}/fraud-alerts", get(list_chat_fraud_alerts))
         .route(
             "/api/v1/fraud-alerts/{id}/dismiss",
             post(dismiss_fraud_alert),
@@ -221,6 +222,22 @@ async fn list_fraud_alerts(
         .collect();
 
     Ok(Json(alerts))
+}
+
+async fn list_chat_fraud_alerts(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(chat_id): Path<Uuid>,
+) -> Result<Json<Vec<FraudAlertDto>>, ApiError> {
+    list_fraud_alerts(
+        State(state),
+        auth,
+        Query(ListFraudAlertsQuery {
+            chat_id: Some(chat_id),
+            include_dismissed: Some(false),
+        }),
+    )
+    .await
 }
 
 async fn dismiss_fraud_alert(

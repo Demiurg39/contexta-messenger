@@ -176,6 +176,8 @@ abstract class TwinAndEventsRepository {
     required String prefix,
   });
 
+  Future<List<FraudAlertDto>> getFraudAlerts({UuidValue? chatId});
+
   Future<void> dismissFraudAlert({required UuidValue alertId});
 
   Future<void> blockUser({required UuidValue userId});

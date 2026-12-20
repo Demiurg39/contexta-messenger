@@ -1,4 +1,6 @@
-use contexta_common::{ContextaError, TwinFeedbackOutcome, TwinMode, TwinSettingsDto};
+use contexta_common::{
+    ContextaError, FraudAlertDto, TwinFeedbackOutcome, TwinMode, TwinSettingsDto,
+};
 use uuid::Uuid;
 
 use crate::http::ApiClient;
@@ -101,6 +103,13 @@ pub async fn suggest_local_completion(
     ctx.db
         .suggest_local_completion(parsed_chat_id, prefix)
         .await
+}
+
+/// Fetches active (non-dismissed) persisted fraud alerts for the authenticated user,
+/// optionally scoped to a specific `chat_id`.
+pub async fn get_fraud_alerts(chat_id: Option<Uuid>) -> Result<Vec<FraudAlertDto>, ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx).get_fraud_alerts(chat_id).await
 }
 
 /// Dismisses a fraud alert so it is no longer shown as active.
