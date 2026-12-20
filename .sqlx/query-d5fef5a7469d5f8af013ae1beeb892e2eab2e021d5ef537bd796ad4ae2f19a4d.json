@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO messages (chat_id, sender_id, thread_id, kind, text, sent_by_twin, delivery_status)\n        VALUES ($1, $2, $3, 'text', $4, TRUE, 'sent')\n        RETURNING id\n        ",
+  "query": "\n        INSERT INTO messages (chat_id, sender_id, thread_id, reply_to_id, kind, text, sent_by_twin, delivery_status)\n        VALUES ($1, $2, $3, $4, 'text', $5, TRUE, 'sent')\n        RETURNING id\n        ",
   "describe": {
     "columns": [
       {
@@ -20,6 +20,7 @@
         "Uuid",
         "Uuid",
         "Uuid",
+        "Uuid",
         "Text"
       ]
     },
@@ -27,5 +28,5 @@
       false
     ]
   },
-  "hash": "13045a91fc9cbfc8b54f6307e58c1a6077f25b9c4a89d180312a28cf6a7d25d4"
+  "hash": "d5fef5a7469d5f8af013ae1beeb892e2eab2e021d5ef537bd796ad4ae2f19a4d"
 }

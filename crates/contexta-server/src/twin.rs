@@ -334,11 +334,7 @@ async fn suggest_twin_draft(
     .await
     {
         Ok(decision) => Ok(Json(SuggestTwinDraftResponse {
-            suggestion: if decision.should_reply {
-                decision.reply
-            } else {
-                None
-            },
+            suggestion: decision.combined_ghost_text(),
             needs_owner: decision.needs_owner,
             handoff_reason: decision.handoff_reason,
         })),

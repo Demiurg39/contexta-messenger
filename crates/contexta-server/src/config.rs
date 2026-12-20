@@ -44,6 +44,9 @@ pub const DEFAULT_AI_TWIN_DEBOUNCE_MS: u64 = DEFAULT_AI_TWIN_DEBOUNCE_SECS * 1_0
 /// Default offline delay in seconds before the Digital Twin sends an AutoReply when a user disconnects.
 pub const DEFAULT_AI_TWIN_OFFLINE_DELAY_SECS: u64 = 120;
 
+/// Default pause in milliseconds between consecutive multi-bubble Digital Twin AutoReply messages.
+pub const DEFAULT_AI_TWIN_BURST_DELAY_MS: u64 = 1_800;
+
 /// Default idle window in seconds before a chat's buffered session is flushed to the Unified Digest.
 pub const DEFAULT_AI_SESSION_IDLE_SECS: u64 = 300;
 
@@ -105,6 +108,7 @@ pub struct AiConfig {
     pub twin_debounce_ms: u64,
     pub twin_debounce_secs: u64,
     pub twin_offline_delay_secs: u64,
+    pub twin_burst_delay_ms: u64,
     pub session_idle_secs: u64,
     pub session_offline_secs: u64,
     pub session_max_messages: usize,
@@ -124,6 +128,7 @@ impl Default for AiConfig {
             twin_debounce_ms: DEFAULT_AI_TWIN_DEBOUNCE_MS,
             twin_debounce_secs: DEFAULT_AI_TWIN_DEBOUNCE_SECS,
             twin_offline_delay_secs: DEFAULT_AI_TWIN_OFFLINE_DELAY_SECS,
+            twin_burst_delay_ms: DEFAULT_AI_TWIN_BURST_DELAY_MS,
             session_idle_secs: DEFAULT_AI_SESSION_IDLE_SECS,
             session_offline_secs: DEFAULT_AI_SESSION_OFFLINE_SECS,
             session_max_messages: DEFAULT_AI_SESSION_MAX_MESSAGES,
@@ -239,6 +244,14 @@ impl AiConfig {
             None => DEFAULT_AI_TWIN_OFFLINE_DELAY_SECS,
         };
 
+        let twin_burst_delay_ms = match non_empty(lookup("AI_TWIN_BURST_DELAY_MS")) {
+            Some(raw) => raw.parse::<u64>().map_err(|err| ConfigError::Invalid {
+                var: "AI_TWIN_BURST_DELAY_MS",
+                reason: err.to_string(),
+            })?,
+            None => DEFAULT_AI_TWIN_BURST_DELAY_MS,
+        };
+
         let session_idle_secs = match non_empty(lookup("AI_SESSION_IDLE_SECS")) {
             Some(raw) => {
                 let value = raw.parse::<u64>().map_err(|err| ConfigError::Invalid {
@@ -302,6 +315,7 @@ impl AiConfig {
             twin_debounce_ms,
             twin_debounce_secs,
             twin_offline_delay_secs,
+            twin_burst_delay_ms,
             session_idle_secs,
             session_offline_secs,
             session_max_messages,
