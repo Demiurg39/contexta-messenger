@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO threads (id, chat_id, title, color_idx, message_count) VALUES ($1, $2, 'Unlink Me', 0, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7cd098a3e18df09f3f8dd23cf41160fc5a4b3e40dce9277986de73408ba02af4"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, chat_id, title, summary, color_idx, message_count, last_message_at\n        FROM threads\n        WHERE chat_id = $1\n        ORDER BY COALESCE(last_message_at, updated_at) DESC\n        ",
+  "query": "\n        SELECT\n            t.id,\n            t.chat_id,\n            t.title,\n            t.summary,\n            t.color_idx,\n            COUNT(m.id)::INT AS \"message_count!\",\n            MAX(m.created_at) AS last_message_at\n        FROM threads t\n        INNER JOIN messages m\n            ON m.thread_id = t.id\n           AND m.deleted_at IS NULL\n        WHERE t.chat_id = $1\n        GROUP BY t.id, t.chat_id, t.title, t.summary, t.color_idx, t.updated_at\n        HAVING COUNT(m.id) > 0\n        ORDER BY COALESCE(MAX(m.created_at), t.updated_at) DESC\n        ",
   "describe": {
     "columns": [
       {
@@ -60,25 +60,15 @@
       },
       {
         "ordinal": 5,
-        "name": "message_count",
+        "name": "message_count!",
         "type_info": "Int4",
-        "origin": {
-          "Table": {
-            "table": "threads",
-            "name": "message_count"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 6,
         "name": "last_message_at",
         "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "threads",
-            "name": "last_message_at"
-          }
-        }
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -92,9 +82,9 @@
       false,
       true,
       false,
-      false,
-      true
+      null,
+      null
     ]
   },
-  "hash": "7cc05b84cfa6ca1c3ba48d6916e6aa6f1250f7db8e4545ea1d6f0e3cdcdbab38"
+  "hash": "64072045821de1cf98cdcfd9c66074c8bede2c0eb962016c345adf2aacfcb808"
 }

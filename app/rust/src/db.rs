@@ -675,6 +675,46 @@ impl LocalDb {
     // Threads
     // -------------------------------------------------------------------------
 
+    /// Replaces all cached semantic threads for `chat_id` atomically so pruned/deleted threads
+    /// are immediately removed from local SQLite.
+    pub async fn replace_chat_threads(
+        &self,
+        chat_id: Uuid,
+        threads: Vec<ThreadDto>,
+    ) -> Result<(), ContextaError> {
+        self.with_conn(move |conn| {
+            let tx = conn
+                .transaction()
+                .map_err(|e| db_err("begin replace_chat_threads tx", e))?;
+            tx.execute(
+                "DELETE FROM local_threads WHERE chat_id = ?1",
+                params![chat_id.to_string()],
+            )
+            .map_err(|e| db_err("clear local_threads for chat", e))?;
+            for thread in threads {
+                let payload =
+                    serde_json::to_string(&thread).map_err(|e| db_err("serialize thread", e))?;
+                tx.execute(
+                    r#"
+                    INSERT INTO local_threads (id, chat_id, last_message_at_ms, payload_json)
+                    VALUES (?1, ?2, ?3, ?4)
+                    "#,
+                    params![
+                        thread.id.to_string(),
+                        thread.chat_id.to_string(),
+                        thread.last_message_at.map(|dt| dt.timestamp_millis()),
+                        payload,
+                    ],
+                )
+                .map_err(|e| db_err("insert thread", e))?;
+            }
+            tx.commit()
+                .map_err(|e| db_err("commit replace_chat_threads tx", e))?;
+            Ok(())
+        })
+        .await
+    }
+
     /// Upserts a semantic conversation thread into `local_threads`.
     pub async fn upsert_thread(&self, thread: ThreadDto) -> Result<(), ContextaError> {
         self.with_conn(move |conn| {

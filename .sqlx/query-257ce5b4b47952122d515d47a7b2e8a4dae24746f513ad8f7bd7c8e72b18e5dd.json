@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE threads\n            SET message_count = $2,\n                last_message_at = COALESCE($3, last_message_at),\n                updated_at = NOW()\n            WHERE id = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "257ce5b4b47952122d515d47a7b2e8a4dae24746f513ad8f7bd7c8e72b18e5dd"
+}

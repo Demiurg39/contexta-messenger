@@ -407,6 +407,18 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       knownThreads: knownThreads,
       messages: rawMessages,
     );
+    // Reset active thread filter back to "Все" if the selected thread was pruned/emptied.
+    final activeSelectedThreadId = _selectedThreadId != null &&
+            threadChips.any((t) => t.id == _selectedThreadId)
+        ? _selectedThreadId
+        : null;
+    if (_selectedThreadId != null && activeSelectedThreadId == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selectedThreadId != null) {
+          setState(() => _selectedThreadId = null);
+        }
+      });
+    }
     final chatTitle = chat?.title ?? 'Чат';
     final uiMessages = mapMessagesForChatScreen(
       chronologicalMessages: rawMessages,
@@ -437,7 +449,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       threads: threadChips,
       isTwinActive: isTwinActive,
       isMuted: chat?.isMuted ?? false,
-      selectedThreadId: _selectedThreadId,
+      selectedThreadId: activeSelectedThreadId,
       onSelectThread: (tid) => setState(() => _selectedThreadId = tid),
       fraudAlert: activeAlert != null ? mapFraudAlert(activeAlert) : null,
       onDismissFraud: activeAlert == null

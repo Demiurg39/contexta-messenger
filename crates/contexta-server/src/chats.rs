@@ -746,10 +746,22 @@ async fn list_chat_threads(
 
     let rows = sqlx::query!(
         r#"
-        SELECT id, chat_id, title, summary, color_idx, message_count, last_message_at
-        FROM threads
-        WHERE chat_id = $1
-        ORDER BY COALESCE(last_message_at, updated_at) DESC
+        SELECT
+            t.id,
+            t.chat_id,
+            t.title,
+            t.summary,
+            t.color_idx,
+            COUNT(m.id)::INT AS "message_count!",
+            MAX(m.created_at) AS last_message_at
+        FROM threads t
+        INNER JOIN messages m
+            ON m.thread_id = t.id
+           AND m.deleted_at IS NULL
+        WHERE t.chat_id = $1
+        GROUP BY t.id, t.chat_id, t.title, t.summary, t.color_idx, t.updated_at
+        HAVING COUNT(m.id) > 0
+        ORDER BY COALESCE(MAX(m.created_at), t.updated_at) DESC
         "#,
         chat_id
     )

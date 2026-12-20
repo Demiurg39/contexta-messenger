@@ -105,9 +105,10 @@ pub async fn get_chat_threads(chat_id: Uuid) -> Result<Vec<ThreadDto>, ContextaE
     let ctx = ClientRuntime::global().context().await?;
     match ApiClient::new(ctx.clone()).get_chat_threads(chat_id).await {
         Ok(threads) => {
-            for t in &threads {
-                let _ = ctx.db.upsert_thread(t.clone()).await;
-            }
+            let _ = ctx
+                .db
+                .replace_chat_threads(chat_id, threads.clone())
+                .await;
             Ok(threads)
         }
         Err(ContextaError::Network(err)) => {

@@ -865,6 +865,50 @@ async fn edit_message(
     Ok(Json(dto))
 }
 
+/// Recalculates live non-deleted message count for `thread_id`; deletes the thread row if 0
+/// messages remain so no ghost empty threads survive unlink or delete operations.
+async fn prune_or_sync_thread_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    thread_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let stats = sqlx::query!(
+        r#"
+        SELECT
+            COUNT(*) AS "count!",
+            MAX(created_at) AS last_message_at
+        FROM messages
+        WHERE thread_id = $1
+          AND deleted_at IS NULL
+        "#,
+        thread_id
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+
+    if stats.count == 0 {
+        sqlx::query!("DELETE FROM threads WHERE id = $1", thread_id)
+            .execute(&mut **tx)
+            .await?;
+    } else {
+        let count_i32 = i32::try_from(stats.count).unwrap_or(i32::MAX);
+        sqlx::query!(
+            r#"
+            UPDATE threads
+            SET message_count = $2,
+                last_message_at = COALESCE($3, last_message_at),
+                updated_at = NOW()
+            WHERE id = $1
+            "#,
+            thread_id,
+            count_i32,
+            stats.last_message_at
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
 async fn delete_message(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -902,16 +946,7 @@ async fn delete_message(
     .await?;
 
     if let Some(thread_id) = existing.thread_id {
-        sqlx::query!(
-            r#"
-            UPDATE threads
-            SET message_count = GREATEST(message_count - 1, 0), updated_at = NOW()
-            WHERE id = $1
-            "#,
-            thread_id
-        )
-        .execute(&mut *tx)
-        .await?;
+        prune_or_sync_thread_tx(&mut tx, thread_id).await?;
     }
 
     sqlx::query!(
@@ -996,28 +1031,10 @@ async fn update_message_thread(
 
     if existing.thread_id != payload.thread_id {
         if let Some(old_tid) = existing.thread_id {
-            sqlx::query!(
-                r#"
-                UPDATE threads
-                SET message_count = GREATEST(message_count - 1, 0), updated_at = NOW()
-                WHERE id = $1
-                "#,
-                old_tid
-            )
-            .execute(&mut *tx)
-            .await?;
+            prune_or_sync_thread_tx(&mut tx, old_tid).await?;
         }
         if let Some(new_tid) = payload.thread_id {
-            sqlx::query!(
-                r#"
-                UPDATE threads
-                SET message_count = message_count + 1, updated_at = NOW()
-                WHERE id = $1
-                "#,
-                new_tid
-            )
-            .execute(&mut *tx)
-            .await?;
+            prune_or_sync_thread_tx(&mut tx, new_tid).await?;
         }
     }
     tx.commit().await?;

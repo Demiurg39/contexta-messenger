@@ -1037,3 +1037,134 @@ async fn create_chat_broadcasts_chat_created_to_creator_and_peer() {
     let _ = ws_b.close(None).await;
     server_handle.abort();
 }
+
+#[tokio::test]
+#[ignore = "requires live postgres"]
+async fn auto_prunes_empty_threads_on_unlink_and_delete() {
+    let h = TestHarness::new().await;
+    let (tok_a, _user_a) = h
+        .register_user("Alice", &random_username("alice_prn"))
+        .await;
+    let (_tok_b, user_b) = h.register_user("Bob", &random_username("bob_prn")).await;
+
+    let (status, body) = h
+        .send_json(
+            Method::POST,
+            "/api/v1/chats",
+            Some(&tok_a),
+            Some(json!({ "kind": "direct", "member_ids": [user_b.id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let chat: ChatSummary = serde_json::from_value(body).expect("chat");
+
+    // Create two threads directly in Postgres and attach one message to each.
+    let thread_unlink = Uuid::new_v4();
+    let thread_delete = Uuid::new_v4();
+    sqlx::query!(
+        "INSERT INTO threads (id, chat_id, title, color_idx, message_count) VALUES ($1, $2, 'Unlink Me', 0, 1)",
+        thread_unlink,
+        chat.id
+    )
+    .execute(&h.db)
+    .await
+    .expect("insert thread_unlink");
+    sqlx::query!(
+        "INSERT INTO threads (id, chat_id, title, color_idx, message_count) VALUES ($1, $2, 'Delete Me', 1, 1)",
+        thread_delete,
+        chat.id
+    )
+    .execute(&h.db)
+    .await
+    .expect("insert thread_delete");
+
+    let (s1, m1_body) = h
+        .send_json(
+            Method::POST,
+            &format!("/api/v1/chats/{}/messages", chat.id),
+            Some(&tok_a),
+            Some(json!({ "text": "Message in unlink thread", "thread_id": thread_unlink })),
+        )
+        .await;
+    assert_eq!(s1, StatusCode::CREATED);
+    let msg_unlink: MessageDto = serde_json::from_value(m1_body).expect("msg_unlink");
+
+    let (s2, m2_body) = h
+        .send_json(
+            Method::POST,
+            &format!("/api/v1/chats/{}/messages", chat.id),
+            Some(&tok_a),
+            Some(json!({ "text": "Message in delete thread", "thread_id": thread_delete })),
+        )
+        .await;
+    assert_eq!(s2, StatusCode::CREATED);
+    let msg_delete: MessageDto = serde_json::from_value(m2_body).expect("msg_delete");
+
+    // Both threads appear with live message_count == 1
+    let (st, threads_body) = h
+        .send_json(
+            Method::GET,
+            &format!("/api/v1/chats/{}/threads", chat.id),
+            Some(&tok_a),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let threads: Vec<contexta_common::ThreadDto> =
+        serde_json::from_value(threads_body).expect("threads");
+    assert_eq!(threads.len(), 2);
+
+    // Unlink msg_unlink -> thread_unlink must be deleted from Postgres
+    let (su, _) = h
+        .send_json(
+            Method::PATCH,
+            &format!("/api/v1/messages/{}/thread", msg_unlink.id),
+            Some(&tok_a),
+            Some(json!({ "thread_id": null })),
+        )
+        .await;
+    assert_eq!(su, StatusCode::OK);
+
+    let remaining_unlink = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM threads WHERE id = $1"#,
+        thread_unlink
+    )
+    .fetch_one(&h.db)
+    .await
+    .expect("count thread_unlink");
+    assert_eq!(remaining_unlink, 0, "empty thread must be pruned on unlink");
+
+    // Delete msg_delete -> thread_delete must be deleted from Postgres
+    let (sd, _) = h
+        .send_json(
+            Method::DELETE,
+            &format!("/api/v1/messages/{}", msg_delete.id),
+            Some(&tok_a),
+            None,
+        )
+        .await;
+    assert_eq!(sd, StatusCode::NO_CONTENT);
+
+    let remaining_delete = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM threads WHERE id = $1"#,
+        thread_delete
+    )
+    .fetch_one(&h.db)
+    .await
+    .expect("count thread_delete");
+    assert_eq!(remaining_delete, 0, "empty thread must be pruned on delete");
+
+    // GET /threads now returns empty list (no ghost threads)
+    let (st2, threads_body2) = h
+        .send_json(
+            Method::GET,
+            &format!("/api/v1/chats/{}/threads", chat.id),
+            Some(&tok_a),
+            None,
+        )
+        .await;
+    assert_eq!(st2, StatusCode::OK);
+    let threads2: Vec<contexta_common::ThreadDto> =
+        serde_json::from_value(threads_body2).expect("threads2");
+    assert!(threads2.is_empty());
+}

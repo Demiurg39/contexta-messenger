@@ -113,6 +113,7 @@ List<ui.ChatThreadChip> buildThreadChips({
 }) {
   final byId = <String, ui.ChatThreadChip>{};
   for (final thread in knownThreads) {
+    if (thread.messageCount <= 0) continue;
     byId[thread.id.uuid] = ui.ChatThreadChip(
       id: thread.id.uuid,
       title: thread.title,

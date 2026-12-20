@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO threads (id, chat_id, title, color_idx, message_count) VALUES ($1, $2, 'Delete Me', 1, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "208ccdb820ae1265be1bfef551af553735ecc08ddb4913f8cba1da55d713094c"
+}

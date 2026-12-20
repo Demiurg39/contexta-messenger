@@ -638,6 +638,9 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
       await ref
           .read(messageRepositoryProvider)
           .deleteMessage(messageId: messageId);
+      unawaited(
+        ref.read(chatThreadsProvider.notifier).loadForChat(_query.chatId),
+      );
     } catch (_) {
       if (previous != null) {
         state = AsyncData(previous);
@@ -657,6 +660,9 @@ class ChatMessagesNotifier extends AsyncNotifier<List<MessageDto>> {
         current.map((m) => m.id == updated.id ? updated : m).toList(),
       );
     }
+    unawaited(
+      ref.read(chatThreadsProvider.notifier).loadForChat(_query.chatId),
+    );
     return updated;
   }
 
@@ -724,6 +730,10 @@ class ChatThreadsNotifier extends Notifier<Map<UuidValue, List<ThreadDto>>> {
           final nextMap = Map<UuidValue, List<ThreadDto>>.from(state);
           nextMap[thread.chatId] = currentForChat;
           state = nextMap;
+        } else if (event case ServerEvent_MessageDeleted(:final chatId)) {
+          if (state.containsKey(chatId)) {
+            unawaited(loadForChat(chatId));
+          }
         }
       });
     });
