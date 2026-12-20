@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT COUNT(*) AS \"count!\"\n            FROM messages m\n            INNER JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = $2\n            INNER JOIN messages lr ON lr.id = cm.last_read_message_id\n            WHERE m.chat_id = $1\n              AND m.sender_id <> $2\n              AND m.created_at > lr.created_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d101afe902281ba0d29b41f7abb5d75cba4142bfda31143b76089d52c631d129"
+}

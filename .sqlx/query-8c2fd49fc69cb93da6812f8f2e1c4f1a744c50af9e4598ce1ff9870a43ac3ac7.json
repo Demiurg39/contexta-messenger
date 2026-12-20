@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO users (id, phone, first_name) VALUES ($1, '+19990000001', 'Stray')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8c2fd49fc69cb93da6812f8f2e1c4f1a744c50af9e4598ce1ff9870a43ac3ac7"
+}

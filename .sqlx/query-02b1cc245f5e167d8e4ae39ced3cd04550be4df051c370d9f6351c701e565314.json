@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO user_personas (user_id, style_rules, public_facts)\n        VALUES ($1, $2, $3)\n        ON CONFLICT (user_id) DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "02b1cc245f5e167d8e4ae39ced3cd04550be4df051c370d9f6351c701e565314"
+}
