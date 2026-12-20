@@ -13,9 +13,11 @@ import 'package:app/screens/search/search_screen.dart';
 import 'package:app/src/rust/api.dart';
 import 'package:app/src/rust/api/events.dart';
 import 'package:app/src/rust/third_party/contexta_common/models.dart';
+import 'package:app/services/biometric_and_push_service.dart';
 import 'package:app/state/app_providers.dart';
 import 'package:app/state/auth_controller.dart';
 import 'package:app/state/chat_controller.dart';
+import 'package:app/state/notifications_controller.dart';
 import 'package:app/state/twin_memory_controller.dart';
 import 'package:app/theme/app_theme.dart';
 import 'package:app/utils/formatters.dart';
@@ -1587,6 +1589,128 @@ void main() {
     await tester.tap(find.byKey(const Key('group_member_u-2')));
     await tester.pump();
     expect(tappedMember?.userId, 'u-2');
+  });
+
+  test('LocalNotificationsBridge emits alerts for TwinNeedsOwner, FraudAlertRaised, and inactive-chat messages', () async {
+    final mockApi = _TestMockRustLibApi();
+    final container = ProviderContainer(
+      overrides: [rustLibApiProvider.overrideWithValue(mockApi)],
+    );
+    addTearDown(() async {
+      await mockApi.extraEvents.close();
+      container.dispose();
+    });
+
+    final received = <PushNotificationPayload>[];
+    final pushSub = container
+        .read(pushNotificationsServiceProvider)
+        .incomingNotifications
+        .listen(received.add);
+    final bridgeSub = container.listen(localNotificationsBridgeProvider, (_, _) {});
+    final chatsSub = container.listen(chatsProvider, (_, _) {});
+    addTearDown(() async {
+      await pushSub.cancel();
+      bridgeSub.close();
+      chatsSub.close();
+    });
+
+    await container.read(chatsProvider.future);
+
+    // 1. TwinNeedsOwner emits handoff notification
+    mockApi.extraEvents.add(
+      ServerEvent.twinNeedsOwner(
+        chatId: mockApi.sprintChatId,
+        messageId: UuidValue.fromString(uuid.v4()),
+        reason: 'Peer asked how the dog bite happened',
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(
+      received.any((n) =>
+          n.title.startsWith('Digital Twin needs your reply') &&
+          n.body == 'Peer asked how the dog bite happened'),
+      isTrue,
+    );
+
+    // 2. FraudAlertRaised emits security warning notification
+    mockApi.extraEvents.add(
+      ServerEvent.fraudAlertRaised(
+        alert: FraudAlertDto(
+          id: UuidValue.fromString(uuid.v4()),
+          chatId: mockApi.supportChatId,
+          messageId: null,
+          severity: FraudSeverity.critical,
+          category: 'malware',
+          reason: 'Do not install unknown APK files',
+          confidence: 0.96,
+          isDismissed: false,
+          createdAt: DateTime.now(),
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(
+      received.any((n) =>
+          n.title.startsWith('⚠️ Security Warning') &&
+          n.body == 'Do not install unknown APK files'),
+      isTrue,
+    );
+
+    // 3. Incoming message suppresses notification when that chat is open in foreground,
+    //    and fires when another chat is open (or app is backgrounded).
+    container
+        .read(activeOpenChatIdProvider.notifier)
+        .setOpenChat(mockApi.sprintChatId);
+    final beforeCount = received.length;
+    final peerId = UuidValue.fromString(uuid.v4());
+    mockApi.extraEvents.add(
+      ServerEvent.messageReceived(
+        message: MessageDto(
+          id: UuidValue.fromString(uuid.v4()),
+          chatId: mockApi.sprintChatId,
+          senderId: peerId,
+          threadId: null,
+          replyToId: null,
+          kind: MessageKind.text,
+          text: 'Silent while open',
+          transcript: null,
+          sentByTwin: false,
+          deliveryStatus: DeliveryStatus.sent,
+          attachment: null,
+          createdAt: DateTime.now(),
+          editedAt: null,
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(received.length, beforeCount);
+
+    // Backgrounding the app triggers notification even for the active chat.
+    container.read(appResumedProvider.notifier).setResumed(false);
+    mockApi.extraEvents.add(
+      ServerEvent.messageReceived(
+        message: MessageDto(
+          id: UuidValue.fromString(uuid.v4()),
+          chatId: mockApi.sprintChatId,
+          senderId: peerId,
+          threadId: null,
+          replyToId: null,
+          kind: MessageKind.text,
+          text: 'Ping while backgrounded',
+          transcript: null,
+          sentByTwin: false,
+          deliveryStatus: DeliveryStatus.sent,
+          attachment: null,
+          createdAt: DateTime.now(),
+          editedAt: null,
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(
+      received.any((n) => n.body == 'Ping while backgrounded'),
+      isTrue,
+    );
   });
 }
 

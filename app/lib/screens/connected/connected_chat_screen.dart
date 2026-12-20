@@ -13,6 +13,7 @@ import '../../src/rust/third_party/contexta_common/models.dart' as rust;
 import '../../state/app_providers.dart';
 import '../../state/auth_controller.dart';
 import '../../state/chat_controller.dart';
+import '../../state/notifications_controller.dart';
 import '../../state/twin_memory_controller.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/context_whisper_helper.dart';
@@ -50,6 +51,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
   void initState() {
     super.initState();
     Future.microtask(() {
+      ref.read(activeOpenChatIdProvider.notifier).setOpenChat(widget.chatId);
       ref.read(chatThreadsProvider.notifier).loadForChat(widget.chatId);
       ref.read(twinAndFraudProvider.notifier).loadAlertsForChat(widget.chatId);
     });
@@ -67,6 +69,7 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
       _catchupBullets = null;
       _isLoadingCatchup = false;
       Future.microtask(() {
+        ref.read(activeOpenChatIdProvider.notifier).setOpenChat(widget.chatId);
         ref.read(chatThreadsProvider.notifier).loadForChat(widget.chatId);
         ref
             .read(twinAndFraudProvider.notifier)
@@ -102,6 +105,15 @@ class _ConnectedChatScreenState extends ConsumerState<ConnectedChatScreen> {
   @override
   void dispose() {
     _stopTypingImmediately();
+    final closingChatId = widget.chatId;
+    Future.microtask(() {
+      if (mounted) return;
+      try {
+        ref
+            .read(activeOpenChatIdProvider.notifier)
+            .clearIfMatches(closingChatId);
+      } catch (_) {}
+    });
     super.dispose();
   }
 

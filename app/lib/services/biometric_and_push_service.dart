@@ -92,6 +92,17 @@ class PushNotificationsService {
 
   String? _currentToken;
   String? get currentToken => _currentToken;
+  bool _localNotificationsInitialized = false;
+
+  bool get _isNativeLocalNotificationsPlatform {
+    if (kIsWeb) return false;
+    return defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+  }
+
+  /// Safely initializes native local notifications (and requests Android 13+ permission)
+  /// without ever throwing on headless desktop or widget tests.
+  Future<void> ensureLocalNotificationsReady() => _initLocalNotifications();
 
   Stream<PushNotificationPayload> get incomingNotifications =>
       _incomingController.stream;
@@ -168,66 +179,97 @@ class PushNotificationsService {
   }
 
   Future<void> _initLocalNotifications() async {
-    if (kIsWeb) return;
-    const androidSettings =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
-    const darwinSettings = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
-    );
-    const linuxSettings = LinuxInitializationSettings(
-      defaultActionName: 'Open',
-    );
+    if (_localNotificationsInitialized || !_isNativeLocalNotificationsPlatform) {
+      return;
+    }
+    try {
+      const androidSettings =
+          AndroidInitializationSettings('@mipmap/ic_launcher');
+      const darwinSettings = DarwinInitializationSettings(
+        requestAlertPermission: true,
+        requestBadgePermission: true,
+        requestSoundPermission: true,
+      );
 
-    await _localNotifications.initialize(
-      const InitializationSettings(
-        android: androidSettings,
-        iOS: darwinSettings,
-        macOS: darwinSettings,
-        linux: linuxSettings,
-      ),
-      onDidReceiveNotificationResponse: (NotificationResponse response) {
-        final payload = response.payload;
-        if (payload != null && payload.trim().isNotEmpty) {
-          emitChatDeepLink(payload.trim());
-        }
-      },
-    );
+      await _localNotifications.initialize(
+        const InitializationSettings(
+          android: androidSettings,
+          iOS: darwinSettings,
+          macOS: darwinSettings,
+        ),
+        onDidReceiveNotificationResponse: (NotificationResponse response) {
+          final payload = response.payload;
+          if (payload != null && payload.trim().isNotEmpty) {
+            emitChatDeepLink(payload.trim());
+          }
+        },
+      );
 
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      final androidPlugin =
-          _localNotifications.resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
-      await androidPlugin?.requestNotificationsPermission();
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final androidPlugin =
+            _localNotifications.resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        await androidPlugin?.requestNotificationsPermission();
+      }
+      _localNotificationsInitialized = true;
+    } catch (_) {
+      // Desktop / headless test environments without platform channels stay silent no-op.
+    }
+  }
+
+  /// Shows a native local notification on Android/iOS (safe no-op on desktop/tests) and
+  /// always emits the payload onto [incomingNotifications] for observability/testing.
+  Future<void> showLocalAlert({
+    required String title,
+    required String body,
+    String? chatId,
+    String channelId = 'contexta_messages',
+    String channelName = 'Messages',
+    String channelDescription = 'Incoming Contexta notifications',
+    bool highPriority = false,
+  }) async {
+    final payload = PushNotificationPayload(
+      title: title,
+      body: body,
+      chatId: chatId,
+    );
+    emitIncomingNotification(payload);
+    if (!_isNativeLocalNotificationsPlatform) return;
+    try {
+      await _initLocalNotifications();
+      final androidDetails = AndroidNotificationDetails(
+        channelId,
+        channelName,
+        channelDescription: channelDescription,
+        importance: highPriority ? Importance.max : Importance.high,
+        priority: highPriority ? Priority.max : Priority.high,
+      );
+      const darwinDetails = DarwinNotificationDetails();
+      final notificationId =
+          Object.hash(channelId, chatId, title, body) & 0x7fffffff;
+      await _localNotifications.show(
+        notificationId,
+        title,
+        body,
+        NotificationDetails(
+          android: androidDetails,
+          iOS: darwinDetails,
+          macOS: darwinDetails,
+        ),
+        payload: chatId,
+      );
+    } catch (_) {
+      // Never crash app flow if notification plugin is unavailable.
     }
   }
 
   Future<void> _showForegroundNotification(
     PushNotificationPayload payload,
   ) async {
-    if (kIsWeb) return;
-    const androidDetails = AndroidNotificationDetails(
-      'contexta_messages',
-      'Messages',
-      channelDescription: 'Incoming chat notifications',
-      importance: Importance.high,
-      priority: Priority.high,
-    );
-    const darwinDetails = DarwinNotificationDetails();
-    const linuxDetails = LinuxNotificationDetails();
-
-    await _localNotifications.show(
-      payload.hashCode,
-      payload.title,
-      payload.body,
-      const NotificationDetails(
-        android: androidDetails,
-        iOS: darwinDetails,
-        macOS: darwinDetails,
-        linux: linuxDetails,
-      ),
-      payload: payload.chatId,
+    await showLocalAlert(
+      title: payload.title,
+      body: payload.body,
+      chatId: payload.chatId,
     );
   }
 

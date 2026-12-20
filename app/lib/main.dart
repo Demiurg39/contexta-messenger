@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dynamic_color/dynamic_color.dart';
@@ -10,6 +11,7 @@ import 'router/app_router.dart';
 import 'services/biometric_and_push_service.dart';
 import 'services/secure_token_storage.dart';
 import 'src/rust/frb_generated.dart';
+import 'state/notifications_controller.dart';
 import 'state/theme_notifier.dart';
 import 'theme/app_theme.dart';
 
@@ -50,14 +52,43 @@ final _pushDeepLinkStreamProvider = StreamProvider<String>((ref) {
   return ref.watch(pushNotificationsServiceProvider).chatDeepLinks;
 });
 
-class ContextaApp extends ConsumerWidget {
+class ContextaApp extends ConsumerStatefulWidget {
   const ContextaApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ContextaApp> createState() => _ContextaAppState();
+}
+
+class _ContextaAppState extends ConsumerState<ContextaApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(
+      ref.read(pushNotificationsServiceProvider).ensureLocalNotificationsReady(),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    ref
+        .read(appResumedProvider.notifier)
+        .setResumed(state == AppLifecycleState.resumed);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
     final themeState = ref.watch(themeNotifierProvider);
     final themeCache = ref.read(themeDataCacheProvider);
+    ref.watch(localNotificationsBridgeProvider);
 
     ref.listen<AsyncValue<String>>(_pushDeepLinkStreamProvider, (_, next) {
       next.whenData((chatId) {
