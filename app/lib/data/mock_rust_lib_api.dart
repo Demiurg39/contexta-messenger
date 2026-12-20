@@ -936,6 +936,13 @@ class MockRustLibApi implements RustLibApi {
   }
 
   @override
+  Future<void> crateApiSearchDeleteMemory({
+    required UuidValue memoryId,
+  }) async {
+    _memories.removeWhere((m) => m.id == memoryId);
+  }
+
+  @override
   Future<void> crateApiEventsSendTyping({
     required String chatId,
     required bool isTyping,

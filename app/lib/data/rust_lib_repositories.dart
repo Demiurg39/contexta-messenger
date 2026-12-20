@@ -268,6 +268,10 @@ class RustLibRepositories
       );
 
   @override
+  Future<void> deleteMemory({required UuidValue memoryId}) =>
+      _api.crateApiSearchDeleteMemory(memoryId: memoryId);
+
+  @override
   Future<TwinSettingsDto> getTwinSettings() =>
       _api.crateApiTwinGetTwinSettings();
 

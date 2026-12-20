@@ -60,6 +60,14 @@ pub async fn pin_memory(
     Ok(created)
 }
 
+/// Deletes a memory item from the chat and removes it from the local SQLite cache.
+pub async fn delete_memory(memory_id: Uuid) -> Result<(), ContextaError> {
+    let ctx = ClientRuntime::global().context().await?;
+    ApiClient::new(ctx.clone()).delete_memory(memory_id).await?;
+    let _ = ctx.db.delete_memory(memory_id).await;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

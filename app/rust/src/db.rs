@@ -776,6 +776,19 @@ impl LocalDb {
     // Memories
     // -------------------------------------------------------------------------
 
+    /// Removes a deleted memory item from `local_memories`.
+    pub async fn delete_memory(&self, memory_id: Uuid) -> Result<(), ContextaError> {
+        self.with_conn(move |conn| {
+            conn.execute(
+                "DELETE FROM local_memories WHERE id = ?1",
+                params![memory_id.to_string()],
+            )
+            .map_err(|e| db_err("delete memory", e))?;
+            Ok(())
+        })
+        .await
+    }
+
     /// Upserts a single memory item into `local_memories`.
     pub async fn upsert_memory(&self, memory: MemoryItemDto) -> Result<(), ContextaError> {
         self.with_conn(move |conn| upsert_memory_stmt(conn, &memory))

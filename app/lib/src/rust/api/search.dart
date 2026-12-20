@@ -36,3 +36,7 @@ Future<MemoryItemDto> pinMemory({
   sourceMessageId: sourceMessageId,
   visibility: visibility,
 );
+
+/// Deletes a memory item from the chat and removes it from the local SQLite cache.
+Future<void> deleteMemory({required UuidValue memoryId}) =>
+    RustLib.instance.api.crateApiSearchDeleteMemory(memoryId: memoryId);

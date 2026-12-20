@@ -145,6 +145,8 @@ abstract class SearchAndMemoryRepository {
     UuidValue? sourceMessageId,
     MemoryVisibility? visibility,
   });
+
+  Future<void> deleteMemory({required UuidValue memoryId});
 }
 
 abstract class TwinAndEventsRepository {

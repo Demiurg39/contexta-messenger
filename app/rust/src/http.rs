@@ -756,6 +756,19 @@ impl ApiClient {
         self.send_json(req).await
     }
 
+    /// `DELETE /api/v1/memories/{id}`
+    pub async fn delete_memory(&self, memory_id: Uuid) -> Result<(), ContextaError> {
+        let req = self
+            .build_request(
+                Method::DELETE,
+                &format!("/api/v1/memories/{memory_id}"),
+                &[],
+            )
+            .await?;
+        let _ = self.send_and_check(req).await?;
+        Ok(())
+    }
+
     /// `GET /api/v1/search?q=...&chat_id=...`
     pub async fn search(
         &self,

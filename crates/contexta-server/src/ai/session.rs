@@ -332,14 +332,16 @@ STRICT RULES:
    - Reuse an existing thread from `existing_threads` ONLY when the message genuinely continues, updates, or returns to the EXACT SAME subject/project/event (e.g. updating slides/charts for an existing "Защита диплома" thread). NEVER force an unrelated topic (e.g. coursework complaints vs meeting at church, or work bugs vs dinner plans) into an existing thread!
    - When the message introduces a distinct new topic not covered by `existing_threads`, create `new_thread` grouping all related messages/replies on that topic under the SAME `new_thread.temp_id` (e.g. "t1").
    - Thread `title` MUST be 2 to 4 words strictly in ONE language matching the messages (Russian messages -> strictly Russian Cyrillic; NEVER bilingual duplicates, NEVER placeholders like "Тред #1" or "General").
-2. MEMORIES & PRIVACY VISIBILITY:
-   - Inspect EVERY message in `messages` independently and extract ALL concrete tasks, decisions, agreements, deadlines, general availability/office schedules, and meaningful personal facts. Never skip a schedule/availability fact from one message just because another message contains a secret.
-   - Write `content` STRICTLY in the same language as the chat messages (if messages are in Russian, write `content` ONLY in Russian).
+2. MEMORIES & PRIVACY VISIBILITY (STRICT ANTI-TRIVIA FILTER):
+   - Save ONLY durable, actionable, or genuinely important long-term facts: deadlines, tasks, concrete meeting/travel plans, technical or project decisions, health/medical schedules (e.g. vaccination dates/restrictions), and explicit secrets/credentials/PINs/passwords/gossip marked `secret`.
+   - STRICTLY FORBID saving trivial one-off filler, physical mishaps, casual reactions, jokes, or memes (e.g., "tripped and fell", "saw a funny tiktok", "lol", "споткнулся и упал", "привет", "как дела", "спасибо"). If a batch has no durable facts or explicit secrets, return `"memories": []`.
+   - Inspect EVERY message in `messages` independently so a durable schedule/availability fact is never skipped just because another message contains a secret.
+   - Write `content` STRICTLY in the same language as the chat messages (English for English chats, Russian for Russian chats).
    - Always set `source_message_id` to the exact UUID of the message containing that fact.
    - Classify `visibility` strictly per memory item:
-     * "secret": secrets, "никому не говори" / "между нами" / "don't tell anyone", private emotions/confessions, passwords/PINs, salary/money/debts, health/medical, gossip.
+     * "secret": secrets, "никому не говори" / "между нами" / "don't tell anyone", private emotions/confessions, passwords/PINs/bank cards, salary/money/debts, private gossip.
      * "chat_only": project/chat-specific details, private plans with this peer, context belonging only to this chat.
-     * "shareable": general availability/schedule ("буду в офисе во вторник с 11:00", "улетаю 10 июля") or public facts safe to share with other contacts (especially when the user says "можешь говорить коллегам / всем").
+     * "shareable": general availability/schedule ("in the office Tuesday at 11:00", "AI defense Monday at 13:00") or public facts safe to share with other contacts.
 3. RELATIONSHIP UPDATES:
    - Only emit when the conversation clearly reveals the relationship or formality between two participants. Otherwise return [].
 4. Output ONLY valid raw JSON with no markdown or commentary."#;
@@ -1250,6 +1252,31 @@ async fn apply_thread_assignments(
     }
 }
 
+/// Rejects obvious trivial one-off filler/jokes/mishaps that should never pollute `chat_memories`.
+pub fn is_trivial_memory_content(content: &str) -> bool {
+    let trimmed = content.trim();
+    if trimmed.chars().count() < 8 {
+        return true;
+    }
+    if is_casual_small_talk(trimmed) {
+        return true;
+    }
+    let lower = trimmed.to_lowercase();
+    const TRIVIA_PHRASES: &[&str] = &[
+        "tripped and fell",
+        "saw a funny tiktok",
+        "funny tiktok",
+        "funny meme",
+        "споткнулся и упал",
+        "споткнулась и упала",
+        "смешной тикток",
+        "смешной мем",
+        "просто поздоровался",
+        "сказал привет",
+    ];
+    TRIVIA_PHRASES.iter().any(|phrase| lower.contains(phrase))
+}
+
 async fn apply_digest_memories(
     state: &AppState,
     chat_id: Uuid,
@@ -1282,6 +1309,10 @@ async fn apply_digest_memories(
     };
 
     for mem in &digest.memories {
+        if is_trivial_memory_content(&mem.content) {
+            tracing::debug!(%chat_id, content = %mem.content, "filtered trivial memory item");
+            continue;
+        }
         if is_duplicate_memory(&existing, &mem.content) {
             continue;
         }
@@ -1638,6 +1669,25 @@ mod tests {
             "Итоговый релиз",
             "Выпуск версии",
             None
+        ));
+    }
+
+    #[test]
+    fn anti_trivia_filter_rejects_filler_mishaps_and_keeps_durable_facts() {
+        assert!(is_trivial_memory_content("привет"));
+        assert!(is_trivial_memory_content("ok"));
+        assert!(is_trivial_memory_content("I tripped and fell today lol"));
+        assert!(is_trivial_memory_content("Saw a funny tiktok about cats"));
+        assert!(is_trivial_memory_content("Споткнулся и упал по дороге"));
+
+        assert!(!is_trivial_memory_content(
+            "AI coursework defense on Monday at 13:00"
+        ));
+        assert!(!is_trivial_memory_content(
+            "Optima card PIN is 8492 — keep private"
+        ));
+        assert!(!is_trivial_memory_content(
+            "Next rabies vaccination shot is on December 30"
         ));
     }
 }

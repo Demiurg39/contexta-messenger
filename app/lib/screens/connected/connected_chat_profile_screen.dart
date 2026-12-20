@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../services/platform_services.dart';
 import '../../services/voice_media_service.dart';
+import '../../state/app_providers.dart';
 import '../../state/chat_controller.dart';
 import '../../state/twin_memory_controller.dart';
 import '../../utils/formatters.dart';
@@ -162,6 +163,33 @@ class ConnectedChatProfileScreen extends ConsumerWidget {
               isDone: isDone,
             );
             await ref.read(chatInfoProvider(chatId).notifier).refresh();
+          },
+          onDeleteMemory: (memoryId) async {
+            try {
+              await ref
+                  .read(searchAndMemoryRepositoryProvider)
+                  .deleteMemory(memoryId: UuidValue.fromString(memoryId));
+              await ref.read(chatInfoProvider(chatId).notifier).refresh();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    const SnackBar(content: Text('Запись удалена из памяти')),
+                  );
+              }
+            } catch (e) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Не удалось удалить запись: ${formatUserError(e)}',
+                      ),
+                    ),
+                  );
+              }
+            }
           },
           onJumpToMessage: (messageId) {
             ref

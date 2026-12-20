@@ -282,6 +282,14 @@ MemoryEntryKind mapMemoryKind(rust.MemoryKind kind) {
   };
 }
 
+MemoryEntryVisibility mapMemoryVisibility(rust.MemoryVisibility visibility) {
+  return switch (visibility) {
+    rust.MemoryVisibility.shareable => MemoryEntryVisibility.shareable,
+    rust.MemoryVisibility.secret => MemoryEntryVisibility.secret,
+    rust.MemoryVisibility.chatOnly => MemoryEntryVisibility.chatOnly,
+  };
+}
+
 MemoryEntryModel mapMemoryItem(rust.MemoryItemDto item) {
   final due = item.dueAt;
   final subtitle = due != null
@@ -292,6 +300,7 @@ MemoryEntryModel mapMemoryItem(rust.MemoryItemDto item) {
     kind: mapMemoryKind(item.kind),
     title: item.content,
     subtitle: subtitle,
+    visibility: mapMemoryVisibility(item.visibility),
     isCompleted: item.isDone,
     sourceMessageId: item.sourceMessageId?.uuid,
   );

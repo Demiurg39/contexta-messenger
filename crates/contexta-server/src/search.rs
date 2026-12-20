@@ -79,7 +79,10 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/search", get(search_messages))
         .route("/api/v1/chats/{id}/memories", post(create_memory))
-        .route("/api/v1/memories/{id}", patch(toggle_memory_done))
+        .route(
+            "/api/v1/memories/{id}",
+            patch(toggle_memory_done).delete(delete_memory),
+        )
 }
 
 /// Escapes SQL `LIKE`/`ILIKE` wildcard metacharacters (`\`, `%`, `_`) and wraps in `%...%`.
@@ -608,6 +611,32 @@ async fn create_memory(
         .await;
 
     Ok((StatusCode::CREATED, Json(dto)))
+}
+
+async fn delete_memory(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(memory_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let existing = sqlx::query!(
+        r#"
+        SELECT chat_id
+        FROM chat_memories
+        WHERE id = $1
+        "#,
+        memory_id
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("memory item not found"))?;
+
+    let _ = chats::ensure_chat_member(&state.db, existing.chat_id, auth.user_id).await?;
+
+    sqlx::query!("DELETE FROM chat_memories WHERE id = $1", memory_id)
+        .execute(&state.db)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

@@ -1505,6 +1505,48 @@ void main() {
     await tester.pump();
     expect(unblocked, isTrue);
   });
+
+  testWidgets('ChatProfileScreen shows visibility badges and delete button on memory rows', (tester) async {
+    String? deletedId;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(variant: AppThemeVariant.light),
+        home: ChatProfileScreen(
+          title: 'Amir',
+          initials: 'AM',
+          memories: const [
+            MemoryEntryModel(
+              id: 'mem-secret',
+              kind: MemoryEntryKind.fact,
+              title: 'Card PIN is 8492',
+              visibility: MemoryEntryVisibility.secret,
+            ),
+            MemoryEntryModel(
+              id: 'mem-share',
+              kind: MemoryEntryKind.task,
+              title: 'AI defense on Monday 13:00',
+              visibility: MemoryEntryVisibility.shareable,
+            ),
+            MemoryEntryModel(
+              id: 'mem-chat',
+              kind: MemoryEntryKind.decision,
+              title: 'Meet at 12:20 near main hall',
+              visibility: MemoryEntryVisibility.chatOnly,
+            ),
+          ],
+          onDeleteMemory: (id) => deletedId = id,
+        ),
+      ),
+    );
+
+    expect(find.text('🔒 Secret'), findsOneWidget);
+    expect(find.text('🌐 Shareable'), findsOneWidget);
+    expect(find.text('💬 Chat only'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('delete_memory_mem-secret')));
+    await tester.pump();
+    expect(deletedId, 'mem-secret');
+  });
 }
 
 class _DelayedSendMockApi extends MockRustLibApi {

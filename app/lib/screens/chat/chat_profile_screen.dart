@@ -11,6 +11,12 @@ enum MemoryEntryKind {
   fact,
 }
 
+enum MemoryEntryVisibility {
+  shareable,
+  chatOnly,
+  secret,
+}
+
 @immutable
 class MemoryEntryModel {
   const MemoryEntryModel({
@@ -18,6 +24,7 @@ class MemoryEntryModel {
     required this.kind,
     required this.title,
     this.subtitle,
+    this.visibility = MemoryEntryVisibility.chatOnly,
     this.isCompleted = false,
     this.sourceMessageId,
   });
@@ -26,6 +33,7 @@ class MemoryEntryModel {
   final MemoryEntryKind kind;
   final String title;
   final String? subtitle;
+  final MemoryEntryVisibility visibility;
   final bool isCompleted;
   final String? sourceMessageId;
 }
@@ -137,6 +145,7 @@ class ChatProfileScreen extends StatefulWidget {
     this.links = const [],
     this.groups = const [],
     this.onToggleMemoryDone,
+    this.onDeleteMemory,
     this.onJumpToMessage,
     this.onOpenMedia,
     this.onTogglePlayVoice,
@@ -163,6 +172,7 @@ class ChatProfileScreen extends StatefulWidget {
   final List<SharedGroupEntryModel> groups;
 
   final void Function(String memoryId, bool done)? onToggleMemoryDone;
+  final ValueChanged<String>? onDeleteMemory;
   final ValueChanged<String>? onJumpToMessage;
   final ValueChanged<MediaEntryModel>? onOpenMedia;
   final ValueChanged<VoiceEntryModel>? onTogglePlayVoice;
@@ -347,12 +357,15 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                   onToggleDone: widget.onToggleMemoryDone == null
                       ? null
                       : (val) =>
-                      widget.onToggleMemoryDone!(widget.memories[i].id, val),
+                          widget.onToggleMemoryDone!(widget.memories[i].id, val),
+                  onDelete: widget.onDeleteMemory == null
+                      ? null
+                      : () => widget.onDeleteMemory!(widget.memories[i].id),
                   onJump: widget.onJumpToMessage == null ||
                       widget.memories[i].sourceMessageId == null
                       ? null
                       : () => widget
-                      .onJumpToMessage!(widget.memories[i].sourceMessageId!),
+                          .onJumpToMessage!(widget.memories[i].sourceMessageId!),
                 ),
               ],
             ],
@@ -569,11 +582,13 @@ class _MemoryRow extends StatelessWidget {
   const _MemoryRow({
     required this.entry,
     this.onToggleDone,
+    this.onDelete,
     this.onJump,
   });
 
   final MemoryEntryModel entry;
   final ValueChanged<bool>? onToggleDone;
+  final VoidCallback? onDelete;
   final VoidCallback? onJump;
 
   @override
@@ -587,20 +602,38 @@ class _MemoryRow extends StatelessWidget {
       MemoryEntryKind.fact => 'Факт',
     };
 
+    final (badgeText, badgeBg, badgeFg) = switch (entry.visibility) {
+      MemoryEntryVisibility.secret => (
+          '🔒 Secret',
+          scheme.errorContainer.withValues(alpha: 0.75),
+          scheme.onErrorContainer,
+        ),
+      MemoryEntryVisibility.shareable => (
+          '🌐 Shareable',
+          scheme.primaryContainer.withValues(alpha: 0.75),
+          scheme.onPrimaryContainer,
+        ),
+      MemoryEntryVisibility.chatOnly => (
+          '💬 Chat only',
+          scheme.surfaceContainerHighest,
+          scheme.onSurfaceVariant,
+        ),
+    };
+
     return ListTile(
       leading: entry.kind == MemoryEntryKind.task
           ? Checkbox(
-        value: entry.isCompleted,
-        onChanged: onToggleDone == null
-            ? null
-            : (v) => onToggleDone!(v ?? false),
-      )
+              value: entry.isCompleted,
+              onChanged: onToggleDone == null
+                  ? null
+                  : (v) => onToggleDone!(v ?? false),
+            )
           : Icon(
-        entry.kind == MemoryEntryKind.decision
-            ? Icons.verified_outlined
-            : Icons.bookmark_border_rounded,
-        color: scheme.primary,
-      ),
+              entry.kind == MemoryEntryKind.decision
+                  ? Icons.verified_outlined
+                  : Icons.bookmark_border_rounded,
+              color: scheme.primary,
+            ),
       title: Text(
         entry.title,
         style: textTheme.titleSmall?.copyWith(
@@ -609,18 +642,60 @@ class _MemoryRow extends StatelessWidget {
               : null,
         ),
       ),
-      subtitle: Text(
-        entry.subtitle != null && entry.subtitle!.isNotEmpty
-            ? '$kindLabel · ${entry.subtitle}'
-            : kindLabel,
-        style: textTheme.bodySmall,
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              key: Key('memory_visibility_badge_${entry.id}'),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                badgeText,
+                style: textTheme.labelSmall?.copyWith(
+                  color: badgeFg,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Text(
+              entry.subtitle != null && entry.subtitle!.isNotEmpty
+                  ? '$kindLabel · ${entry.subtitle}'
+                  : kindLabel,
+              style: textTheme.bodySmall,
+            ),
+          ],
+        ),
       ),
-      trailing: onJump != null
-          ? IconButton(
-        onPressed: onJump,
-        icon: const Icon(Icons.north_east_rounded, size: 18),
-        tooltip: 'К сообщению',
-      )
+      trailing: (onJump != null || onDelete != null)
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onJump != null)
+                  IconButton(
+                    onPressed: onJump,
+                    icon: const Icon(Icons.north_east_rounded, size: 18),
+                    tooltip: 'К сообщению',
+                  ),
+                if (onDelete != null)
+                  IconButton(
+                    key: Key('delete_memory_${entry.id}'),
+                    onPressed: onDelete,
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: scheme.error,
+                    ),
+                    tooltip: 'Удалить из памяти',
+                  ),
+              ],
+            )
           : null,
     );
   }
