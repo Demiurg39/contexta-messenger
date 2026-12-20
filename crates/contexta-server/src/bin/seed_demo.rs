@@ -218,7 +218,7 @@ async fn seed_demo_data(
     let users = [
         SeedUser {
             id: AMIR_ID,
-            phone: "+15550001001",
+            phone: "+996700000001",
             first_name: "Amir",
             last_name: "Nurgaliev",
             display_name: "Amir",
@@ -230,7 +230,7 @@ async fn seed_demo_data(
         },
         SeedUser {
             id: ANGELINA_ID,
-            phone: "+15550001002",
+            phone: "+996700000002",
             first_name: "Ангелина",
             last_name: "Соколова",
             display_name: "Ангелина",
@@ -242,7 +242,7 @@ async fn seed_demo_data(
         },
         SeedUser {
             id: MAXIM_ID,
-            phone: "+15550001003",
+            phone: "+996700000003",
             first_name: "Максим",
             last_name: "Орлов",
             display_name: "Максим",
@@ -254,7 +254,7 @@ async fn seed_demo_data(
         },
         SeedUser {
             id: SCAMMER_ID,
-            phone: "+15550009999",
+            phone: "+996700099999",
             first_name: "Служба",
             last_name: "Безопасности",
             display_name: "Служба безопасности",
@@ -1374,11 +1374,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("  Demo accounts:");
     println!(
-        "    Amir                +15550001001  (@amir, male, Ghost-Text + Offline AutoReply ON)"
+        "    Amir                +996700000001  (@amir, male, Ghost-Text + Offline AutoReply ON)"
     );
-    println!("    Ангелина            +15550001002  (@angelina, female, Ghost-Text ON)");
-    println!("    Максим              +15550001003  (@maxim, male, 6 unread -> Catch-Up & secret isolation)");
-    println!("    Служба безопасности +15550009999  (@bank_security, non-contact Anti-Fraud test)");
+    println!("    Ангелина            +996700000002  (@angelina, female, Ghost-Text ON)");
+    println!("    Максим              +996700000003  (@maxim, male, 6 unread -> Catch-Up & secret isolation)");
+    println!("    Служба безопасности +996700099999  (@bank_security, non-contact Anti-Fraud test)");
     Ok(())
 }
 
@@ -1490,18 +1490,28 @@ mod tests {
         seed_demo_data(&pool, &storage)
             .await
             .expect("first seed run");
-        seed_demo_data(&pool, &storage)
-            .await
-            .expect("second seed run must be idempotent");
 
-        let aa_msg_count = sqlx::query_scalar!(
+        let aa_msg_count_first = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "count!" FROM messages WHERE chat_id = $1"#,
             CHAT_AMIR_ANGELINA_ID
         )
         .fetch_one(&pool)
         .await
-        .expect("count Amir<->Angelina messages");
-        assert_eq!(aa_msg_count, 15);
+        .expect("count Amir<->Angelina messages after first seed");
+        assert!(aa_msg_count_first >= 15);
+
+        seed_demo_data(&pool, &storage)
+            .await
+            .expect("second seed run must be idempotent");
+
+        let aa_msg_count_second = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM messages WHERE chat_id = $1"#,
+            CHAT_AMIR_ANGELINA_ID
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("count Amir<->Angelina messages after second seed");
+        assert_eq!(aa_msg_count_second, aa_msg_count_first);
 
         let visibility_count = sqlx::query_scalar!(
             r#"SELECT COUNT(DISTINCT visibility) AS "count!" FROM chat_memories WHERE chat_id = $1"#,
@@ -1607,6 +1617,31 @@ mod tests {
             user_count, 4,
             "stray user must be removed and 4 demo users seeded"
         );
+
+        let phones: Vec<String> = sqlx::query_scalar!(
+            r#"SELECT phone FROM users ORDER BY phone ASC"#
+        )
+        .fetch_all(&isolated_pool)
+        .await
+        .expect("fetch seeded phones");
+        assert_eq!(
+            phones,
+            vec![
+                "+996700000001",
+                "+996700000002",
+                "+996700000003",
+                "+996700099999",
+            ]
+        );
+
+        let aa_msg_count = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM messages WHERE chat_id = $1"#,
+            CHAT_AMIR_ANGELINA_ID
+        )
+        .fetch_one(&isolated_pool)
+        .await
+        .expect("count Amir<->Angelina messages");
+        assert_eq!(aa_msg_count, 15);
 
         let unread_maxim = sqlx::query_scalar!(
             r#"

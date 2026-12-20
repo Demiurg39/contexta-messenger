@@ -109,10 +109,10 @@ After running `seed_demo` (or `seed_demo --reset`), the following accounts and s
 
 | Account | Phone | Handle | Gender | Twin Config | What to Test |
 | --- | --- | --- | --- | --- | --- |
-| **Amir** | `+15550001001` | `@amir` | `male` | Ghost-Text + Offline AutoReply ON | Primary demo account; Style DNA, RLHF feedback examples, all 4 chats |
-| **Ангелина** | `+15550001002` | `@angelina` | `female` | Ghost-Text ON | Direct chat with Amir: 2 threads (`Защита курсовой`, `Прививки и планы`), reply quote, edited msg, 2 uncategorized small-talk msgs, playable `.wav` voice note + `slides_plan.txt` (separated **Голосовые** vs **Файлы**), 3 memories (`shareable`/`chat_only`/`secret`), partial `TwinNeedsOwner` ("как собака укусила?") |
-| **Максим** | `+15550001003` | `@maxim` | `male` | Off | Direct chat with Amir: **6 unread messages** triggering **«Что я пропустил?» (Catch-Up)** and testing cross-chat SQL isolation (`shareable` coursework defense allowed, `secret` birthday keyboard NEVER leaked) |
-| **Служба безопасности** | `+15550009999` | `@bank_security` | `unspecified` | Off | Non-contact phishing chat with active `critical` / `otp_theft` Anti-Fraud alert banner |
+| **Amir** | `+996700000001` | `@amir` | `male` | Ghost-Text + Offline AutoReply ON | Primary demo account; Style DNA, RLHF feedback examples, all 4 chats |
+| **Ангелина** | `+996700000002` | `@angelina` | `female` | Ghost-Text ON | Direct chat with Amir: 2 threads (`Защита курсовой`, `Прививки и планы`), reply quote, edited msg, 2 uncategorized small-talk msgs, playable `.wav` voice note + `slides_plan.txt` (separated **Голосовые** vs **Файлы**), 3 memories (`shareable`/`chat_only`/`secret`), partial `TwinNeedsOwner` ("как собака укусила?") |
+| **Максим** | `+996700000003` | `@maxim` | `male` | Off | Direct chat with Amir: **6 unread messages** triggering **«Что я пропустил?» (Catch-Up)** and testing cross-chat SQL isolation (`shareable` coursework defense allowed, `secret` birthday keyboard NEVER leaked) |
+| **Служба безопасности** | `+996700099999` | `@bank_security` | `unspecified` | Off | Non-contact phishing chat with active `critical` / `otp_theft` Anti-Fraud alert banner |
 
 Additionally, the group chat **«Команда Contexta»** (Amir, Ангелина, Максим) includes 2 pre-grouped threads (`Архитектура бэкенда`, `Подготовка к демо`) and 2 memories for multi-user threading and global Hybrid RAG Search.
 
